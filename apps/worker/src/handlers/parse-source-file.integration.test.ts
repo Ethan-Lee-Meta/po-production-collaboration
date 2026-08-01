@@ -1,0 +1,120 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+
+import {
+  createDatabase,
+  type DatabaseConnection,
+  ImportRepository,
+  JobRepository,
+  migrateDatabase,
+  schema,
+} from "@po-flow/database";
+import { LocalFileStorage } from "@po-flow/file-storage";
+import { ManualReviewParser, ParserRegistry } from "@po-flow/po-parsers";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { DurableWorker, type WorkerLogger } from "../queue/worker.js";
+import { ParseSourceFileHandler } from "./parse-source-file.js";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+describeWithDatabase("parse-source-file worker journey", () => {
+  let connection: DatabaseConnection;
+  let storage: LocalFileStorage;
+  let storageRoot: string;
+
+  beforeAll(async () => {
+    connection = createDatabase(testDatabaseUrl as string, 4);
+    await migrateDatabase(connection.db);
+    storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-worker-"));
+    storage = new LocalFileStorage(storageRoot);
+    await storage.initialize();
+  });
+
+  beforeEach(async () => {
+    await connection.client.unsafe(
+      'TRUNCATE TABLE "users", "audit_events", "source_files", "jobs" CASCADE',
+    );
+  });
+
+  afterAll(async () => {
+    await connection.close();
+    await rm(storageRoot, { recursive: true, force: true });
+  });
+
+  it("moves an unknown uploaded PO into manual review", async () => {
+    const [user] = await connection.db
+      .insert(schema.users)
+      .values({
+        username: "worker-test-admin",
+        displayName: "Worker Test",
+        passwordHash: "not-used-by-this-test",
+      })
+      .returning({ id: schema.users.id });
+    if (!user) {
+      throw new Error("Expected a user");
+    }
+    const stored = await storage.storeSourceFile({
+      stream: Readable.from(Buffer.from("%PDF-1.7\nUnknown customer")),
+      originalName: "unknown.pdf",
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+    });
+    const imports = new ImportRepository(connection.db);
+    const queued = await imports.queue(
+      {
+        sha256: stored.sha256,
+        originalName: stored.originalName,
+        storedName: stored.storedName,
+        storageKey: stored.storageKey,
+        mediaType: stored.mediaType,
+        sizeBytes: stored.sizeBytes,
+      },
+      { id: user.id, requestId: "worker-test", sourceClient: "web" },
+    );
+    const logger: WorkerLogger = {
+      info: () => undefined,
+      error: () => undefined,
+    };
+    const worker = new DurableWorker({
+      handlers: new Map([
+        [
+          "parse_source_file",
+          new ParseSourceFileHandler(
+            imports,
+            storage,
+            new ParserRegistry([], new ManualReviewParser()),
+          ),
+        ],
+      ]),
+      leaseSeconds: 30,
+      logger,
+      pollMilliseconds: 100,
+      queue: new JobRepository(connection.db),
+      workerId: "worker-test",
+    });
+
+    await expect(worker.runOnce()).resolves.toBe(true);
+    await expect(imports.findById(queued.sourceFile.id)).resolves.toMatchObject(
+      {
+        id: queued.sourceFile.id,
+        parserKey: "manual_review",
+        parserVersion: "1.0.0",
+        state: "review",
+        metadata: {
+          issues: [{ code: "MANUAL_REVIEW_REQUIRED", severity: "review" }],
+        },
+      },
+    );
+    const completed = (await connection.db.select().from(schema.jobs)).find(
+      ({ id }) => id === queued.jobId,
+    );
+    expect(completed).toMatchObject({
+      state: "completed",
+      result: { sourceFileId: queued.sourceFile.id, state: "review" },
+    });
+  });
+});

@@ -1,0 +1,152 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { LocalFileStorage } from "./local-file-storage.js";
+import {
+  InvalidSourceFilenameError,
+  SourceFileTooLargeError,
+  StorageKeyError,
+  UnsupportedSourceFileError,
+} from "./types.js";
+
+const pdf = Buffer.from("%PDF-1.7\nPO fixture");
+const xlsx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x01, 0x02, 0x03]);
+
+describe("LocalFileStorage", () => {
+  let root: string;
+  let storage: LocalFileStorage;
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "po-flow-storage-"));
+    storage = new LocalFileStorage(root);
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("streams a PDF to a content-addressed path", async () => {
+    const stored = await storage.storeSourceFile({
+      stream: Readable.from([pdf.subarray(0, 4), pdf.subarray(4)]),
+      originalName: "wallis.pdf",
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+    });
+
+    expect(stored).toMatchObject({
+      created: true,
+      originalName: "wallis.pdf",
+      mediaType: "application/pdf",
+      sizeBytes: pdf.byteLength,
+    });
+    expect(stored.storageKey).toBe(
+      `source-files/${stored.sha256.slice(0, 2)}/${stored.sha256}.pdf`,
+    );
+
+    const chunks: Buffer[] = [];
+    for await (const chunk of storage.open(stored.storageKey)) {
+      chunks.push(Buffer.from(chunk));
+    }
+    expect(Buffer.concat(chunks)).toEqual(pdf);
+  });
+
+  it("reuses an existing content path without overwriting it", async () => {
+    const first = await storage.storeSourceFile({
+      stream: Readable.from(pdf),
+      originalName: "first.pdf",
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+    });
+    const duplicate = await storage.storeSourceFile({
+      stream: Readable.from(pdf),
+      originalName: "renamed.pdf",
+      declaredMediaType: "application/octet-stream",
+      maxBytes: 1_024,
+    });
+
+    expect(duplicate).toMatchObject({
+      created: false,
+      sha256: first.sha256,
+      storageKey: first.storageKey,
+    });
+  });
+
+  it("rejects traversal and unsafe original filenames", async () => {
+    await expect(
+      storage.storeSourceFile({
+        stream: Readable.from(pdf),
+        originalName: "../wallis.pdf",
+        declaredMediaType: "application/pdf",
+        maxBytes: 1_024,
+      }),
+    ).rejects.toBeInstanceOf(InvalidSourceFilenameError);
+    expect(() => storage.open("../outside.pdf")).toThrow(StorageKeyError);
+  });
+
+  it("rejects extension, declared MIME, and signature mismatches", async () => {
+    await expect(
+      storage.storeSourceFile({
+        stream: Readable.from(pdf),
+        originalName: "wallis.pdf",
+        declaredMediaType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        maxBytes: 1_024,
+      }),
+    ).rejects.toBeInstanceOf(UnsupportedSourceFileError);
+    await expect(
+      storage.storeSourceFile({
+        stream: Readable.from(xlsx),
+        originalName: "fake.pdf",
+        declaredMediaType: "application/pdf",
+        maxBytes: 1_024,
+      }),
+    ).rejects.toBeInstanceOf(UnsupportedSourceFileError);
+  });
+
+  it("stops streaming when the configured limit is exceeded", async () => {
+    await expect(
+      storage.storeSourceFile({
+        stream: Readable.from(pdf),
+        originalName: "large.pdf",
+        declaredMediaType: "application/pdf",
+        maxBytes: 8,
+      }),
+    ).rejects.toBeInstanceOf(SourceFileTooLargeError);
+  });
+
+  it("removes old source files that have no database owner", async () => {
+    const known = await storage.storeSourceFile({
+      stream: Readable.from(pdf),
+      originalName: "known.pdf",
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+    });
+    const orphaned = await storage.storeSourceFile({
+      stream: Readable.from(Buffer.from("%PDF-1.7\norphaned")),
+      originalName: "orphaned.pdf",
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+    });
+
+    await expect(
+      storage.cleanupOrphanedSourceFiles(
+        new Set([known.storageKey]),
+        new Date(Date.now() + 1_000),
+      ),
+    ).resolves.toBe(1);
+    const knownChunks: Buffer[] = [];
+    for await (const chunk of storage.open(known.storageKey)) {
+      knownChunks.push(Buffer.from(chunk));
+    }
+    expect(Buffer.concat(knownChunks)).toEqual(pdf);
+    await expect(async () => {
+      for await (const _chunk of storage.open(orphaned.storageKey)) {
+        // Consume the stream so a missing file surfaces as a rejected promise.
+      }
+    }).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});

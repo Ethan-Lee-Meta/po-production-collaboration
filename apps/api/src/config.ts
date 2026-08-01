@@ -14,6 +14,12 @@ const configSchema = z.object({
   PUBLIC_ORIGIN: z.url().default("http://127.0.0.1:4173"),
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(8),
+  UPLOAD_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1_024)
+    .max(100 * 1_024 * 1_024)
+    .default(25 * 1_024 * 1_024),
 });
 
 export interface AppConfig {
@@ -26,6 +32,7 @@ export interface AppConfig {
   publicOrigin: string;
   sessionCookieSecure: boolean;
   sessionTtlHours: number;
+  uploadMaxBytes: number;
 }
 
 export class ConfigurationError extends Error {
@@ -72,5 +79,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     publicOrigin: parsed.data.PUBLIC_ORIGIN,
     sessionCookieSecure,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,
+    uploadMaxBytes: parsed.data.UPLOAD_MAX_BYTES,
   };
 }

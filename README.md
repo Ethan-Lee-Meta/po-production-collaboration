@@ -12,6 +12,8 @@
 - 内部进度表预览包含“完整进度”和“更新明细”两个工作表。
 - 文件生成支持客户、日期类型/范围、PO 状态、节点、负责人等筛选。
 - 已预留商业发票、装箱单、清关发票、毛料计算表和原始 PO 打包入口。
+- API 流式接收 PDF/XLSX，按 SHA-256 拒绝完全相同文件并创建解析任务。
+- 独立 Worker 使用 PostgreSQL 租约队列处理任务，未知格式安全进入人工核对。
 
 ## 本地运行
 
@@ -22,6 +24,7 @@ docker compose -f infra/docker/compose.dev.yml up -d --wait
 pnpm install
 ADMIN_PASSWORD='replace-with-a-strong-password' pnpm --filter @po-flow/api admin:create
 pnpm --filter @po-flow/api dev
+pnpm --filter @po-flow/worker dev
 ```
 
 API 默认监听 `http://127.0.0.1:8080`，健康检查为
@@ -49,7 +52,7 @@ TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow pnpm check
 
 当前已完成 TypeScript 服务端基础、PostgreSQL 数据模型与迁移、管理员登录与 RBAC、数据库会话与 CSRF 防护、客户主数据，以及手工 PO 创建、筛选、分页、修改、取消、版本和审计接口。交互原型继续用于确认网页端和小程序端流程。
 
-真实 PO 文件解析、对象存储、完整生产进度接口、Excel/PDF/ZIP 文件生成以及微信小程序发布尚未接入。
+流式文件存储、完全重复拦截、持久化解析队列、租约恢复以及版本化解析器注册表已经接入。当前没有可提交的脱敏真实 PO 样本，因此客户专用解析器尚未启用，上传文件会进入人工核对。阿里云 OSS、完整生产进度接口、Excel/PDF/ZIP 文件生成以及微信小程序发布尚未接入。
 
 正式状态字段仍需根据《订单生产进度表V3.xlsx》逐列映射；客户解析规则和业务单据模板需要使用真实 PDF、Excel 及发票/装箱单模板验证。
 

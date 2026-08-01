@@ -1,0 +1,77 @@
+import type { Readable } from "node:stream";
+
+export const SUPPORTED_SOURCE_EXTENSIONS = [".pdf", ".xlsx"] as const;
+
+export interface StoreSourceFileInput {
+  stream: Readable;
+  originalName: string;
+  declaredMediaType: string;
+  maxBytes: number;
+}
+
+export interface StoredSourceFile {
+  sha256: string;
+  originalName: string;
+  storedName: string;
+  storageKey: string;
+  mediaType: string;
+  sizeBytes: number;
+  created: boolean;
+}
+
+export interface SourceFileStorage {
+  initialize(): Promise<void>;
+  storeSourceFile(input: StoreSourceFileInput): Promise<StoredSourceFile>;
+  open(storageKey: string): Readable;
+  delete(storageKey: string): Promise<void>;
+  cleanupTemporaryFiles(olderThan: Date): Promise<number>;
+  cleanupOrphanedSourceFiles(
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+  ): Promise<number>;
+}
+
+export class InvalidSourceFilenameError extends Error {
+  constructor() {
+    super("The source filename is invalid.");
+    this.name = "InvalidSourceFilenameError";
+  }
+}
+
+export class UnsupportedSourceFileError extends Error {
+  constructor() {
+    super("Only valid PDF and XLSX source files are supported.");
+    this.name = "UnsupportedSourceFileError";
+  }
+}
+
+export class SourceFileTooLargeError extends Error {
+  readonly maxBytes: number;
+
+  constructor(maxBytes: number) {
+    super(`The source file exceeds the ${maxBytes} byte limit.`);
+    this.name = "SourceFileTooLargeError";
+    this.maxBytes = maxBytes;
+  }
+}
+
+export class EmptySourceFileError extends Error {
+  constructor() {
+    super("The source file is empty.");
+    this.name = "EmptySourceFileError";
+  }
+}
+
+export class StorageKeyError extends Error {
+  constructor() {
+    super("The storage key is invalid.");
+    this.name = "StorageKeyError";
+  }
+}
+
+export class StorageCollisionError extends Error {
+  constructor() {
+    super("Stored content does not match the content-addressed key.");
+    this.name = "StorageCollisionError";
+  }
+}

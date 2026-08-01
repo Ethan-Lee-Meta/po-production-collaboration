@@ -20,6 +20,7 @@ describe("loadConfig", () => {
       publicOrigin: "http://127.0.0.1:4173",
       sessionCookieSecure: false,
       sessionTtlHours: 8,
+      uploadMaxBytes: 25 * 1_024 * 1_024,
     });
   });
 

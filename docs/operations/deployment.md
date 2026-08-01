@@ -3,8 +3,9 @@
 ## Current Staging Shape
 
 - Host Nginx serves the committed prototype and proxies `/api/`.
-- Docker Compose runs PostgreSQL 17 and the Fastify API on an internal network.
+- Docker Compose runs PostgreSQL 17, the Fastify API and a single durable Worker on internal networks.
 - API port 8080 is bound only to `127.0.0.1`; PostgreSQL has no host port.
+- The Worker has no host port and starts only after API migrations and readiness checks succeed.
 - Persistent data lives under `/srv/po-flow/postgres` and `/srv/po-flow/storage`.
 - Runtime configuration lives in root-only files under `/etc/po-flow`.
 - Releases are immutable commit directories under `/srv/po-flow/releases`.

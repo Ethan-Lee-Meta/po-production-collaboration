@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
-
+import cookie from "@fastify/cookie";
+import multipart from "@fastify/multipart";
+import rateLimit from "@fastify/rate-limit";
+import swagger from "@fastify/swagger";
 import {
   CustomerRepository,
   type DatabaseConnection,
   IdentityRepository,
+  ImportRepository,
   PurchaseOrderRepository,
 } from "@po-flow/database";
+import type { SourceFileStorage } from "@po-flow/file-storage";
 import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
-import cookie from "@fastify/cookie";
-import rateLimit from "@fastify/rate-limit";
-import swagger from "@fastify/swagger";
 import Fastify, { type FastifyInstance, LogController } from "fastify";
-
+import { createAuthGuards } from "./auth/guards.js";
+import { AuthService } from "./auth/service.js";
 import type { AppConfig } from "./config.js";
 import {
   createDatabaseReadinessCheck,
@@ -19,17 +22,17 @@ import {
 } from "./plugins/database.js";
 import { registerErrorHandlers } from "./plugins/error-handler.js";
 import { registerRequestContext } from "./plugins/request-context.js";
-import { createAuthGuards } from "./auth/guards.js";
-import { AuthService } from "./auth/service.js";
 import type { ReadinessCheck } from "./readiness.js";
-import { healthRoutes } from "./routes/health.js";
 import { authCookieNames, authRoutes } from "./routes/auth.js";
 import { customerRoutes } from "./routes/customers.js";
+import { healthRoutes } from "./routes/health.js";
+import { importRoutes } from "./routes/imports.js";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.js";
 
 export interface BuildAppOptions {
   config: AppConfig;
   databaseConnection?: DatabaseConnection;
+  fileStorage?: SourceFileStorage;
   readinessChecks?: readonly ReadinessCheck[];
 }
 
@@ -78,6 +81,17 @@ export async function buildApp(
   });
 
   await app.register(cookie);
+  await app.register(multipart, {
+    limits: {
+      fieldNameSize: 100,
+      fieldSize: 1_024,
+      fields: 2,
+      fileSize: options.config.uploadMaxBytes,
+      files: 1,
+      headerPairs: 100,
+      parts: 3,
+    },
+  });
   await app.register(rateLimit, { global: false });
   app.decorateRequest("authContext", null);
 
@@ -118,6 +132,15 @@ export async function buildApp(
       guards: authGuards,
       repository: new PurchaseOrderRepository(options.databaseConnection.db),
     });
+    if (options.fileStorage) {
+      await app.register(importRoutes, {
+        prefix: "/api/v1/imports",
+        guards: authGuards,
+        maxBytes: options.config.uploadMaxBytes,
+        repository: new ImportRepository(options.databaseConnection.db),
+        storage: options.fileStorage,
+      });
+    }
   }
 
   app.get(

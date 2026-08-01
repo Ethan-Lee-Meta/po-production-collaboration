@@ -46,5 +46,6 @@ export const jobStateEnum = pgEnum("job_state", [
   "processing",
   "completed",
   "failed",
+  "dead_letter",
   "cancelled",
 ]);

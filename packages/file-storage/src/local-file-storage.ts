@@ -1,0 +1,311 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream, createWriteStream, type ReadStream } from "node:fs";
+import { link, mkdir, readdir, stat, unlink } from "node:fs/promises";
+import path from "node:path";
+import { Transform, type TransformCallback } from "node:stream";
+import { pipeline } from "node:stream/promises";
+
+import {
+  EmptySourceFileError,
+  InvalidSourceFilenameError,
+  type SourceFileStorage,
+  SourceFileTooLargeError,
+  StorageCollisionError,
+  StorageKeyError,
+  type StoredSourceFile,
+  type StoreSourceFileInput,
+  UnsupportedSourceFileError,
+} from "./types.js";
+
+interface SourceType {
+  extension: ".pdf" | ".xlsx";
+  mediaType: string;
+  acceptedDeclaredMediaTypes: ReadonlySet<string>;
+  signatureMatches(prefix: Buffer): boolean;
+}
+
+const sourceTypes: readonly SourceType[] = [
+  {
+    extension: ".pdf",
+    mediaType: "application/pdf",
+    acceptedDeclaredMediaTypes: new Set([
+      "application/pdf",
+      "application/x-pdf",
+      "application/octet-stream",
+    ]),
+    signatureMatches: (prefix) =>
+      prefix.subarray(0, 5).equals(Buffer.from("%PDF-")),
+  },
+  {
+    extension: ".xlsx",
+    mediaType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    acceptedDeclaredMediaTypes: new Set([
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "application/zip",
+      "application/octet-stream",
+    ]),
+    signatureMatches: (prefix) =>
+      prefix.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) ||
+      prefix.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x05, 0x06])) ||
+      prefix.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x07, 0x08])),
+  },
+];
+
+class InspectingTransform extends Transform {
+  readonly hash = createHash("sha256");
+  sizeBytes = 0;
+  prefix = Buffer.alloc(0);
+
+  constructor(private readonly maxBytes: number) {
+    super();
+  }
+
+  override _transform(
+    chunk: Buffer | string,
+    encoding: BufferEncoding,
+    callback: TransformCallback,
+  ): void {
+    const buffer = Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(chunk, encoding);
+    this.sizeBytes += buffer.byteLength;
+    if (this.sizeBytes > this.maxBytes) {
+      callback(new SourceFileTooLargeError(this.maxBytes));
+      return;
+    }
+
+    this.hash.update(buffer);
+    if (this.prefix.byteLength < 8) {
+      const needed = 8 - this.prefix.byteLength;
+      this.prefix = Buffer.concat([this.prefix, buffer.subarray(0, needed)]);
+    }
+    callback(null, buffer);
+  }
+}
+
+function isAlreadyExistsError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "EEXIST"
+  );
+}
+
+function isNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "ENOENT"
+  );
+}
+
+function hasControlCharacters(value: string): boolean {
+  return [...value].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+}
+
+function sourceTypeFor(
+  originalName: string,
+  declaredMediaType: string,
+): SourceType {
+  if (
+    originalName.length === 0 ||
+    Buffer.byteLength(originalName, "utf8") > 255 ||
+    originalName !== path.basename(originalName) ||
+    originalName.includes("\\") ||
+    hasControlCharacters(originalName)
+  ) {
+    throw new InvalidSourceFilenameError();
+  }
+
+  const extension = path.extname(originalName).toLowerCase();
+  const sourceType = sourceTypes.find(
+    (candidate) => candidate.extension === extension,
+  );
+  const normalizedMediaType = declaredMediaType
+    .split(";", 1)[0]
+    ?.trim()
+    .toLowerCase();
+  if (
+    !sourceType ||
+    !normalizedMediaType ||
+    !sourceType.acceptedDeclaredMediaTypes.has(normalizedMediaType)
+  ) {
+    throw new UnsupportedSourceFileError();
+  }
+  return sourceType;
+}
+
+export class LocalFileStorage implements SourceFileStorage {
+  readonly root: string;
+  private readonly sourceRoot: string;
+  private readonly temporaryRoot: string;
+
+  constructor(root: string) {
+    this.root = path.resolve(root);
+    this.sourceRoot = path.join(this.root, "source-files");
+    this.temporaryRoot = path.join(this.root, ".tmp");
+  }
+
+  async initialize(): Promise<void> {
+    await Promise.all([
+      mkdir(this.sourceRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),
+    ]);
+  }
+
+  async storeSourceFile(
+    input: StoreSourceFileInput,
+  ): Promise<StoredSourceFile> {
+    if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes <= 0) {
+      throw new RangeError("maxBytes must be a positive safe integer");
+    }
+    const sourceType = sourceTypeFor(
+      input.originalName,
+      input.declaredMediaType,
+    );
+    await this.initialize();
+
+    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    const inspector = new InspectingTransform(input.maxBytes);
+    try {
+      await pipeline(
+        input.stream,
+        inspector,
+        createWriteStream(temporaryPath, { flags: "wx", mode: 0o640 }),
+      );
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
+    }
+
+    if (inspector.sizeBytes === 0) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw new EmptySourceFileError();
+    }
+    if (!sourceType.signatureMatches(inspector.prefix)) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw new UnsupportedSourceFileError();
+    }
+
+    const sha256 = inspector.hash.digest("hex");
+    const storedName = `${sha256}${sourceType.extension}`;
+    const directoryKey = `source-files/${sha256.slice(0, 2)}`;
+    const storageKey = `${directoryKey}/${storedName}`;
+    const destinationDirectory = this.resolveStorageKey(directoryKey);
+    const destinationPath = this.resolveStorageKey(storageKey);
+    await mkdir(destinationDirectory, { recursive: true, mode: 0o750 });
+
+    let created = true;
+    try {
+      await link(temporaryPath, destinationPath);
+    } catch (error) {
+      if (!isAlreadyExistsError(error)) {
+        await unlink(temporaryPath).catch(() => undefined);
+        throw error;
+      }
+      created = false;
+      const existing = await stat(destinationPath);
+      if (existing.size !== inspector.sizeBytes) {
+        await unlink(temporaryPath).catch(() => undefined);
+        throw new StorageCollisionError();
+      }
+    }
+    await unlink(temporaryPath);
+
+    return {
+      sha256,
+      originalName: input.originalName,
+      storedName,
+      storageKey,
+      mediaType: sourceType.mediaType,
+      sizeBytes: inspector.sizeBytes,
+      created,
+    };
+  }
+
+  open(storageKey: string): ReadStream {
+    return createReadStream(this.resolveStorageKey(storageKey));
+  }
+
+  async delete(storageKey: string): Promise<void> {
+    try {
+      await unlink(this.resolveStorageKey(storageKey));
+    } catch (error) {
+      if (!isNotFoundError(error)) {
+        throw error;
+      }
+    }
+  }
+
+  async cleanupTemporaryFiles(olderThan: Date): Promise<number> {
+    await this.initialize();
+    const entries = await readdir(this.temporaryRoot, { withFileTypes: true });
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isFile()) {
+        continue;
+      }
+      const temporaryPath = path.join(this.temporaryRoot, entry.name);
+      const details = await stat(temporaryPath);
+      if (details.mtime < olderThan) {
+        await unlink(temporaryPath);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  async cleanupOrphanedSourceFiles(
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+  ): Promise<number> {
+    await this.initialize();
+    const directories = await readdir(this.sourceRoot, { withFileTypes: true });
+    let removed = 0;
+    for (const directory of directories) {
+      if (!directory.isDirectory()) {
+        continue;
+      }
+      const directoryPath = path.join(this.sourceRoot, directory.name);
+      const files = await readdir(directoryPath, { withFileTypes: true });
+      for (const file of files) {
+        if (!file.isFile()) {
+          continue;
+        }
+        const storageKey = `source-files/${directory.name}/${file.name}`;
+        if (knownStorageKeys.has(storageKey)) {
+          continue;
+        }
+        const filePath = path.join(directoryPath, file.name);
+        const details = await stat(filePath);
+        if (details.mtime < olderThan) {
+          await unlink(filePath);
+          removed += 1;
+        }
+      }
+    }
+    return removed;
+  }
+
+  private resolveStorageKey(storageKey: string): string {
+    if (
+      storageKey.length === 0 ||
+      path.isAbsolute(storageKey) ||
+      storageKey.includes("\\")
+    ) {
+      throw new StorageKeyError();
+    }
+    const resolved = path.resolve(this.root, storageKey);
+    const relative = path.relative(this.root, resolved);
+    if (relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new StorageKeyError();
+    }
+    return resolved;
+  }
+}

@@ -4,13 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "clean": "rm -rf dist",
     "dev": "NODE_OPTIONS=--conditions=development tsx watch src/index.ts",
     "start": "node dist/index.js",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@po-flow/contracts": "workspace:*"
+    "@po-flow/contracts": "workspace:*",
+    "@po-flow/database": "workspace:*",
+    "@po-flow/file-storage": "workspace:*",
+    "@po-flow/po-parsers": "workspace:*"
   }
 }

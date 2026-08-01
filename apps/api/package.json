@@ -14,11 +14,13 @@
   },
   "dependencies": {
     "@fastify/cookie": "catalog:",
+    "@fastify/multipart": "catalog:",
     "@fastify/rate-limit": "catalog:",
     "@node-rs/argon2": "catalog:",
     "@fastify/swagger": "catalog:",
     "@po-flow/contracts": "workspace:*",
     "@po-flow/database": "workspace:*",
+    "@po-flow/file-storage": "workspace:*",
     "@po-flow/observability": "workspace:*",
     "drizzle-orm": "catalog:",
     "fastify": "catalog:",

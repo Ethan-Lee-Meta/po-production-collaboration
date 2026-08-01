@@ -30,6 +30,8 @@ export const jobs = pgTable(
       .notNull(),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     lockedBy: varchar("locked_by", { length: 120 }),
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     lastError: text("last_error"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -45,6 +47,7 @@ export const jobs = pgTable(
       table.availableAt,
       table.createdAt,
     ),
+    index("jobs_lease_expiry_index").on(table.state, table.leaseExpiresAt),
     check("jobs_attempts_nonnegative", sql`${table.attempts} >= 0`),
     check("jobs_max_attempts_positive", sql`${table.maxAttempts} > 0`),
   ],

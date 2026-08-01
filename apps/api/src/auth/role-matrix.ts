@@ -28,6 +28,8 @@ export const ROLE_MATRIX: readonly RoleDefinition[] = [
       "customer.read",
       "po.read",
       "po.write",
+      "import.read",
+      "import.write",
       "progress.read",
       "progress.write",
       "document.generate",

@@ -1,0 +1,281 @@
+import { sourceFileStateSchema } from "@po-flow/contracts";
+import {
+  DuplicateSourceFileError,
+  ImportCustomerNotFoundError,
+  type ImportRepository,
+} from "@po-flow/database";
+import {
+  EmptySourceFileError,
+  InvalidSourceFilenameError,
+  type SourceFileStorage,
+  SourceFileTooLargeError,
+  UnsupportedSourceFileError,
+} from "@po-flow/file-storage";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+
+import type { AuthGuards } from "../auth/guards.js";
+import { ApplicationError } from "../plugins/error-handler.js";
+
+interface ImportRoutesOptions {
+  guards: AuthGuards;
+  maxBytes: number;
+  repository: ImportRepository;
+  storage: SourceFileStorage;
+}
+
+const listQuerySchema = z.object({
+  customerId: z.uuid().optional(),
+  state: sourceFileStateSchema.optional(),
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+const idParamsSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["id"],
+  properties: { id: { type: "string", format: "uuid" } },
+} as const;
+
+function applicationError(
+  code: ConstructorParameters<typeof ApplicationError>[0]["code"],
+  message: string,
+  statusCode: number,
+): ApplicationError {
+  return new ApplicationError({ code, message, statusCode });
+}
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw applicationError("VALIDATION_ERROR", "请求数据无效。", 400);
+  }
+  return parsed.data;
+}
+
+function actor(request: FastifyRequest) {
+  const id = request.authContext?.user.id;
+  if (!id) {
+    throw applicationError("UNAUTHORIZED", "登录已失效，请重新登录。", 401);
+  }
+  return {
+    id,
+    requestId: request.id,
+    sourceClient:
+      request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+  };
+}
+
+function decodeCursor(value: string | undefined) {
+  if (!value) {
+    return undefined;
+  }
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    );
+    const parsed = z
+      .object({ createdAt: z.iso.datetime(), id: z.uuid() })
+      .parse(decoded);
+    return { createdAt: new Date(parsed.createdAt), id: parsed.id };
+  } catch {
+    throw applicationError("VALIDATION_ERROR", "分页游标无效。", 400);
+  }
+}
+
+function encodeCursor(record: { createdAt: Date; id: string }): string {
+  return Buffer.from(
+    JSON.stringify({
+      createdAt: record.createdAt.toISOString(),
+      id: record.id,
+    }),
+  ).toString("base64url");
+}
+
+function publicSourceFile<
+  T extends {
+    storageKey: string;
+    storedName: string;
+    uploadedBy: string | null;
+  },
+>(record: T): Omit<T, "storageKey" | "storedName" | "uploadedBy"> {
+  const {
+    storageKey: _storageKey,
+    storedName: _storedName,
+    uploadedBy: _uploadedBy,
+    ...safe
+  } = record;
+  return safe;
+}
+
+function multipartErrorCode(error: unknown): string | undefined {
+  return typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof error.code === "string"
+    ? error.code
+    : undefined;
+}
+
+function mapUploadError(error: unknown): never {
+  if (error instanceof DuplicateSourceFileError) {
+    throw applicationError(
+      "DUPLICATE_FILE",
+      "完全相同的文件已经导入，不能重复导入。",
+      409,
+    );
+  }
+  if (error instanceof ImportCustomerNotFoundError) {
+    throw applicationError("NOT_FOUND", "选择的客户不存在。", 404);
+  }
+  if (error instanceof SourceFileTooLargeError) {
+    throw applicationError("FILE_TOO_LARGE", "文件超过允许的大小。", 413);
+  }
+  if (error instanceof UnsupportedSourceFileError) {
+    throw applicationError(
+      "UNSUPPORTED_FILE_TYPE",
+      "只允许上传内容有效的 PDF 或 XLSX 文件。",
+      415,
+    );
+  }
+  if (
+    error instanceof InvalidSourceFilenameError ||
+    error instanceof EmptySourceFileError
+  ) {
+    throw applicationError("VALIDATION_ERROR", "文件名无效或文件为空。", 400);
+  }
+  if (multipartErrorCode(error) === "FST_REQ_FILE_TOO_LARGE") {
+    throw applicationError("FILE_TOO_LARGE", "文件超过允许的大小。", 413);
+  }
+  if (
+    ["FST_FILES_LIMIT", "FST_FIELDS_LIMIT", "FST_PARTS_LIMIT"].includes(
+      multipartErrorCode(error) ?? "",
+    )
+  ) {
+    throw applicationError(
+      "VALIDATION_ERROR",
+      "每次只能上传一个文件和一个客户字段。",
+      400,
+    );
+  }
+  throw error;
+}
+
+export async function importRoutes(
+  app: FastifyInstance,
+  options: ImportRoutesOptions,
+): Promise<void> {
+  const readGuards = [
+    options.guards.authenticate,
+    options.guards.requirePermission("import.read"),
+  ];
+  const writeGuards = [
+    options.guards.authenticate,
+    options.guards.requirePermission("import.write"),
+    options.guards.requireCsrf,
+  ];
+
+  app.get<{ Querystring: Record<string, string | undefined> }>(
+    "/",
+    { preHandler: readGuards },
+    async (request) => {
+      const query = parse(listQuerySchema, request.query);
+      const rows = await options.repository.list({
+        customerId: query.customerId,
+        cursor: decodeCursor(query.cursor),
+        limit: query.limit,
+        state: query.state,
+      });
+      const hasMore = rows.length > query.limit;
+      const items = rows.slice(0, query.limit);
+      const last = items.at(-1);
+      return {
+        items: items.map(publicSourceFile),
+        nextCursor: hasMore && last ? encodeCursor(last) : null,
+      };
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    "/:id",
+    { preHandler: readGuards, schema: { params: idParamsSchema } },
+    async (request) => {
+      const sourceFile = await options.repository.findById(request.params.id);
+      if (!sourceFile) {
+        throw applicationError("NOT_FOUND", "导入文件不存在。", 404);
+      }
+      return publicSourceFile(sourceFile);
+    },
+  );
+
+  app.post(
+    "/",
+    {
+      preHandler: writeGuards,
+      schema: { consumes: ["multipart/form-data"] },
+    },
+    async (request, reply) => {
+      if (!request.isMultipart()) {
+        throw applicationError(
+          "VALIDATION_ERROR",
+          "请使用 multipart/form-data 上传文件。",
+          400,
+        );
+      }
+
+      let customerId: string | undefined;
+      let storedFile: Awaited<
+        ReturnType<SourceFileStorage["storeSourceFile"]>
+      > | null = null;
+      try {
+        for await (const part of request.parts({
+          limits: {
+            fields: 2,
+            fileSize: options.maxBytes,
+            files: 1,
+            parts: 3,
+          },
+        })) {
+          if (part.type === "file") {
+            storedFile = await options.storage.storeSourceFile({
+              stream: part.file,
+              originalName: part.filename,
+              declaredMediaType: part.mimetype,
+              maxBytes: options.maxBytes,
+            });
+            continue;
+          }
+          if (part.fieldname === "customerId") {
+            customerId = parse(z.uuid(), part.value);
+          }
+        }
+        if (!storedFile) {
+          throw applicationError(
+            "VALIDATION_ERROR",
+            "请选择一个 PDF 或 XLSX 文件。",
+            400,
+          );
+        }
+        const queued = await options.repository.queue(
+          {
+            customerId,
+            sha256: storedFile.sha256,
+            originalName: storedFile.originalName,
+            storedName: storedFile.storedName,
+            storageKey: storedFile.storageKey,
+            mediaType: storedFile.mediaType,
+            sizeBytes: storedFile.sizeBytes,
+          },
+          actor(request),
+        );
+        return reply.status(202).send({
+          jobId: queued.jobId,
+          sourceFile: publicSourceFile(queued.sourceFile),
+        });
+      } catch (error) {
+        return mapUploadError(error);
+      }
+    },
+  );
+}

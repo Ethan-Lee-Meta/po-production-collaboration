@@ -1,0 +1,81 @@
+import type { Readable } from "node:stream";
+
+export interface ParserFile {
+  id: string;
+  originalName: string;
+  mediaType: string;
+  sizeBytes: number;
+  open(): Readable;
+}
+
+export interface DetectionResult {
+  confidence: number;
+  customerCode?: string | undefined;
+  reasons: readonly string[];
+}
+
+export interface FieldProvenance {
+  page?: number | undefined;
+  sheet?: string | undefined;
+  cell?: string | undefined;
+  sourceText?: string | undefined;
+}
+
+export interface ExtractedField {
+  key: string;
+  originalValue: unknown;
+  normalizedValue?: unknown;
+  translatedValue?: string | undefined;
+  confidence: number;
+  provenance: FieldProvenance;
+}
+
+export interface NormalizedPurchaseOrderDraft {
+  customerCode?: string | undefined;
+  poNumber?: string | undefined;
+  customerStyle?: string | undefined;
+  descriptionOriginal?: string | undefined;
+  descriptionZh?: string | undefined;
+  colorOriginal?: string | undefined;
+  colorZh?: string | undefined;
+  destinationCountry?: string | undefined;
+  destinationAddress?: string | undefined;
+  freightMethodOriginal?: string | undefined;
+  freightMethodZh?: string | undefined;
+  currency?: string | undefined;
+  unitPrice?: number | undefined;
+  orderedQuantity?: number | undefined;
+  orderDate?: string | undefined;
+  exFactoryDate?: string | undefined;
+  extraData: Record<string, unknown>;
+}
+
+export interface ParserValidationIssue {
+  code: string;
+  fieldKey?: string | undefined;
+  message: string;
+  severity: "error" | "warning" | "review";
+}
+
+export interface PurchaseOrderParser {
+  key: string;
+  version: string;
+  priority?: number | undefined;
+  detect(file: ParserFile): Promise<DetectionResult>;
+  extract(file: ParserFile): Promise<readonly ExtractedField[]>;
+  normalize(
+    fields: readonly ExtractedField[],
+  ): Promise<NormalizedPurchaseOrderDraft>;
+  validate(
+    purchaseOrder: NormalizedPurchaseOrderDraft,
+  ): readonly ParserValidationIssue[];
+}
+
+export interface ParserRunResult {
+  parserKey: string;
+  parserVersion: string;
+  detection: DetectionResult;
+  fields: readonly ExtractedField[];
+  normalized: NormalizedPurchaseOrderDraft;
+  issues: readonly ParserValidationIssue[];
+}

@@ -29,6 +29,13 @@ docker compose --env-file "$environment_file" -f "$compose_file" up -d api
 
 for attempt in $(seq 1 30); do
   if curl --fail --silent http://127.0.0.1:8080/api/v1/health/ready >/dev/null; then
+    docker compose --env-file "$environment_file" -f "$compose_file" up -d worker
+    sleep 2
+    if [[ -z $(docker compose --env-file "$environment_file" -f "$compose_file" ps --status running --quiet worker) ]]; then
+      docker compose --env-file "$environment_file" -f "$compose_file" logs --tail=100 worker >&2
+      echo "Deployment failed worker verification." >&2
+      exit 1
+    fi
     ln -sfn "$release_directory" /srv/po-flow/current
     echo "Deployment healthy: $image_tag"
     exit 0

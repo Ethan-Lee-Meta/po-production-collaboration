@@ -1,9 +1,70 @@
 import { API_VERSION } from "@po-flow/contracts";
+import {
+  createDatabase,
+  ImportRepository,
+  JobRepository,
+} from "@po-flow/database";
+import { LocalFileStorage } from "@po-flow/file-storage";
+import { ManualReviewParser, ParserRegistry } from "@po-flow/po-parsers";
+
+import { loadWorkerConfig } from "./config.js";
+import { ParseSourceFileHandler } from "./handlers/parse-source-file.js";
+import { DurableWorker, type WorkerLogger } from "./queue/worker.js";
 
 export function runtimeLabel(): string {
   return `po-flow-worker:${API_VERSION}`;
 }
 
 if (process.env.NODE_ENV !== "test") {
-  process.stdout.write(`${runtimeLabel()}\n`);
+  const config = loadWorkerConfig(process.env);
+  const database = createDatabase(config.databaseUrl, 2);
+  const storage = new LocalFileStorage(config.storageRoot);
+  await storage.initialize();
+  const imports = new ImportRepository(database.db);
+  const now = Date.now();
+  const temporaryFilesRemoved = await storage.cleanupTemporaryFiles(
+    new Date(now - 60 * 60 * 1_000),
+  );
+  const orphanedFilesRemoved = await storage.cleanupOrphanedSourceFiles(
+    await imports.listStorageKeys(),
+    new Date(now - 24 * 60 * 60 * 1_000),
+  );
+  const parsers = new ParserRegistry([], new ManualReviewParser());
+  const handlers = new Map([
+    [
+      "parse_source_file",
+      new ParseSourceFileHandler(imports, storage, parsers),
+    ],
+  ]);
+  const logger: WorkerLogger = {
+    info: (record, message) =>
+      process.stdout.write(`${JSON.stringify({ ...record, message })}\n`),
+    error: (record, message) =>
+      process.stderr.write(`${JSON.stringify({ ...record, message })}\n`),
+  };
+  const worker = new DurableWorker({
+    handlers,
+    leaseSeconds: config.leaseSeconds,
+    logger,
+    pollMilliseconds: config.pollMilliseconds,
+    queue: new JobRepository(database.db),
+    workerId: config.workerId,
+  });
+  const abort = new AbortController();
+  process.once("SIGINT", () => abort.abort());
+  process.once("SIGTERM", () => abort.abort());
+  logger.info(
+    {
+      orphanedFilesRemoved,
+      runtime: runtimeLabel(),
+      temporaryFilesRemoved,
+      workerId: config.workerId,
+    },
+    "Worker started",
+  );
+  try {
+    await worker.run(abort.signal);
+  } finally {
+    await database.close();
+  }
 }

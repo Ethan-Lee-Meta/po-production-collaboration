@@ -1,0 +1,89 @@
+import type { ClaimedJob } from "@po-flow/database";
+import { describe, expect, it, vi } from "vitest";
+
+import type { JobHandler, JobQueue, WorkerLogger } from "./worker.js";
+import { DurableWorker } from "./worker.js";
+
+const job: ClaimedJob = {
+  id: "00000000-0000-4000-8000-000000000001",
+  type: "parse_source_file",
+  state: "processing",
+  payload: { sourceFileId: "source-1" },
+  result: null,
+  attempts: 1,
+  maxAttempts: 3,
+  availableAt: new Date(),
+  lockedAt: new Date(),
+  lockedBy: "worker-1",
+  heartbeatAt: new Date(),
+  leaseExpiresAt: new Date(Date.now() + 60_000),
+  lastError: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  completedAt: null,
+};
+
+function setup(options: {
+  execute: JobHandler["execute"];
+  failState?: "queued" | "dead_letter" | undefined;
+  onDeadLetter?: JobHandler["onDeadLetter"] | undefined;
+}) {
+  const queue: JobQueue = {
+    claimNext: vi.fn().mockResolvedValue(job),
+    heartbeat: vi.fn().mockResolvedValue(undefined),
+    complete: vi.fn().mockResolvedValue(undefined),
+    fail: vi.fn().mockResolvedValue(options.failState ?? "queued"),
+  };
+  const logger: WorkerLogger = {
+    info: vi.fn(),
+    error: vi.fn(),
+  };
+  const handler: JobHandler = {
+    execute: options.execute,
+    ...(options.onDeadLetter ? { onDeadLetter: options.onDeadLetter } : {}),
+  };
+  const worker = new DurableWorker({
+    handlers: new Map([["parse_source_file", handler]]),
+    leaseSeconds: 60,
+    logger,
+    pollMilliseconds: 100,
+    queue,
+    workerId: "worker-1",
+  });
+  return { logger, queue, worker };
+}
+
+describe("DurableWorker", () => {
+  it("completes a successfully handled job", async () => {
+    const { queue, worker } = setup({
+      execute: vi.fn().mockResolvedValue({ state: "review" }),
+    });
+
+    await expect(worker.runOnce()).resolves.toBe(true);
+    expect(queue.complete).toHaveBeenCalledWith({
+      id: job.id,
+      result: { state: "review" },
+      workerId: "worker-1",
+    });
+    expect(queue.fail).not.toHaveBeenCalled();
+  });
+
+  it("dead-letters exhausted work and invokes cleanup", async () => {
+    const onDeadLetter = vi.fn().mockResolvedValue(undefined);
+    const { queue, worker } = setup({
+      execute: vi.fn().mockRejectedValue(new Error("parse failed")),
+      failState: "dead_letter",
+      onDeadLetter,
+    });
+
+    await expect(worker.runOnce()).resolves.toBe(true);
+    expect(queue.fail).toHaveBeenCalledWith({
+      error: "parse failed",
+      id: job.id,
+      retryDelayMs: 1_000,
+      workerId: "worker-1",
+    });
+    expect(onDeadLetter).toHaveBeenCalledWith(job, "parse failed");
+    expect(queue.complete).not.toHaveBeenCalled();
+  });
+});

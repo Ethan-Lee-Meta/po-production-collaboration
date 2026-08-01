@@ -60,6 +60,36 @@ services:
       - internal
       - edge
 
+  worker:
+    image: ${APP_IMAGE:?APP_IMAGE is required}
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - ${API_ENV_FILE:-/etc/po-flow/api.env}
+    environment:
+      DATABASE_URL: postgresql://po_flow:${POSTGRES_PASSWORD}@postgres:5432/po_flow
+    command: ["node", "/opt/po-flow-worker/dist/index.js"]
+    volumes:
+      - /srv/po-flow/storage:/opt/po-flow-api/storage
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    mem_limit: 384m
+    cpus: 1
+    security_opt:
+      - no-new-privileges=true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - internal
+
 networks:
   internal:
     internal: true
