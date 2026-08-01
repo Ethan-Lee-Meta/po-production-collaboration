@@ -23,6 +23,8 @@ ADMIN_PASSWORD='<bootstrap-secret>' \
 
 The administrator password is read only from the process environment by the one-time provisioning command. It is not stored in Compose files or Git.
 
+The deploy script keeps the release directory traversable by Nginx, installs the committed site configuration, validates it with `nginx -t`, and reloads Nginx only after the API and Worker checks pass. A failed Nginx syntax check restores the previous site configuration.
+
 ## Verify
 
 ```bash
@@ -48,4 +50,19 @@ The staging deployment on `47.120.61.170` was verified on 2026-08-01 against app
 - Backup `20260801T125757Z` completed with verified SHA-256 checksums for the database dump and storage archive.
 - GitHub CI completed successfully for the deployed commit.
 
-This is a staging foundation, not the completed production product. The browser prototype still uses fixture data and is not connected to the API. PO document parsing, workflow status persistence, spreadsheet export and the remaining document generators must be completed before operational use. HTTPS and off-host encrypted backups are also required before real customer data is introduced.
+This is a staging foundation, not the completed production product. The browser prototype still uses fixture data and is not connected to the API. Customer-specific PO extraction, workflow status persistence, spreadsheet export and the remaining document generators must be completed before operational use. HTTPS and off-host encrypted backups are also required before real customer data is introduced.
+
+## Verified Import Pipeline
+
+The import-pipeline release on `47.120.61.170` was verified on 2026-08-01 against release commit `1e5e7abf5489` and image `po-flow-api:1e5e7abf5489`:
+
+- The full local quality gate passed with 79 tests; both GitHub CI checks passed for the deployed commit.
+- An authenticated Wallis PDF upload returned `202`, persisted its source record and job, and reached `review` through parser `manual_review` version `1.0.0`.
+- Uploading identical bytes under different filenames returned `409 DUPLICATE_FILE`; customer identity remained explicit on the import record.
+- Existing built-in roles were synchronized on startup, so an administrator created before the import permissions existed received the current permission matrix without losing its role assignment.
+- During a controlled PostgreSQL outage, the Worker logged exponential queue retries, kept the same container ID with restart count zero, and processed a new import after the database recovered.
+- PostgreSQL, API, Worker and Nginx recovered after a full server reboot. The public UI and readiness endpoint returned `200`, while API port 8080 remained bound to loopback and PostgreSQL exposed no host port.
+- Nginx loaded the committed 26 MB request limit and could read the immutable release through the minimum directory traversal permission.
+- Backup `20260801T140357Z` contains the post-import database dump and storage archive; both entries passed their SHA-256 checks.
+
+Customer-specific PDF/XLSX extraction still requires redacted real PO fixtures before it can be implemented and trusted. Until then, imported files intentionally enter manual review instead of producing guessed PO data. Workflow status persistence, spreadsheet/PDF/ZIP generation, frontend/API integration, HTTPS and off-host encrypted backups remain incomplete.
