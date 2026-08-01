@@ -1,0 +1,164 @@
+.tasks-page {
+  padding-top: 42rpx;
+}
+
+.task-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.task-header > view:first-child {
+  display: flex;
+  flex-direction: column;
+}
+
+.task-title {
+  margin-top: 14rpx;
+  font-size: 62rpx;
+  line-height: 1.1;
+}
+
+.task-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6rpx;
+  color: #173a40;
+}
+
+.task-count text:first-child {
+  font-size: 68rpx;
+}
+
+.task-count text:last-child {
+  color: #75807d;
+  font-size: 22rpx;
+}
+
+.bucket-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 46rpx;
+  border: 2rpx solid #173a40;
+}
+
+.bucket-tabs button {
+  color: #536360;
+  background: transparent;
+  font-size: 24rpx;
+}
+
+.bucket-tabs button + button {
+  border-left: 2rpx solid #173a40;
+}
+
+.bucket-tabs button.active {
+  color: white;
+  background: #173a40;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  margin-top: 30rpx;
+}
+
+.task-card {
+  padding: 30rpx;
+  border: 2rpx solid #d8d3c6;
+  color: #18292c;
+  background: #fffdf8;
+  text-align: left;
+  box-shadow: 0 12rpx 30rpx rgba(26, 47, 50, 0.06);
+}
+
+.card-top,
+.card-foot,
+.progress-line,
+.customer-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.batch {
+  font-size: 34rpx;
+  font-weight: 700;
+}
+
+.task-state {
+  padding: 7rpx 14rpx;
+  color: #173a40;
+  background: #dce9df;
+  font-size: 20rpx;
+}
+
+.state-locked {
+  color: #75807d;
+  background: #ebe8df;
+}
+
+.customer-line {
+  justify-content: flex-start;
+  gap: 18rpx;
+  margin-top: 30rpx;
+}
+
+.customer-code {
+  padding: 8rpx 12rpx;
+  color: white;
+  background: #b47a27;
+  font-size: 18rpx;
+}
+
+.customer-line view {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  font-size: 25rpx;
+}
+
+.customer-line view text:last-child,
+.style-line,
+.card-foot {
+  color: #75807d;
+  font-size: 21rpx;
+}
+
+.style-line {
+  display: block;
+  margin-top: 18rpx;
+}
+
+.progress-line {
+  gap: 20rpx;
+  margin-top: 26rpx;
+}
+
+.progress-line > view {
+  flex: 1;
+  height: 8rpx;
+  background: #e5e1d6;
+}
+
+.progress-line > view > view {
+  height: 100%;
+  background: #d9a64b;
+}
+
+.progress-line > text {
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.card-foot {
+  margin-top: 26rpx;
+  padding-top: 22rpx;
+  border-top: 2rpx solid #e5e1d6;
+}
+
+.card-foot text:last-child {
+  color: #173a40;
+  font-weight: 700;
+}

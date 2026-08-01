@@ -111,6 +111,8 @@ importers:
         specifier: 'catalog:'
         version: 4.4.3
 
+  apps/miniapp: {}
+
   apps/worker:
     dependencies:
       '@po-flow/contracts':

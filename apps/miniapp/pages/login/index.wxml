@@ -1,0 +1,40 @@
+<view class="login-page">
+  <view class="login-brand">
+    <text class="eyebrow">PO FLOW / INTERNAL</text>
+    <text class="brand-mark">织</text>
+    <text class="brand-name">织序</text>
+    <text class="brand-copy">只看现在能做的事</text>
+  </view>
+
+  <view class="login-panel">
+    <text class="panel-index">01 / 登录</text>
+    <label class="login-field">
+      <text>账号</text>
+      <input
+        value="{{username}}"
+        placeholder="请输入账号"
+        bindinput="bindUsername"
+        confirm-type="next"
+      />
+    </label>
+    <label class="login-field">
+      <text>密码</text>
+      <input
+        value="{{password}}"
+        password
+        placeholder="请输入密码"
+        bindinput="bindPassword"
+        bindconfirm="submit"
+        confirm-type="done"
+      />
+    </label>
+    <text wx:if="{{error}}" class="error-line">{{error}}</text>
+    <button
+      class="login-submit"
+      loading="{{submitting}}"
+      disabled="{{!username || !password || submitting}}"
+      bindtap="submit"
+    >进入我的任务</button>
+    <text class="login-note">身份和可见任务由管理员配置，员工不能切换角色。</text>
+  </view>
+</view>

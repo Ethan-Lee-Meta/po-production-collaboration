@@ -159,12 +159,8 @@
           "name": "audit_events_customer_id_customers_id_fk",
           "tableFrom": "audit_events",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -172,12 +168,8 @@
           "name": "audit_events_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "audit_events",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -185,12 +177,8 @@
           "name": "audit_events_actor_id_users_id_fk",
           "tableFrom": "audit_events",
           "tableTo": "users",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -198,14 +186,8 @@
           "name": "audit_events_po_customer_fk",
           "tableFrom": "audit_events",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id",
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id",
-            "customer_id"
-          ],
+          "columnsFrom": ["purchase_order_id", "customer_id"],
+          "columnsTo": ["id", "customer_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -448,12 +430,8 @@
           "name": "comments_generation_batch_id_generation_batches_id_fk",
           "tableFrom": "comments",
           "tableTo": "generation_batches",
-          "columnsFrom": [
-            "generation_batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["generation_batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -461,12 +439,8 @@
           "name": "comments_customer_id_customers_id_fk",
           "tableFrom": "comments",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -474,12 +448,8 @@
           "name": "comments_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "comments",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -487,12 +457,8 @@
           "name": "comments_source_file_id_source_files_id_fk",
           "tableFrom": "comments",
           "tableTo": "source_files",
-          "columnsFrom": [
-            "source_file_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["source_file_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -500,12 +466,8 @@
           "name": "comments_imported_by_users_id_fk",
           "tableFrom": "comments",
           "tableTo": "users",
-          "columnsFrom": [
-            "imported_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["imported_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -513,14 +475,8 @@
           "name": "comments_po_customer_fk",
           "tableFrom": "comments",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id",
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id",
-            "customer_id"
-          ],
+          "columnsFrom": ["purchase_order_id", "customer_id"],
+          "columnsTo": ["id", "customer_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -732,12 +688,8 @@
           "name": "generated_files_generation_batch_id_generation_batches_id_fk",
           "tableFrom": "generated_files",
           "tableTo": "generation_batches",
-          "columnsFrom": [
-            "generation_batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["generation_batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -745,12 +697,8 @@
           "name": "generated_files_customer_id_customers_id_fk",
           "tableFrom": "generated_files",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -896,12 +844,8 @@
           "name": "generation_batches_template_id_document_templates_id_fk",
           "tableFrom": "generation_batches",
           "tableTo": "document_templates",
-          "columnsFrom": [
-            "template_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["template_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -909,12 +853,8 @@
           "name": "generation_batches_customer_id_customers_id_fk",
           "tableFrom": "generation_batches",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -922,12 +862,8 @@
           "name": "generation_batches_requested_by_users_id_fk",
           "tableFrom": "generation_batches",
           "tableTo": "users",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["requested_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -974,12 +910,8 @@
           "name": "generation_purchase_orders_generation_batch_id_generation_batches_id_fk",
           "tableFrom": "generation_purchase_orders",
           "tableTo": "generation_batches",
-          "columnsFrom": [
-            "generation_batch_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["generation_batch_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -987,12 +919,8 @@
           "name": "generation_purchase_orders_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "generation_purchase_orders",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1000,10 +928,7 @@
       "compositePrimaryKeys": {
         "generation_purchase_orders_generation_batch_id_purchase_order_id_pk": {
           "name": "generation_purchase_orders_generation_batch_id_purchase_order_id_pk",
-          "columns": [
-            "generation_batch_id",
-            "purchase_order_id"
-          ]
+          "columns": ["generation_batch_id", "purchase_order_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1046,12 +971,8 @@
           "name": "role_permissions_role_id_roles_id_fk",
           "tableFrom": "role_permissions",
           "tableTo": "roles",
-          "columnsFrom": [
-            "role_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["role_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1059,10 +980,7 @@
       "compositePrimaryKeys": {
         "role_permissions_role_id_permission_pk": {
           "name": "role_permissions_role_id_permission_pk",
-          "columns": [
-            "role_id",
-            "permission"
-          ]
+          "columns": ["role_id", "permission"]
         }
       },
       "uniqueConstraints": {},
@@ -1224,12 +1142,8 @@
           "name": "sessions_user_id_users_id_fk",
           "tableFrom": "sessions",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1270,12 +1184,8 @@
           "name": "user_roles_user_id_users_id_fk",
           "tableFrom": "user_roles",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1283,12 +1193,8 @@
           "name": "user_roles_role_id_roles_id_fk",
           "tableFrom": "user_roles",
           "tableTo": "roles",
-          "columnsFrom": [
-            "role_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["role_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1296,10 +1202,7 @@
       "compositePrimaryKeys": {
         "user_roles_user_id_role_id_pk": {
           "name": "user_roles_user_id_role_id_pk",
-          "columns": [
-            "user_id",
-            "role_id"
-          ]
+          "columns": ["user_id", "role_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1499,12 +1402,8 @@
           "name": "idempotency_records_actor_id_users_id_fk",
           "tableFrom": "idempotency_records",
           "tableTo": "users",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -1821,12 +1720,8 @@
           "name": "purchase_order_versions_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "purchase_order_versions",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1834,12 +1729,8 @@
           "name": "purchase_order_versions_source_file_id_source_files_id_fk",
           "tableFrom": "purchase_order_versions",
           "tableTo": "source_files",
-          "columnsFrom": [
-            "source_file_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["source_file_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -1847,12 +1738,8 @@
           "name": "purchase_order_versions_created_by_users_id_fk",
           "tableFrom": "purchase_order_versions",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2164,12 +2051,8 @@
           "name": "purchase_orders_customer_id_customers_id_fk",
           "tableFrom": "purchase_orders",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2177,12 +2060,8 @@
           "name": "purchase_orders_cancelled_by_users_id_fk",
           "tableFrom": "purchase_orders",
           "tableTo": "users",
-          "columnsFrom": [
-            "cancelled_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["cancelled_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2190,12 +2069,8 @@
           "name": "purchase_orders_created_by_users_id_fk",
           "tableFrom": "purchase_orders",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2388,12 +2263,8 @@
           "name": "source_files_customer_id_customers_id_fk",
           "tableFrom": "source_files",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2401,12 +2272,8 @@
           "name": "source_files_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "source_files",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2414,12 +2281,8 @@
           "name": "source_files_uploaded_by_users_id_fk",
           "tableFrom": "source_files",
           "tableTo": "users",
-          "columnsFrom": [
-            "uploaded_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["uploaded_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2427,14 +2290,8 @@
           "name": "source_files_po_customer_fk",
           "tableFrom": "source_files",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id",
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id",
-            "customer_id"
-          ],
+          "columnsFrom": ["purchase_order_id", "customer_id"],
+          "columnsTo": ["id", "customer_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2640,12 +2497,8 @@
           "name": "purchase_order_stage_tasks_assignee_user_id_users_id_fk",
           "tableFrom": "purchase_order_stage_tasks",
           "tableTo": "users",
-          "columnsFrom": [
-            "assignee_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["assignee_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2653,14 +2506,8 @@
           "name": "purchase_order_stage_tasks_snapshot_po_fk",
           "tableFrom": "purchase_order_stage_tasks",
           "tableTo": "purchase_order_workflow_snapshots",
-          "columnsFrom": [
-            "workflow_snapshot_id",
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id",
-            "purchase_order_id"
-          ],
+          "columnsFrom": ["workflow_snapshot_id", "purchase_order_id"],
+          "columnsTo": ["id", "purchase_order_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2774,12 +2621,8 @@
           "name": "purchase_order_workflow_snapshots_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "purchase_order_workflow_snapshots",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2787,12 +2630,8 @@
           "name": "purchase_order_workflow_snapshots_workflow_version_id_workflow_template_versions_id_fk",
           "tableFrom": "purchase_order_workflow_snapshots",
           "tableTo": "workflow_template_versions",
-          "columnsFrom": [
-            "workflow_version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workflow_version_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2800,12 +2639,8 @@
           "name": "purchase_order_workflow_snapshots_activated_by_users_id_fk",
           "tableFrom": "purchase_order_workflow_snapshots",
           "tableTo": "users",
-          "columnsFrom": [
-            "activated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["activated_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -2901,12 +2736,8 @@
           "name": "special_process_decisions_decided_by_users_id_fk",
           "tableFrom": "special_process_decisions",
           "tableTo": "users",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["decided_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -2914,14 +2745,8 @@
           "name": "special_process_decisions_snapshot_po_fk",
           "tableFrom": "special_process_decisions",
           "tableTo": "purchase_order_workflow_snapshots",
-          "columnsFrom": [
-            "workflow_snapshot_id",
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id",
-            "purchase_order_id"
-          ],
+          "columnsFrom": ["workflow_snapshot_id", "purchase_order_id"],
+          "columnsTo": ["id", "purchase_order_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3089,12 +2914,8 @@
           "name": "status_events_customer_id_customers_id_fk",
           "tableFrom": "status_events",
           "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["customer_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3102,12 +2923,8 @@
           "name": "status_events_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "status_events",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3115,12 +2932,8 @@
           "name": "status_events_status_value_id_status_values_id_fk",
           "tableFrom": "status_events",
           "tableTo": "status_values",
-          "columnsFrom": [
-            "status_value_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["status_value_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3128,12 +2941,8 @@
           "name": "status_events_actor_id_users_id_fk",
           "tableFrom": "status_events",
           "tableTo": "users",
-          "columnsFrom": [
-            "actor_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3141,14 +2950,8 @@
           "name": "status_events_po_customer_fk",
           "tableFrom": "status_events",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id",
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id",
-            "customer_id"
-          ],
+          "columnsFrom": ["purchase_order_id", "customer_id"],
+          "columnsTo": ["id", "customer_id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3306,12 +3109,8 @@
           "name": "status_values_purchase_order_id_purchase_orders_id_fk",
           "tableFrom": "status_values",
           "tableTo": "purchase_orders",
-          "columnsFrom": [
-            "purchase_order_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["purchase_order_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3319,12 +3118,8 @@
           "name": "status_values_workflow_snapshot_id_purchase_order_workflow_snapshots_id_fk",
           "tableFrom": "status_values",
           "tableTo": "purchase_order_workflow_snapshots",
-          "columnsFrom": [
-            "workflow_snapshot_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workflow_snapshot_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3332,12 +3127,8 @@
           "name": "status_values_updated_by_users_id_fk",
           "tableFrom": "status_values",
           "tableTo": "users",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["updated_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3476,12 +3267,8 @@
           "name": "workflow_fields_stage_id_workflow_stages_id_fk",
           "tableFrom": "workflow_fields",
           "tableTo": "workflow_stages",
-          "columnsFrom": [
-            "stage_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["stage_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3597,12 +3384,8 @@
           "name": "workflow_responsibility_assignments_user_id_users_id_fk",
           "tableFrom": "workflow_responsibility_assignments",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3610,12 +3393,8 @@
           "name": "workflow_responsibility_assignments_updated_by_users_id_fk",
           "tableFrom": "workflow_responsibility_assignments",
           "tableTo": "users",
-          "columnsFrom": [
-            "updated_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["updated_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3736,12 +3515,8 @@
           "name": "workflow_stages_workflow_version_id_workflow_template_versions_id_fk",
           "tableFrom": "workflow_stages",
           "tableTo": "workflow_template_versions",
-          "columnsFrom": [
-            "workflow_version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["workflow_version_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3843,12 +3618,8 @@
           "name": "workflow_template_versions_template_id_workflow_templates_id_fk",
           "tableFrom": "workflow_template_versions",
           "tableTo": "workflow_templates",
-          "columnsFrom": [
-            "template_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["template_id"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
@@ -3856,12 +3627,8 @@
           "name": "workflow_template_versions_created_by_users_id_fk",
           "tableFrom": "workflow_template_versions",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "restrict",
           "onUpdate": "no action"
         }
@@ -3961,25 +3728,12 @@
     "public.progress_node_state": {
       "name": "progress_node_state",
       "schema": "public",
-      "values": [
-        "locked",
-        "ready",
-        "partial",
-        "complete",
-        "closed",
-        "skipped"
-      ]
+      "values": ["locked", "ready", "partial", "complete", "closed", "skipped"]
     },
     "public.purchase_order_state": {
       "name": "purchase_order_state",
       "schema": "public",
-      "values": [
-        "draft",
-        "review",
-        "active",
-        "completed",
-        "cancelled"
-      ]
+      "values": ["draft", "review", "active", "completed", "cancelled"]
     },
     "public.source_file_state": {
       "name": "source_file_state",
@@ -3996,31 +3750,17 @@
     "public.user_state": {
       "name": "user_state",
       "schema": "public",
-      "values": [
-        "active",
-        "disabled"
-      ]
+      "values": ["active", "disabled"]
     },
     "public.workflow_field_type": {
       "name": "workflow_field_type",
       "schema": "public",
-      "values": [
-        "text",
-        "number",
-        "boolean",
-        "date",
-        "datetime",
-        "image"
-      ]
+      "values": ["text", "number", "boolean", "date", "datetime", "image"]
     },
     "public.workflow_version_state": {
       "name": "workflow_version_state",
       "schema": "public",
-      "values": [
-        "draft",
-        "published",
-        "retired"
-      ]
+      "values": ["draft", "published", "retired"]
     }
   },
   "schemas": {},

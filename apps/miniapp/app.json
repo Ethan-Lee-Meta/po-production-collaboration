@@ -1,0 +1,27 @@
+{
+  "pages": [
+    "pages/tasks/index",
+    "pages/task/index",
+    "pages/profile/index",
+    "pages/login/index"
+  ],
+  "window": {
+    "backgroundColor": "#f3f0e7",
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#173a40",
+    "navigationBarTextStyle": "white",
+    "navigationBarTitleText": "织序"
+  },
+  "tabBar": {
+    "color": "#75807d",
+    "selectedColor": "#173a40",
+    "backgroundColor": "#fffdf8",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/tasks/index", "text": "任务" },
+      { "pagePath": "pages/profile/index", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

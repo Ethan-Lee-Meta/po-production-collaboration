@@ -1,0 +1,116 @@
+<view class="safe-page detail-page">
+  <view wx:if="{{loading}}" class="empty">正在读取任务...</view>
+  <text wx:elif="{{error && !task}}" class="error-line">{{error}}</text>
+  <block wx:elif="{{task}}">
+    <view class="po-head">
+      <view class="customer-line">
+        <text>{{task.customerCode}}</text>
+        <text>{{task.customerName}}</text>
+      </view>
+      <text class="batch">{{task.batchNumber}} · {{task.stageLabel}}</text>
+      <text class="description">{{task.descriptionZh}}</text>
+      <text class="po-meta">PO {{task.poNumber}} · {{task.customerStyle}} · {{task.colorZh}}</text>
+      <text class="po-meta">{{task.destinationCountry}} · {{task.exFactoryDate}} 出货</text>
+    </view>
+
+    <view class="release-panel">
+      <text>订单数量</text>
+      <text>{{task.orderedQuantity}}</text>
+      <text>本节点已放行 {{task.releasedQuantity}} 件</text>
+    </view>
+
+    <view class="field-heading">
+      <text>{{task.stageLabel}} · 全部状态</text>
+      <text>{{fields.length}} 项，可任意顺序更新</text>
+    </view>
+
+    <view class="field-list">
+      <view wx:for="{{fields}}" wx:key="key" class="field-card">
+        <view class="field-meta">
+          <text>{{item.column || item.type}}</text>
+          <text>{{item.status.updatedAt || '尚未更新'}}</text>
+        </view>
+        <view class="field-title">
+          <text>{{item.label}}</text>
+          <text wx:if="{{item.required}}">必填</text>
+        </view>
+
+        <view wx:if="{{item.type === 'boolean'}}" class="boolean-actions">
+          <button
+            disabled="{{!task.canEdit || item.updating}}"
+            data-index="{{index}}"
+            data-value="false"
+            bindtap="setBoolean"
+          >未完成</button>
+          <button
+            class="done"
+            disabled="{{!task.canEdit || item.updating}}"
+            data-index="{{index}}"
+            data-value="true"
+            bindtap="setBoolean"
+          >完成</button>
+        </view>
+
+        <view wx:elif="{{item.type === 'image'}}" class="readonly-image">
+          <text>{{item.status.value || '图片由管理员在网页端维护'}}</text>
+        </view>
+
+        <view wx:else class="field-input-line">
+          <input
+            type="{{item.inputType}}"
+            value="{{item.draft}}"
+            disabled="{{!task.canEdit}}"
+            placeholder="{{item.type === 'number' ? '本次新增' : '请输入' + item.label}}"
+            data-index="{{index}}"
+            bindinput="bindDraft"
+          />
+          <text wx:if="{{item.unit}}">{{item.unit}}</text>
+          <button
+            disabled="{{!task.canEdit || item.updating}}"
+            loading="{{item.updating}}"
+            data-index="{{index}}"
+            bindtap="saveFromButton"
+          >保存</button>
+        </view>
+
+        <view wx:if="{{item.type === 'number'}}" class="quantity-foot">
+          <text>累计 {{item.status.numericValue || 0}}</text>
+          <button
+            wx:if="{{task.canEdit}}"
+            data-index="{{index}}"
+            bindtap="beginManualComplete"
+          >按当前数量完成</button>
+        </view>
+      </view>
+    </view>
+
+    <label class="task-note">
+      <text>本次更新备注</text>
+      <textarea
+        value="{{note}}"
+        maxlength="1000"
+        placeholder="异常、数量差异或说明（选填）"
+        bindinput="bindNote"
+      />
+    </label>
+    <text wx:if="{{error}}" class="error-line">{{error}}</text>
+  </block>
+</view>
+
+<view wx:if="{{manualFieldIndex >= 0}}" class="modal-mask">
+  <view class="manual-modal">
+    <text class="eyebrow">MANUAL COMPLETE</text>
+    <text class="manual-title">按当前数量完成</text>
+    <text class="manual-copy">实际数量会保留，流程按完整订单量继续放行。请填写原因。</text>
+    <textarea
+      value="{{manualReason}}"
+      maxlength="1000"
+      placeholder="例如：客户确认尾数不再生产"
+      bindinput="bindManualReason"
+    />
+    <view>
+      <button bindtap="cancelManualComplete">取消</button>
+      <button class="confirm" bindtap="confirmManualComplete">确认完成</button>
+    </view>
+  </view>
+</view>

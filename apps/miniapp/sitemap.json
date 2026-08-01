@@ -1,0 +1,4 @@
+{
+  "desc": "PO 生产协同内部小程序",
+  "rules": [{ "action": "disallow", "page": "*" }]
+}

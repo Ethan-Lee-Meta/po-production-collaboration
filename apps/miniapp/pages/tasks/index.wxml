@@ -1,0 +1,56 @@
+<view class="safe-page tasks-page">
+  <view class="task-header">
+    <view>
+      <text class="eyebrow">{{user.displayName}} / {{user.roles[0]}}</text>
+      <text class="task-title">我的任务</text>
+    </view>
+    <view class="task-count">
+      <text>{{tasks.length}}</text>
+      <text>项</text>
+    </view>
+  </view>
+
+  <view class="bucket-tabs">
+    <button
+      wx:for="{{buckets}}"
+      wx:key="key"
+      class="{{activeBucket === item.key ? 'active' : ''}}"
+      data-bucket="{{item.key}}"
+      bindtap="selectBucket"
+    >{{item.label}}</button>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在读取任务...</view>
+  <text wx:elif="{{error}}" class="error-line">{{error}}</text>
+  <view wx:else class="task-list">
+    <button
+      wx:for="{{tasks}}"
+      wx:key="id"
+      class="task-card"
+      data-id="{{item.id}}"
+      bindtap="openTask"
+    >
+      <view class="card-top">
+        <text class="batch">{{item.batchNumber}}</text>
+        <text class="task-state state-{{item.state}}">{{item.stageLabel}}</text>
+      </view>
+      <view class="customer-line">
+        <text class="customer-code">{{item.customerCode}}</text>
+        <view>
+          <text>{{item.customerName}}</text>
+          <text>PO {{item.poNumber}}</text>
+        </view>
+      </view>
+      <text class="style-line">{{item.customerStyle}} · {{item.colorZh}}</text>
+      <view class="progress-line">
+        <view><view style="width: {{item.percent}}%;"></view></view>
+        <text>{{item.releasedQuantity}} / {{item.orderedQuantity}}</text>
+      </view>
+      <view class="card-foot">
+        <text>{{item.shipDateLabel}} 出货</text>
+        <text>{{item.state === 'locked' ? '等待上游' : '打开任务 →'}}</text>
+      </view>
+    </button>
+    <view wx:if="{{!tasks.length}}" class="empty">当前分类没有任务。</view>
+  </view>
+</view>

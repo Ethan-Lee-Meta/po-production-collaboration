@@ -1,0 +1,79 @@
+.profile-page {
+  padding-top: 70rpx;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 28rpx;
+  margin-top: 30rpx;
+}
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 116rpx;
+  height: 116rpx;
+  color: white;
+  background: #173a40;
+  font-size: 48rpx;
+}
+
+.identity > view {
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.name {
+  font-size: 48rpx;
+}
+
+.username {
+  color: #75807d;
+  font-size: 23rpx;
+}
+
+.role-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 54rpx;
+  padding: 34rpx;
+  color: white;
+  background: #173a40;
+}
+
+.role-card text:first-child {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 22rpx;
+}
+
+.profile-rules {
+  margin-top: 26rpx;
+  border: 2rpx solid #d8d3c6;
+  background: #fffdf8;
+}
+
+.profile-rules view {
+  display: flex;
+  justify-content: space-between;
+  padding: 30rpx;
+  font-size: 24rpx;
+}
+
+.profile-rules view + view {
+  border-top: 2rpx solid #e5e1d6;
+}
+
+.profile-rules view text:last-child {
+  color: #75807d;
+}
+
+.logout {
+  margin-top: 42rpx;
+  color: #9b3b31;
+  background: transparent;
+  font-size: 25rpx;
+}

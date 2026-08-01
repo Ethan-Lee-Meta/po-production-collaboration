@@ -9,6 +9,7 @@ import { ApplicationError } from "../plugins/error-handler.js";
 import { hashOpaqueToken, tokenMatchesHash } from "./session.js";
 
 export interface AuthContext {
+  authenticationMethod: "bearer" | "cookie";
   record: SessionIdentityRecord;
   user: AuthenticatedUser;
 }
@@ -34,7 +35,12 @@ export function createAuthGuards(options: {
   toPublicUser: (record: SessionIdentityRecord) => AuthenticatedUser;
 }) {
   const authenticate: preHandlerHookHandler = async (request) => {
-    const token = request.cookies[options.sessionCookieName];
+    const authorization = request.headers.authorization;
+    const bearerToken = authorization?.startsWith("Bearer ")
+      ? authorization.slice("Bearer ".length).trim()
+      : undefined;
+    const cookieToken = request.cookies[options.sessionCookieName];
+    const token = bearerToken || cookieToken;
     if (!token) {
       throw unauthorized();
     }
@@ -47,6 +53,7 @@ export function createAuthGuards(options: {
     }
 
     request.authContext = {
+      authenticationMethod: bearerToken ? "bearer" : "cookie",
       record,
       user: options.toPublicUser(record),
     };
@@ -55,6 +62,9 @@ export function createAuthGuards(options: {
 
   const requireCsrf: preHandlerHookHandler = async (request) => {
     const context = request.authContext;
+    if (context?.authenticationMethod === "bearer") {
+      return;
+    }
     const headerToken = request.headers["x-csrf-token"];
     const cookieToken = request.cookies[options.csrfCookieName];
     if (

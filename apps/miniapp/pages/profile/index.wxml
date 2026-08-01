@@ -1,0 +1,23 @@
+<view class="safe-page profile-page" wx:if="{{user}}">
+  <text class="eyebrow">ACCOUNT / ROLE</text>
+  <view class="identity">
+    <text class="avatar">{{initials}}</text>
+    <view>
+      <text class="name">{{user.displayName}}</text>
+      <text class="username">{{user.username}}</text>
+    </view>
+  </view>
+
+  <view class="role-card">
+    <text>当前角色</text>
+    <text wx:for="{{user.roles}}" wx:key="*this">{{item}}</text>
+  </view>
+
+  <view class="profile-rules">
+    <view><text>任务范围</text><text>仅本人已分配节点</text></view>
+    <view><text>流程规则</text><text>上游放行后才可更新</text></view>
+    <view><text>操作记录</text><text>每次更新永久留痕</text></view>
+  </view>
+
+  <button class="logout" loading="{{loggingOut}}" bindtap="logout">退出登录</button>
+</view>

@@ -1,8 +1,8 @@
 import {
   createDatabase,
+  type DatabaseConnection,
   migrateDatabase,
   schema,
-  type DatabaseConnection,
 } from "@po-flow/database";
 import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
@@ -192,6 +192,37 @@ describeWithDatabase("authentication API", () => {
       headers: { cookie: cookies.header },
     });
     expect(afterLogout.statusCode).toBe(401);
+  });
+
+  it("issues a bearer session for the mini program without requiring CSRF", async () => {
+    await createUser({ role: "front_finishing" });
+    const loginResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/login",
+      remoteAddress: "127.0.0.17",
+      payload: { username: "admin", password: "correct-password" },
+    });
+    expect(loginResponse.statusCode).toBe(200);
+    expect(loginResponse.json()).toMatchObject({
+      accessToken: expect.any(String),
+      user: { roles: ["front_finishing"] },
+    });
+    expect(loginResponse.headers["set-cookie"]).toBeUndefined();
+
+    const authorization = `Bearer ${loginResponse.json().accessToken}`;
+    const sessionResponse = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/session",
+      headers: { authorization },
+    });
+    expect(sessionResponse.statusCode).toBe(200);
+
+    const logoutResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/logout",
+      headers: { authorization },
+    });
+    expect(logoutResponse.statusCode).toBe(204);
   });
 
   it("rate limits repeated login attempts by source IP", async () => {

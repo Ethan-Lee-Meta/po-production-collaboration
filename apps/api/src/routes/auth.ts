@@ -1,10 +1,9 @@
 import type { LoginRequest } from "@po-flow/contracts";
 import type { IdentityRepository } from "@po-flow/database";
 import type { FastifyInstance } from "fastify";
-
-import type { AppConfig } from "../config.js";
 import type { AuthGuards } from "../auth/guards.js";
 import type { AuthService } from "../auth/service.js";
+import type { AppConfig } from "../config.js";
 
 interface AuthRoutesOptions {
   config: AppConfig;
@@ -71,6 +70,25 @@ export async function authRoutes(
         user: session.user,
         expiresAt: session.expiresAt.toISOString(),
       });
+    },
+  );
+
+  app.post<{ Body: LoginRequest }>(
+    "/miniapp/login",
+    {
+      config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+      schema: { body: loginBodySchema },
+    },
+    async (request) => {
+      const session = await options.service.login(request.body, {
+        requestId: request.id,
+        sourceClient: "miniapp",
+      });
+      return {
+        accessToken: session.sessionToken,
+        user: session.user,
+        expiresAt: session.expiresAt.toISOString(),
+      };
     },
   );
 

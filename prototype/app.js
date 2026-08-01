@@ -16,6 +16,12 @@ import {
   validateDocumentSelection,
   validateQuantityUpdate,
 } from "./domain.js";
+import {
+  getMiniRole,
+  getMiniTask,
+  getMiniTasksForRole,
+  miniRoles,
+} from "./v3-mini.js";
 
 const app = document.querySelector("#app");
 const toastRegion = document.querySelector("#toast-region");
@@ -31,7 +37,7 @@ const state = {
   search: "",
   overlay: null,
   poTab: "progress",
-  miniRole: "employee",
+  miniRole: "jeven",
   miniTab: "tasks",
   miniTaskId: null,
   fileCategory: "all",
@@ -125,7 +131,9 @@ function customerMark(po, compact = false) {
 }
 
 function getStatusValue(po, fieldId) {
-  return po.statusValues?.[fieldId] || { value: null, completed: false, actor: null, updatedAt: null, note: "", history: [] };
+  po.statusValues ||= {};
+  po.statusValues[fieldId] ||= { value: null, completed: false, actor: null, updatedAt: null, note: "", history: [] };
+  return po.statusValues[fieldId];
 }
 
 function formatStatusValue(field, status) {
@@ -139,7 +147,7 @@ function formatStatusValue(field, status) {
 }
 
 function fieldTypeLabel(field) {
-  return { boolean: "确认", number: "数量", date: "日期", text: "文本", image: "图片" }[field.type] || "字段";
+  return { boolean: "确认", number: "数量", date: "日期", datetime: "时间", text: "文本", image: "图片" }[field.type] || "字段";
 }
 
 function formatEventValue(value) {
@@ -549,18 +557,18 @@ function renderSettings() {
 }
 
 function renderMini() {
+  const role = getMiniRole(state.miniRole);
   return `
     <div class="mini-stage">
       <aside class="mini-context">
         <button class="back-to-admin" data-action="set-mode" data-mode="admin">${icon("back", 16)}返回管理员网页</button>
         <span class="eyebrow">WECHAT MINI PROGRAM</span>
-        <h1>员工只看<br/>现在能做的事</h1>
-        <p>原型角色切换</p>
+        <h1>一个入口<br/>八种职责</h1>
+        <p>设计验收身份 · 正式使用时由登录账号锁定</p>
         <div class="role-switch">
-          <button class="${state.miniRole === "employee" ? "is-active" : ""}" data-action="mini-role" data-role="employee"><span>王敏</span><small>后整员工</small></button>
-          <button class="${state.miniRole === "admin" ? "is-active" : ""}" data-action="mini-role" data-role="admin"><span>Jeven</span><small>管理员</small></button>
+          ${miniRoles.map((item) => `<button class="${state.miniRole === item.key ? "is-active" : ""}" data-action="mini-role" data-role="${item.key}"><span>${item.name}</span><small>${item.responsibility}</small></button>`).join("")}
         </div>
-        <div class="context-rule"><i></i><span>下游数量严格受上游放行限制</span></div>
+        <div class="context-rule"><i></i><span>${role.name}只看到本人已解锁任务；下游数量受上游放行限制</span></div>
       </aside>
       <div class="phone-shell">
         <div class="phone-status"><span>9:41</span><span class="phone-island"></span><span>5G · 86%</span></div>
@@ -581,30 +589,29 @@ function renderMiniPage() {
 }
 
 function renderMiniTasks() {
-  const taskPOs = state.miniRole === "admin"
-    ? purchaseOrders.filter((po) => ["blocked", "review", "risk"].includes(po.state)).slice(0, 4)
-    : [getPO("po-1087"), getPO("po-1089")];
+  const role = getMiniRole(state.miniRole);
+  const tasks = getMiniTasksForRole(state.miniRole);
+  const isAdmin = role.roleKey === "administrator";
   return `
     <header class="mini-header">
-      <div><span>8月1日 · 星期六</span><h2>${state.miniRole === "admin" ? "异常处理" : "待我处理"}</h2></div>
-      <button class="mini-avatar" data-action="mini-role" data-role="${state.miniRole === "admin" ? "employee" : "admin"}">${state.miniRole === "admin" ? "J" : "王"}<i></i></button>
+      <div><span>8月1日 · ${role.responsibility}</span><h2>${isAdmin ? "待我核对" : "待我处理"}</h2></div>
+      <button class="mini-avatar" data-action="mini-tab" data-tab="me" aria-label="打开我的页面">${role.initials}<i></i></button>
     </header>
     <div class="mini-summary">
-      <div><strong>${taskPOs.length}</strong><span>${state.miniRole === "admin" ? "个异常" : "个可处理任务"}</span></div>
-      <p>${state.miniRole === "admin" ? "2 个会影响近期出货" : "已按出货日期排好顺序"}</p>
+      <div><strong>${tasks.length}</strong><span>个可处理任务</span></div>
+      <p>${isAdmin ? "可从全部 PO 查看整体流程" : "只显示上游已经放行的任务"}</p>
     </div>
     <section class="mini-task-list">
-      ${taskPOs.map((po, index) => {
-        const stageKey = findCurrentStageKey(po);
-        const stage = po.stages[stageKey] || po.stages.sales;
-        return `<button class="mini-task-card ${po.state === "blocked" ? "is-blocked" : ""}" data-action="mini-task" data-po-id="${po.id}" style="--delay:${index * 55}ms">
-          <span class="mini-task-top"><b>${po.batch}</b>${statePill(po.state, po.stateLabel)}</span>
+      ${tasks.map((task, index) => {
+        const po = getPO(task.poId);
+        return `<button class="mini-task-card ${task.state === "attention" ? "is-blocked" : ""}" data-action="mini-task" data-task-id="${task.id}" style="--delay:${index * 55}ms">
+          <span class="mini-task-top"><b>${po.batch}</b>${statePill(task.state, task.stateLabel)}</span>
           <span class="mini-client">${customerMark(po)}<small>PO ${po.poNumber}</small></span>
-          <span class="mini-task-stage"><span>${po.currentStage}</span><strong>${stage.state === "skip" ? "不需要" : `${formatNumber(stage.done)} / ${formatNumber(stage.limit)}`}</strong></span>
-          <span class="mini-progress-track"><i style="--fill:${stage.done && stage.limit ? Math.min(100, stage.done / stage.limit * 100) : 0}%"></i></span>
-          <span class="mini-task-bottom"><span>${icon("calendar", 14)}${po.shipDate.slice(5)} 出货</span><em>${state.miniRole === "admin" ? "处理" : "更新进度"}${icon("arrow", 14)}</em></span>
+          <span class="mini-task-stage"><span>${String(task.sequence).padStart(2, "0")} · ${task.stageLabel}</span><strong>${formatNumber(task.done)} / ${formatNumber(task.limit)}</strong></span>
+          <span class="mini-progress-track"><i style="--fill:${task.done && task.limit ? Math.min(100, task.done / task.limit * 100) : 0}%"></i></span>
+          <span class="mini-task-bottom"><span>${icon("calendar", 14)}${po.shipDate.slice(5)} 出货</span><em>更新 ${task.fields.length} 项${icon("arrow", 14)}</em></span>
         </button>`;
-      }).join("")}
+      }).join("") || '<div class="empty-state">目前没有已解锁任务。</div>'}
     </section>
   `;
 }
@@ -613,20 +620,23 @@ function findCurrentStageKey(po) {
   return workflow.find((item) => item.label === po.currentStage)?.id || "sales";
 }
 
-function renderMiniField(po, field, stage) {
+function renderMiniField(po, field, task) {
   const status = getStatusValue(po, field.id);
-  const meta = `<span class="mini-field-meta"><i class="field-type-mini type-${field.type}">${fieldTypeLabel(field)}</i><small>${status.actor ? `${status.actor} · ${status.updatedAt}` : "尚未更新"}</small></span>`;
+  const meta = `<span class="mini-field-meta"><i class="field-type-mini type-${field.type}">${field.column || fieldTypeLabel(field)}</i><small>${status.actor ? `${status.actor} · ${status.updatedAt}` : fieldTypeLabel(field)}</small></span>`;
 
   if (field.type === "boolean") {
     return `<label class="mini-status-field boolean-field">${meta}<span class="mini-field-title"><b>${field.label}</b>${field.required ? "<em>必填</em>" : ""}</span><span class="status-switch"><input data-status-input data-field-id="${field.id}" type="checkbox" ${status.value ? "checked" : ""}/><i></i><strong>${formatStatusValue(field, status)}</strong></span></label>`;
   }
   if (field.type === "number") {
     const isReleasedQuantity = field.releaseGate;
-    const remaining = Math.max(0, (stage.limit || 0) - Number(status.value || 0));
-    return `<label class="mini-status-field number-field">${meta}<span class="mini-field-title"><b>${field.label}</b><em>${isReleasedQuantity ? `累计 ${formatNumber(status.value || 0)}` : "选填"}</em></span><span class="number-entry"><input data-status-input ${isReleasedQuantity ? "data-qty-input" : ""} data-field-id="${field.id}" data-number-mode="${isReleasedQuantity ? "addition" : "absolute"}" type="number" inputmode="numeric" min="0" ${isReleasedQuantity ? `max="${remaining}" placeholder="本次新增"` : `value="${status.value || ""}" placeholder="输入数量"`} /><i>${field.unit || ""}</i></span>${isReleasedQuantity ? `<span class="field-limit">上游放行 ${formatNumber(stage.limit)} · 还可更新 ${formatNumber(remaining)}</span>` : ""}</label>`;
+    const remaining = Math.max(0, (task.limit || 0) - Number(status.value || 0));
+    return `<label class="mini-status-field number-field">${meta}<span class="mini-field-title"><b>${field.label}</b><em>${isReleasedQuantity ? `累计 ${formatNumber(status.value || 0)}` : "填写数量"}</em></span><span class="number-entry"><input data-status-input ${isReleasedQuantity ? "data-qty-input" : ""} data-field-id="${field.id}" data-number-mode="${isReleasedQuantity ? "addition" : "absolute"}" type="number" inputmode="numeric" min="0" ${isReleasedQuantity ? `placeholder="本次新增"` : `value="${status.value || ""}" placeholder="输入数量"`} /><i>${field.unit || ""}</i></span>${isReleasedQuantity ? `<span class="field-limit">上游放行 ${formatNumber(task.limit)} · 当前还差 ${formatNumber(remaining)}</span>` : ""}</label>`;
   }
   if (field.type === "date") {
     return `<label class="mini-status-field">${meta}<span class="mini-field-title"><b>${field.label}</b>${field.required ? "<em>必填</em>" : ""}</span><input class="mini-line-input" data-status-input data-field-id="${field.id}" type="date" value="${status.value || ""}" /></label>`;
+  }
+  if (field.type === "datetime") {
+    return `<label class="mini-status-field">${meta}<span class="mini-field-title"><b>${field.label}</b>${field.required ? "<em>必填</em>" : ""}</span><input class="mini-line-input" data-status-input data-field-id="${field.id}" type="datetime-local" value="${status.value || ""}" /></label>`;
   }
   if (field.type === "image") {
     return `<div class="mini-status-field image-field">${meta}<span class="mini-field-title"><b>${field.label}</b><em>选填</em></span><button class="attach-button" data-action="mini-attach" data-field-id="${field.id}">${icon("camera", 18)}${status.value || "添加图片或拍照"}<small>${status.value ? "重新上传" : "支持多张"}</small></button></div>`;
@@ -635,13 +645,11 @@ function renderMiniField(po, field, stage) {
 }
 
 function renderMiniTaskDetail() {
-  const po = getPO(state.miniTaskId);
-  const stageId = findCurrentStageKey(po);
-  const stage = po.stages[stageId];
-  const definition = workflow.find((item) => item.id === stageId);
-  const remaining = Math.max(0, (stage.limit || 0) - (stage.done || 0));
+  const task = getMiniTask(state.miniTaskId);
+  const po = getPO(task.poId);
+  const remaining = Math.max(0, (task.limit || 0) - (task.done || 0));
   return `
-    <header class="mini-detail-header"><button data-action="mini-back" aria-label="返回">${icon("back", 19)}</button><span>${po.batch} · ${po.currentStage}</span><button aria-label="更多">${icon("dots", 19)}</button></header>
+    <header class="mini-detail-header"><button data-action="mini-back" aria-label="返回">${icon("back", 19)}</button><span>${po.batch} · ${task.stageLabel}</span><button aria-label="更多">${icon("dots", 19)}</button></header>
     <div class="mini-po-identity">
       ${customerMark(po)}
       <span>PO ${po.poNumber} · ${po.batch}</span>
@@ -650,25 +658,26 @@ function renderMiniTaskDetail() {
       <p>${po.shipDate.slice(5)} 出货 · ${po.freight}</p>
     </div>
     <div class="quantity-gate">
-      <span>本节点可处理</span><strong>${formatNumber(stage.limit)}</strong><small>上游已放行 ${formatNumber(stage.limit)} 件</small>
-      <div><i style="--fill:${stage.limit ? Math.min(100, stage.done / stage.limit * 100) : 0}%"></i></div>
-      <p><span>已完成 ${formatNumber(stage.done)}</span><span>还可处理 ${formatNumber(remaining)}</span></p>
+      <span>本节点可处理</span><strong>${formatNumber(task.limit)}</strong><small>上游已放行 ${formatNumber(task.limit)} 件</small>
+      <div><i style="--fill:${task.limit ? Math.min(100, task.done / task.limit * 100) : 0}%"></i></div>
+      <p><span>已放行 ${formatNumber(task.done)}</span><span>尚未完成 ${formatNumber(remaining)}</span></p>
     </div>
     <section class="mini-update-form">
-      <div class="mini-section-label"><span>${definition.label} · 全部状态</span><small>${definition.fields.length} 项，可任意顺序更新</small></div>
-      <div class="mini-status-fields">${definition.fields.map((field) => renderMiniField(po, field, stage)).join("")}</div>
-      <div class="quantity-preview" data-qty-preview><span>数量提交后累计</span><strong>${formatNumber(stage.done)}</strong><small>不得超过 ${formatNumber(stage.limit)}</small></div>
+      <div class="mini-section-label"><span>${task.stageLabel} · 全部状态</span><small>${task.fields.length} 项，可任意顺序更新</small></div>
+      <div class="mini-status-fields">${task.fields.map((field) => renderMiniField(po, field, task)).join("")}</div>
+      <div class="quantity-preview" data-qty-preview><span>本次数量提交后</span><strong>${formatNumber(task.done)}</strong><small>超过订单数量时会再次确认</small></div>
       <label class="mini-note"><span>本次更新备注 <small>选填，会进入更新明细</small></span><textarea data-mini-note rows="2" placeholder="记录异常、数量差异或处理说明"></textarea></label>
       <p class="form-error" data-qty-error role="alert"></p>
-      <button class="mini-primary" data-action="mini-submit" data-po-id="${po.id}" data-stage-id="${stageId}">保存本次更新</button>
+      <button class="mini-primary" data-action="mini-submit" data-task-id="${task.id}">保存本次更新</button>
       <button class="correction-link" data-action="show-correction">发现历史数据有误？申请更正</button>
     </section>
   `;
 }
 
 function renderMiniSearch() {
+  const isAdmin = getMiniRole(state.miniRole).roleKey === "administrator";
   return `
-    <header class="mini-header compact"><div><span>${state.miniRole === "admin" ? "全部范围" : "只读查询"}</span><h2>${state.miniRole === "admin" ? "全部 PO" : "PO 查询"}</h2></div></header>
+    <header class="mini-header compact"><div><span>${isAdmin ? "全部客户范围" : "只读查询"}</span><h2>${isAdmin ? "全部 PO" : "PO 查询"}</h2></div></header>
     <div class="mini-search-box">${icon("search", 17)}<input placeholder="批号 / PO号 / 客户" aria-label="搜索 PO" /></div>
     <div class="mini-filter-scroll"><button class="is-active">全部</button><button>生产中</button><button>临期</button><button>已完成</button></div>
     <section class="mini-result-list">
@@ -678,10 +687,12 @@ function renderMiniSearch() {
 }
 
 function renderMiniProfile() {
-  const isAdmin = state.miniRole === "admin";
+  const role = getMiniRole(state.miniRole);
+  const isAdmin = role.roleKey === "administrator";
+  const taskCount = getMiniTasksForRole(state.miniRole).length;
   return `
-    <header class="mini-profile-head"><span class="large-avatar">${isAdmin ? "J" : "王"}</span><div><h2>${isAdmin ? "Jeven" : "王敏"}</h2><p>${isAdmin ? "管理员 · 营业" : "后整 · 生产员工"}</p></div></header>
-    <section class="mini-profile-stats"><div><strong>${isAdmin ? 42 : 18}</strong><span>${isAdmin ? "生产中 PO" : "本月完成"}</span></div><div><strong>${isAdmin ? 5 : 3}</strong><span>${isAdmin ? "待处理异常" : "待处理任务"}</span></div></section>
+    <header class="mini-profile-head"><span class="large-avatar">${role.initials}</span><div><h2>${role.name}</h2><p>${role.responsibility} · ${role.roleKey}</p></div></header>
+    <section class="mini-profile-stats"><div><strong>${isAdmin ? 42 : 18}</strong><span>${isAdmin ? "生产中 PO" : "本月完成"}</span></div><div><strong>${taskCount}</strong><span>待处理任务</span></div></section>
     <section class="mini-menu">
       <button>${icon("progress")}我的更新记录${icon("arrow", 15)}</button>
       <button>${icon("bell")}消息与提醒<span>3</span>${icon("arrow", 15)}</button>
@@ -692,7 +703,7 @@ function renderMiniProfile() {
 }
 
 function renderMiniNav() {
-  const tabs = state.miniRole === "admin"
+  const tabs = getMiniRole(state.miniRole).roleKey === "administrator"
     ? [["tasks", "异常", "alert"], ["all", "全部PO", "grid"], ["me", "我的", "user"]]
     : [["tasks", "待办", "check"], ["search", "PO查询", "search"], ["me", "我的", "user"]];
   return `<nav class="mini-nav">${tabs.map(([key, label, iconName]) => `<button class="${state.miniTab === key ? "is-active" : ""}" data-action="mini-tab" data-tab="${key}">${icon(iconName, 19)}<span>${label}</span></button>`).join("")}</nav>`;
@@ -1022,11 +1033,11 @@ app.addEventListener("click", (event) => {
   } else if (action === "mini-tab") {
     state.miniTab = target.dataset.tab;
   } else if (action === "mini-task") {
-    state.miniTaskId = target.dataset.poId;
+    state.miniTaskId = target.dataset.taskId;
   } else if (action === "mini-back") {
     state.miniTaskId = null;
   } else if (action === "mini-submit") {
-    submitMiniUpdate(target.dataset.poId, target.dataset.stageId);
+    submitMiniUpdate(target.dataset.taskId);
     return;
   } else if (action === "mini-attach") {
     attachMiniImage(target.dataset.fieldId);
@@ -1060,11 +1071,13 @@ app.addEventListener("submit", (event) => {
 
 app.addEventListener("input", (event) => {
   if (!event.target.matches("[data-qty-input]")) return;
-  const po = getPO(state.miniTaskId);
-  const stage = po.stages[findCurrentStageKey(po)];
+  const task = getMiniTask(state.miniTaskId);
   const added = Number(event.target.value || 0);
-  const result = validateQuantityUpdate({ current: stage.done, upstreamLimit: stage.limit, addition: added });
-  const total = stage.done + Math.max(0, added);
+  const po = getPO(task.poId);
+  const status = getStatusValue(po, event.target.dataset.fieldId);
+  const current = Number(status.value || 0);
+  const result = validateQuantityUpdate({ current, upstreamLimit: task.limit, addition: added });
+  const total = current + Math.max(0, added);
   const preview = app.querySelector("[data-qty-preview]");
   const error = app.querySelector("[data-qty-error]");
   preview.querySelector("strong").textContent = formatNumber(total);
@@ -1073,12 +1086,13 @@ app.addEventListener("input", (event) => {
 });
 
 function attachMiniImage(fieldId) {
-  const po = getPO(state.miniTaskId);
+  const task = getMiniTask(state.miniTaskId);
+  const po = getPO(task.poId);
   const status = getStatusValue(po, fieldId);
   const oldValue = status.value;
   status.value = "现场图片 1 张";
   status.completed = true;
-  status.actor = state.miniRole === "admin" ? "Jeven" : po.owner;
+  status.actor = getMiniRole(state.miniRole).name;
   status.updatedAt = "刚刚";
   status.history.push({ at: "08-01 16:24", actor: status.actor, oldValue, newValue: status.value, note: "小程序上传现场图片" });
   po.latestUpdatedAt = "2026-08-01";
@@ -1086,22 +1100,21 @@ function attachMiniImage(fieldId) {
   showToast("图片已加入本次进度记录");
 }
 
-function submitMiniUpdate(poId, stageId) {
-  const po = getPO(poId);
-  const stage = po.stages[stageId];
-  const definition = workflow.find((item) => item.id === stageId);
+function submitMiniUpdate(taskId) {
+  const task = getMiniTask(taskId);
+  const po = getPO(task.poId);
   const error = app.querySelector("[data-qty-error]");
   const note = app.querySelector("[data-mini-note]")?.value.trim() || "";
   const changes = [];
 
-  for (const field of definition.fields) {
+  for (const field of task.fields) {
     if (field.type === "image") continue;
     const input = app.querySelector(`[data-status-input][data-field-id="${field.id}"]`);
     const status = getStatusValue(po, field.id);
     let nextValue = field.type === "boolean" ? input.checked : input.value.trim();
     if (field.type === "number" && input.dataset.numberMode === "addition") {
       if (nextValue === "") continue;
-      const result = validateQuantityUpdate({ current: Number(status.value || 0), upstreamLimit: stage.limit, addition: Number(nextValue) });
+      const result = validateQuantityUpdate({ current: Number(status.value || 0), upstreamLimit: task.limit, addition: Number(nextValue) });
       if (!result.valid) {
         error.textContent = result.message;
         input.focus();
@@ -1121,12 +1134,12 @@ function submitMiniUpdate(poId, stageId) {
     return;
   }
   if (!changes.length && note) {
-    const field = definition.fields[0];
+    const field = task.fields[0];
     const status = getStatusValue(po, field.id);
     changes.push({ field, status, nextValue: status.value });
   }
 
-  const actor = state.miniRole === "admin" ? "Jeven" : po.owner;
+  const actor = getMiniRole(state.miniRole).name;
   changes.forEach(({ field, status, nextValue, quantityResult }) => {
     const oldValue = status.value;
     status.value = nextValue;
@@ -1135,12 +1148,19 @@ function submitMiniUpdate(poId, stageId) {
     status.updatedAt = "刚刚";
     status.note = note;
     status.history.push({ at: "08-01 16:24", actor, oldValue, newValue: nextValue, note: note || `${field.label}已更新` });
-    if (quantityResult) {
-      stage.done = quantityResult.total;
-      stage.state = quantityResult.code === "COMPLETE" ? "complete" : "partial";
-    }
   });
-  stage.updated = "刚刚";
+  const releaseFields = task.fields.filter((field) => field.releaseGate);
+  const requiredFields = task.fields.filter((field) => field.required);
+  const prerequisitesComplete = requiredFields
+    .filter((field) => !field.releaseGate)
+    .every((field) => getStatusValue(po, field.id).completed);
+  if (releaseFields.length && prerequisitesComplete) {
+    task.done = Math.min(...releaseFields.map((field) => Number(getStatusValue(po, field.id).value || 0)));
+  } else if (!releaseFields.length && requiredFields.every((field) => getStatusValue(po, field.id).completed)) {
+    task.done = task.limit;
+  }
+  task.state = task.done >= task.limit ? "complete" : task.done > 0 ? "partial" : "ready";
+  task.stateLabel = task.state === "complete" ? "已完成" : task.state === "partial" ? "部分完成" : "可处理";
   po.latestUpdatedAt = "2026-08-01";
   render();
   showToast(`${po.batch} 已保存 ${changes.length || 1} 项更新`);

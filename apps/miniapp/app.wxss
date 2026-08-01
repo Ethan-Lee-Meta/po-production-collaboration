@@ -1,0 +1,51 @@
+page {
+  --ink: #18292c;
+  --muted: #75807d;
+  --paper: #f3f0e7;
+  --card: #fffdf8;
+  --green: #173a40;
+  --mint: #dce9df;
+  --amber: #d9a64b;
+  --line: #d8d3c6;
+  min-height: 100%;
+  color: var(--ink);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.32) 1px, transparent 1px) 0 0 / 100% 88rpx,
+    var(--paper);
+  font-family: "Noto Serif SC", "Songti SC", serif;
+}
+
+button {
+  border-radius: 0;
+  font-family: inherit;
+}
+
+button::after {
+  border: 0;
+}
+
+.safe-page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 36rpx 28rpx 180rpx;
+}
+
+.eyebrow {
+  color: var(--amber);
+  font-size: 20rpx;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.empty {
+  padding: 100rpx 30rpx;
+  color: var(--muted);
+  text-align: center;
+  font-size: 26rpx;
+}
+
+.error-line {
+  margin-top: 18rpx;
+  color: #9b3b31;
+  font-size: 24rpx;
+}
