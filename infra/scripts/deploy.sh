@@ -17,7 +17,9 @@ if [[ ! -f "$compose_file" || ! -f "$environment_file" ]]; then
 fi
 
 export APP_IMAGE="$image_tag"
-docker compose --env-file "$environment_file" -f "$compose_file" build api
+if ! docker image inspect "$image_tag" >/dev/null 2>&1; then
+  docker compose --env-file "$environment_file" -f "$compose_file" build api
+fi
 docker compose --env-file "$environment_file" -f "$compose_file" up -d postgres
 if [[ -n "${ADMIN_PASSWORD:-}" ]]; then
   docker compose --env-file "$environment_file" -f "$compose_file" run --rm \
