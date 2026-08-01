@@ -6,6 +6,9 @@ allowBuilds:
   esbuild: true
 
 catalog:
+  '@fastify/cookie': ^11.0.2
+  '@fastify/rate-limit': ^10.3.0
+  '@node-rs/argon2': ^2.0.2
   '@biomejs/biome': ^2.5.6
   '@fastify/swagger': ^9.8.1
   '@types/node': ^26.1.2

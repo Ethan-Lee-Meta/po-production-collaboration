@@ -15,6 +15,20 @@
 
 ## 本地运行
 
+启动 PostgreSQL、初始化管理员并运行 API：
+
+```bash
+docker compose -f infra/docker/compose.dev.yml up -d --wait
+pnpm install
+ADMIN_PASSWORD='replace-with-a-strong-password' pnpm --filter @po-flow/api admin:create
+pnpm --filter @po-flow/api dev
+```
+
+API 默认监听 `http://127.0.0.1:8080`，健康检查为
+`/api/v1/health/ready`。首次管理员初始化也会执行数据库迁移和角色权限初始化。
+
+运行交互原型：
+
 ```bash
 python3 -m http.server 4173 --directory prototype
 ```
@@ -28,16 +42,14 @@ python3 -m http.server 4173 --directory prototype
 ## 验证
 
 ```bash
-node --test prototype/domain.test.js
-node --check prototype/data.js
-node --check prototype/domain.js
-node --check prototype/app.js
-git diff --check
+TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow pnpm check
 ```
 
 ## 项目状态
 
-当前版本是无后端依赖的交互原型，用于确认功能、流程和界面。真实 PO 文件解析、数据库、登录权限、对象存储、Excel/PDF/ZIP 文件生成以及微信小程序发布尚未接入。
+当前已完成 TypeScript 服务端基础、PostgreSQL 数据模型与迁移、管理员登录与 RBAC、数据库会话与 CSRF 防护、客户主数据，以及手工 PO 创建、筛选、分页、修改、取消、版本和审计接口。交互原型继续用于确认网页端和小程序端流程。
+
+真实 PO 文件解析、对象存储、完整生产进度接口、Excel/PDF/ZIP 文件生成以及微信小程序发布尚未接入。
 
 正式状态字段仍需根据《订单生产进度表V3.xlsx》逐列映射；客户解析规则和业务单据模板需要使用真实 PDF、Excel 及发票/装箱单模板验证。
 

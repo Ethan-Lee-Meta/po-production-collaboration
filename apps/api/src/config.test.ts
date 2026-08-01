@@ -17,7 +17,31 @@ describe("loadConfig", () => {
       port: 9090,
       databaseUrl: "postgresql://user:secret@localhost:5432/po_flow",
       storageRoot: ".data/storage",
+      publicOrigin: "http://127.0.0.1:4173",
+      sessionCookieSecure: false,
+      sessionTtlHours: 8,
     });
+  });
+
+  it("requires HTTPS for production browser sessions", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:secret@localhost:5432/po_flow",
+        PUBLIC_ORIGIN: "http://example.com",
+      }),
+    ).toThrowError(/PUBLIC_ORIGIN/);
+  });
+
+  it("does not allow insecure cookies in production", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:secret@localhost:5432/po_flow",
+        PUBLIC_ORIGIN: "https://example.com",
+        SESSION_COOKIE_SECURE: "false",
+      }),
+    ).toThrowError(/SESSION_COOKIE_SECURE/);
   });
 
   it("reports invalid field names without exposing secret values", () => {

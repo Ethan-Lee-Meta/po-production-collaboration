@@ -57,6 +57,15 @@ function isValidationError(error: unknown): error is FastifyError {
   return Array.isArray((error as { validation?: unknown }).validation);
 }
 
+function hasStatusCode(error: unknown): error is { statusCode: number } {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "statusCode" in error &&
+    typeof error.statusCode === "number"
+  );
+}
+
 export function registerErrorHandlers(app: FastifyInstance): void {
   app.setNotFoundHandler((request, reply) => {
     return reply
@@ -98,6 +107,20 @@ export function registerErrorHandlers(app: FastifyInstance): void {
             status: 400,
             title: "Validation error",
             errors: validationErrors(error),
+          }),
+        );
+    }
+
+    if (hasStatusCode(error) && error.statusCode === 429) {
+      return reply
+        .status(429)
+        .type("application/problem+json")
+        .send(
+          problemDetails(request, {
+            code: "RATE_LIMITED",
+            detail: "Too many requests. Please try again later.",
+            status: 429,
+            title: "Rate limited",
           }),
         );
     }

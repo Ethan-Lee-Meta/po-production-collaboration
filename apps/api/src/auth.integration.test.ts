@@ -1,0 +1,230 @@
+import {
+  createDatabase,
+  migrateDatabase,
+  schema,
+  type DatabaseConnection,
+} from "@po-flow/database";
+import { eq } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { buildApp } from "./app.js";
+import { hashPassword } from "./auth/password.js";
+import { ROLE_MATRIX, seedRoleMatrix } from "./auth/role-matrix.js";
+import type { AppConfig } from "./config.js";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+const config: AppConfig = {
+  nodeEnv: "test",
+  logLevel: "silent",
+  host: "127.0.0.1",
+  port: 8080,
+  databaseUrl: testDatabaseUrl ?? "postgresql://unused",
+  storageRoot: ".data/test-storage",
+  publicOrigin: "http://127.0.0.1:4173",
+  sessionCookieSecure: false,
+  sessionTtlHours: 8,
+};
+
+function cookieJar(setCookie: string | string[] | undefined): {
+  csrf: string;
+  header: string;
+} {
+  const cookies: string[] = [];
+  for (const value of Array.isArray(setCookie) ? setCookie : [setCookie]) {
+    const pair = value?.split(";", 1)[0];
+    if (pair) {
+      cookies.push(pair);
+    }
+  }
+  const csrf = cookies
+    .find((cookie) => cookie.startsWith("po_csrf="))
+    ?.slice("po_csrf=".length);
+  if (!csrf) {
+    throw new Error("Expected CSRF cookie");
+  }
+  return { csrf, header: cookies.join("; ") };
+}
+
+describeWithDatabase("authentication API", () => {
+  let connection: DatabaseConnection;
+  let app: FastifyInstance;
+
+  beforeAll(async () => {
+    connection = createDatabase(testDatabaseUrl as string, 4);
+    await migrateDatabase(connection.db);
+    app = await buildApp({ config, databaseConnection: connection });
+  });
+
+  beforeEach(async () => {
+    await connection.client.unsafe(
+      'TRUNCATE TABLE "users", "roles", "audit_events" CASCADE',
+    );
+    await seedRoleMatrix(connection.db);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  async function createUser(options?: {
+    role?: (typeof ROLE_MATRIX)[number]["key"];
+    state?: "active" | "disabled";
+    username?: string;
+  }): Promise<string> {
+    const username = options?.username ?? "admin";
+    const [user] = await connection.db
+      .insert(schema.users)
+      .values({
+        username,
+        displayName: "测试用户",
+        passwordHash: await hashPassword("correct-password"),
+        state: options?.state ?? "active",
+      })
+      .returning({ id: schema.users.id });
+    const roleDefinition = ROLE_MATRIX.find(
+      ({ key }) => key === (options?.role ?? "administrator"),
+    );
+    if (!user || !roleDefinition) {
+      throw new Error("Test identity setup failed");
+    }
+    await connection.db.insert(schema.userRoles).values({
+      userId: user.id,
+      roleId: roleDefinition.id,
+    });
+    return user.id;
+  }
+
+  async function login(remoteAddress = "127.0.0.10") {
+    return app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress,
+      payload: { username: "admin", password: "correct-password" },
+    });
+  }
+
+  it("creates a database session and returns the effective permissions", async () => {
+    await createUser();
+    const response = await login();
+    const cookies = cookieJar(response.headers["set-cookie"]);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      user: {
+        username: "admin",
+        roles: ["administrator"],
+        permissions: expect.arrayContaining(["system.admin", "po.write"]),
+      },
+    });
+
+    const sessionResponse = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/session",
+      headers: { cookie: cookies.header },
+    });
+    expect(sessionResponse.statusCode).toBe(200);
+    expect(sessionResponse.json().user.username).toBe("admin");
+  });
+
+  it("uses the same generic rejection for invalid and disabled accounts", async () => {
+    await createUser({ state: "disabled" });
+    const disabled = await login("127.0.0.11");
+    const missing = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "127.0.0.12",
+      payload: { username: "unknown", password: "correct-password" },
+    });
+
+    expect(disabled.statusCode).toBe(401);
+    expect(missing.statusCode).toBe(401);
+    expect(disabled.json().detail).toBe(missing.json().detail);
+    expect(disabled.body).not.toContain("disabled");
+  });
+
+  it("rejects expired sessions", async () => {
+    await createUser();
+    const loginResponse = await login("127.0.0.13");
+    const cookies = cookieJar(loginResponse.headers["set-cookie"]);
+    await connection.db
+      .update(schema.sessions)
+      .set({ expiresAt: new Date(Date.now() - 1_000) });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/session",
+      headers: { cookie: cookies.header },
+    });
+    expect(response.statusCode).toBe(401);
+    expect(response.json().code).toBe("UNAUTHORIZED");
+  });
+
+  it("requires CSRF on logout and revokes the session", async () => {
+    await createUser();
+    const loginResponse = await login("127.0.0.14");
+    const cookies = cookieJar(loginResponse.headers["set-cookie"]);
+
+    const missingCsrf = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/logout",
+      headers: { cookie: cookies.header },
+    });
+    expect(missingCsrf.statusCode).toBe(403);
+    expect(missingCsrf.json().code).toBe("CSRF_INVALID");
+
+    const logout = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/logout",
+      headers: {
+        cookie: cookies.header,
+        "x-csrf-token": cookies.csrf,
+      },
+    });
+    expect(logout.statusCode).toBe(204);
+
+    const afterLogout = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/session",
+      headers: { cookie: cookies.header },
+    });
+    expect(afterLogout.statusCode).toBe(401);
+  });
+
+  it("rate limits repeated login attempts by source IP", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        remoteAddress: "127.0.0.15",
+        payload: { username: "unknown", password: "wrong-password" },
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "127.0.0.15",
+      payload: { username: "unknown", password: "wrong-password" },
+    });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json().code).toBe("RATE_LIMITED");
+  });
+
+  it("records successful authentication without storing raw tokens", async () => {
+    const userId = await createUser();
+    const response = await login("127.0.0.16");
+    const [session] = await connection.db.select().from(schema.sessions);
+    const events = await connection.db
+      .select({ action: schema.auditEvents.action })
+      .from(schema.auditEvents)
+      .where(eq(schema.auditEvents.actorId, userId));
+
+    expect(session?.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(session?.csrfTokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(response.body).not.toContain(session?.tokenHash ?? "not-present");
+    expect(events).toContainEqual({ action: "auth.login_succeeded" });
+  });
+});

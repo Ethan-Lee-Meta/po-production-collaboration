@@ -10,6 +10,9 @@ const config: AppConfig = {
   port: 8080,
   databaseUrl: "postgresql://test:test@localhost:5432/test",
   storageRoot: ".data/test-storage",
+  publicOrigin: "http://127.0.0.1:4173",
+  sessionCookieSecure: false,
+  sessionTtlHours: 8,
 };
 
 describe("API composition", () => {

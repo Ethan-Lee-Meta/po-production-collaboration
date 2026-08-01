@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "admin:create": "NODE_OPTIONS=--conditions=development tsx src/cli/create-admin.ts",
     "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist coverage",
     "dev": "NODE_OPTIONS=--conditions=development tsx watch src/server.ts",
@@ -12,10 +13,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fastify/cookie": "catalog:",
+    "@fastify/rate-limit": "catalog:",
+    "@node-rs/argon2": "catalog:",
     "@fastify/swagger": "catalog:",
     "@po-flow/contracts": "workspace:*",
     "@po-flow/database": "workspace:*",
     "@po-flow/observability": "workspace:*",
+    "drizzle-orm": "catalog:",
     "fastify": "catalog:",
     "zod": "catalog:"
   }

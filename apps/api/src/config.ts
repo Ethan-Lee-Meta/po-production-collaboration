@@ -11,6 +11,9 @@ const configSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65_535).default(8080),
   DATABASE_URL: z.string().trim().min(1),
   STORAGE_ROOT: z.string().trim().min(1).default(".data/storage"),
+  PUBLIC_ORIGIN: z.url().default("http://127.0.0.1:4173"),
+  SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(8),
 });
 
 export interface AppConfig {
@@ -20,6 +23,9 @@ export interface AppConfig {
   port: number;
   databaseUrl: string;
   storageRoot: string;
+  publicOrigin: string;
+  sessionCookieSecure: boolean;
+  sessionTtlHours: number;
 }
 
 export class ConfigurationError extends Error {
@@ -42,6 +48,20 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     ]);
   }
 
+  const sessionCookieSecure =
+    parsed.data.SESSION_COOKIE_SECURE === undefined
+      ? parsed.data.NODE_ENV === "production"
+      : parsed.data.SESSION_COOKIE_SECURE === "true";
+  if (
+    parsed.data.NODE_ENV === "production" &&
+    new URL(parsed.data.PUBLIC_ORIGIN).protocol !== "https:"
+  ) {
+    throw new ConfigurationError(["PUBLIC_ORIGIN"]);
+  }
+  if (parsed.data.NODE_ENV === "production" && !sessionCookieSecure) {
+    throw new ConfigurationError(["SESSION_COOKIE_SECURE"]);
+  }
+
   return {
     nodeEnv: parsed.data.NODE_ENV,
     logLevel: parsed.data.LOG_LEVEL,
@@ -49,5 +69,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     port: parsed.data.PORT,
     databaseUrl: parsed.data.DATABASE_URL,
     storageRoot: parsed.data.STORAGE_ROOT,
+    publicOrigin: parsed.data.PUBLIC_ORIGIN,
+    sessionCookieSecure,
+    sessionTtlHours: parsed.data.SESSION_TTL_HOURS,
   };
 }
