@@ -1,13 +1,10 @@
 import { mkdir } from "node:fs/promises";
 
-import {
-  createDatabase,
-  migrateDatabase,
-  seedCustomers,
-} from "@po-flow/database";
+import { createDatabase } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
 
 import { buildApp } from "./app.js";
+import { prepareApplicationDatabase } from "./bootstrap.js";
 import { loadConfig } from "./config.js";
 import { createStorageReadinessCheck } from "./readiness.js";
 
@@ -16,8 +13,7 @@ await mkdir(config.storageRoot, { recursive: true, mode: 0o750 });
 const databaseConnection = createDatabase(config.databaseUrl);
 const fileStorage = new LocalFileStorage(config.storageRoot);
 await fileStorage.initialize();
-await migrateDatabase(databaseConnection.db);
-await seedCustomers(databaseConnection.db);
+await prepareApplicationDatabase(databaseConnection.db);
 
 const app = await buildApp({
   config,

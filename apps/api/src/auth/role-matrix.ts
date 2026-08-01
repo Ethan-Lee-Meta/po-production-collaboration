@@ -79,19 +79,23 @@ export const ROLE_MATRIX: readonly RoleDefinition[] = [
 export async function seedRoleMatrix(database: Database): Promise<void> {
   await database.transaction(async (transaction) => {
     for (const role of ROLE_MATRIX) {
-      await transaction
+      const [persistedRole] = await transaction
         .insert(schema.roles)
         .values({ id: role.id, key: role.key, name: role.name })
         .onConflictDoUpdate({
           target: schema.roles.key,
           set: { name: role.name },
-        });
+        })
+        .returning({ id: schema.roles.id });
+      if (!persistedRole) {
+        throw new Error(`Failed to synchronize role: ${role.key}`);
+      }
       await transaction
         .delete(schema.rolePermissions)
-        .where(eq(schema.rolePermissions.roleId, role.id));
+        .where(eq(schema.rolePermissions.roleId, persistedRole.id));
       await transaction.insert(schema.rolePermissions).values(
         role.permissions.map((permission) => ({
-          roleId: role.id,
+          roleId: persistedRole.id,
           permission,
         })),
       );
