@@ -86,4 +86,29 @@ describe("DurableWorker", () => {
     expect(onDeadLetter).toHaveBeenCalledWith(job, "parse failed");
     expect(queue.complete).not.toHaveBeenCalled();
   });
+
+  it("recovers when the durable queue is temporarily unavailable", async () => {
+    const abort = new AbortController();
+    const { logger, queue, worker } = setup({
+      execute: vi.fn().mockResolvedValue({ state: "review" }),
+    });
+    vi.mocked(queue.claimNext)
+      .mockRejectedValueOnce(new Error("read ECONNRESET"))
+      .mockImplementationOnce(async () => {
+        abort.abort();
+        return null;
+      });
+
+    await expect(worker.run(abort.signal)).resolves.toBeUndefined();
+
+    expect(queue.claimNext).toHaveBeenCalledTimes(2);
+    expect(logger.error).toHaveBeenCalledWith(
+      {
+        consecutiveFailures: 1,
+        error: "read ECONNRESET",
+        retryDelayMs: 250,
+      },
+      "Worker queue unavailable; retrying",
+    );
+  });
 });

@@ -44,6 +44,23 @@ function retryDelay(attempts: number): number {
   return Math.min(60_000, 1_000 * 2 ** Math.max(0, attempts - 1));
 }
 
+function loopRetryDelay(failures: number, pollMilliseconds: number): number {
+  return Math.min(
+    30_000,
+    Math.max(pollMilliseconds, 250 * 2 ** Math.max(0, failures - 1)),
+  );
+}
+
+async function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
+  try {
+    await delay(milliseconds, undefined, { signal });
+  } catch (error) {
+    if (!signal.aborted) {
+      throw error;
+    }
+  }
+}
+
 export class DurableWorker {
   private readonly jobTypes: readonly string[];
 
@@ -126,16 +143,34 @@ export class DurableWorker {
   }
 
   async run(signal: AbortSignal): Promise<void> {
+    let consecutiveFailures = 0;
     while (!signal.aborted) {
-      const processed = await this.runOnce();
-      if (!processed) {
-        try {
-          await delay(this.options.pollMilliseconds, undefined, { signal });
-        } catch (error) {
-          if (!signal.aborted) {
-            throw error;
-          }
+      let processed: boolean;
+      try {
+        processed = await this.runOnce();
+        consecutiveFailures = 0;
+      } catch (error) {
+        if (signal.aborted) {
+          return;
         }
+        consecutiveFailures += 1;
+        const retryDelayMs = loopRetryDelay(
+          consecutiveFailures,
+          this.options.pollMilliseconds,
+        );
+        this.options.logger.error(
+          {
+            consecutiveFailures,
+            error: errorMessage(error),
+            retryDelayMs,
+          },
+          "Worker queue unavailable; retrying",
+        );
+        await wait(retryDelayMs, signal);
+        continue;
+      }
+      if (!processed) {
+        await wait(this.options.pollMilliseconds, signal);
       }
     }
   }
