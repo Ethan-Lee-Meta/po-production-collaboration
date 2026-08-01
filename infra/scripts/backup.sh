@@ -6,6 +6,8 @@ compose_file="$release_directory/infra/docker/compose.prod.yml"
 environment_file=/etc/po-flow/compose.env
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
 destination="/srv/po-flow/backups/$timestamp"
+APP_IMAGE=$(docker inspect po-flow-api-1 --format '{{.Config.Image}}')
+export APP_IMAGE
 
 install -d -m 0700 "$destination"
 docker compose --env-file "$environment_file" -f "$compose_file" exec -T postgres \
