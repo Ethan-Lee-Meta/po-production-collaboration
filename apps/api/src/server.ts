@@ -1,9 +1,24 @@
-import { API_VERSION } from "@po-flow/contracts";
+import { mkdir } from "node:fs/promises";
 
-export function runtimeLabel(): string {
-  return `po-flow-api:${API_VERSION}`;
-}
+import { buildApp } from "./app.js";
+import { loadConfig } from "./config.js";
+import { createStorageReadinessCheck } from "./readiness.js";
 
-if (process.env.NODE_ENV !== "test") {
-  process.stdout.write(`${runtimeLabel()}\n`);
-}
+const config = loadConfig(process.env);
+await mkdir(config.storageRoot, { recursive: true, mode: 0o750 });
+
+const app = await buildApp({
+  config,
+  readinessChecks: [createStorageReadinessCheck(config.storageRoot)],
+});
+
+const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
+  app.log.info({ signal }, "Shutting down API");
+  await app.close();
+  process.exitCode = 0;
+};
+
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+
+await app.listen({ host: config.host, port: config.port });

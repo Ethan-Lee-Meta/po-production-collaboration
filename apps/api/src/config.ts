@@ -1,0 +1,53 @@
+import { z } from "zod";
+
+const configSchema = z.object({
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+    .default("info"),
+  HOST: z.string().trim().min(1).default("127.0.0.1"),
+  PORT: z.coerce.number().int().min(1).max(65_535).default(8080),
+  DATABASE_URL: z.string().trim().min(1),
+  STORAGE_ROOT: z.string().trim().min(1).default(".data/storage"),
+});
+
+export interface AppConfig {
+  nodeEnv: z.infer<typeof configSchema>["NODE_ENV"];
+  logLevel: z.infer<typeof configSchema>["LOG_LEVEL"];
+  host: string;
+  port: number;
+  databaseUrl: string;
+  storageRoot: string;
+}
+
+export class ConfigurationError extends Error {
+  readonly fields: readonly string[];
+
+  constructor(fields: readonly string[]) {
+    super(`Invalid application configuration: ${fields.join(", ")}`);
+    this.name = "ConfigurationError";
+    this.fields = fields;
+  }
+}
+
+export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
+  const parsed = configSchema.safeParse(environment);
+  if (!parsed.success) {
+    throw new ConfigurationError([
+      ...new Set(
+        parsed.error.issues.map(({ path }) => String(path[0] ?? "environment")),
+      ),
+    ]);
+  }
+
+  return {
+    nodeEnv: parsed.data.NODE_ENV,
+    logLevel: parsed.data.LOG_LEVEL,
+    host: parsed.data.HOST,
+    port: parsed.data.PORT,
+    databaseUrl: parsed.data.DATABASE_URL,
+    storageRoot: parsed.data.STORAGE_ROOT,
+  };
+}

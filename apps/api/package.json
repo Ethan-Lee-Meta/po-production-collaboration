@@ -6,12 +6,16 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist coverage",
-    "dev": "tsx watch src/server.ts",
+    "dev": "NODE_OPTIONS=--conditions=development tsx watch src/server.ts",
     "start": "node dist/server.js",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@po-flow/contracts": "workspace:*"
+    "@fastify/swagger": "catalog:",
+    "@po-flow/contracts": "workspace:*",
+    "@po-flow/observability": "workspace:*",
+    "fastify": "catalog:",
+    "zod": "catalog:"
   }
 }

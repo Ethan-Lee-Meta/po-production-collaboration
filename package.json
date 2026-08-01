@@ -10,7 +10,7 @@
   "scripts": {
     "build": "pnpm -r --if-present build",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
-    "clean": "pnpm -r --if-present clean",
+    "clean": "pnpm -r --if-present run clean",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint": "biome lint .",
