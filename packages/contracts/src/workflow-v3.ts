@@ -82,6 +82,7 @@ export interface V3StageDefinition {
   label: string;
   sequence: number;
   roleKey: RoleKey;
+  responsibilityKeys: readonly string[];
   sourceColumns: string;
   assignmentStrategy: V3AssignmentStrategy;
   conditional?: "special_process_required";
@@ -93,6 +94,7 @@ export const V3_STAGES = [
     label: "PO 建档",
     sequence: 1,
     roleKey: "administrator",
+    responsibilityKeys: ["jeven"],
     sourceColumns: "A:I",
     assignmentStrategy: "administrator",
   },
@@ -101,6 +103,7 @@ export const V3_STAGES = [
     label: "开生产单",
     sequence: 2,
     roleKey: "sales",
+    responsibilityKeys: ["liu_liang"],
     sourceColumns: "J",
     assignmentStrategy: "fixed",
   },
@@ -109,6 +112,7 @@ export const V3_STAGES = [
     label: "毛料到厂",
     sequence: 3,
     roleKey: "yarn_warehouse",
+    responsibilityKeys: ["xue_wangge"],
     sourceColumns: "K",
     assignmentStrategy: "fixed",
   },
@@ -117,6 +121,7 @@ export const V3_STAGES = [
     label: "前整",
     sequence: 4,
     roleKey: "front_finishing",
+    responsibilityKeys: ["peng_jiawei", "ke_xiaojun"],
     sourceColumns: "L:S",
     assignmentStrategy: "batch_parity",
   },
@@ -125,6 +130,7 @@ export const V3_STAGES = [
     label: "后整前段",
     sequence: 5,
     roleKey: "back_finishing",
+    responsibilityKeys: ["hong"],
     sourceColumns: "T:U",
     assignmentStrategy: "fixed",
   },
@@ -133,6 +139,7 @@ export const V3_STAGES = [
     label: "辅料到厂",
     sequence: 6,
     roleKey: "accessories",
+    responsibilityKeys: ["tang_debing"],
     sourceColumns: "V",
     assignmentStrategy: "fixed",
   },
@@ -141,6 +148,7 @@ export const V3_STAGES = [
     label: "后整主段",
     sequence: 7,
     roleKey: "back_finishing",
+    responsibilityKeys: ["hong"],
     sourceColumns: "W:AC",
     assignmentStrategy: "fixed",
   },
@@ -149,6 +157,7 @@ export const V3_STAGES = [
     label: "埋夹 02",
     sequence: 8,
     roleKey: "front_finishing",
+    responsibilityKeys: ["peng_jiawei", "ke_xiaojun"],
     sourceColumns: "AD:AE",
     assignmentStrategy: "batch_parity",
     conditional: "special_process_required",
@@ -158,6 +167,7 @@ export const V3_STAGES = [
     label: "其他特殊工序",
     sequence: 9,
     roleKey: "back_finishing",
+    responsibilityKeys: ["hong"],
     sourceColumns: "AF:AS",
     assignmentStrategy: "fixed",
     conditional: "special_process_required",
@@ -167,6 +177,7 @@ export const V3_STAGES = [
     label: "样办与船头办",
     sequence: 10,
     roleKey: "sales",
+    responsibilityKeys: ["liu_liang"],
     sourceColumns: "AT:AX",
     assignmentStrategy: "fixed",
   },
@@ -175,6 +186,7 @@ export const V3_STAGES = [
     label: "船务",
     sequence: 11,
     roleKey: "shipping",
+    responsibilityKeys: ["lisa"],
     sourceColumns: "AY:AZ",
     assignmentStrategy: "fixed",
   },
@@ -183,6 +195,7 @@ export const V3_STAGES = [
     label: "交货",
     sequence: 12,
     roleKey: "back_finishing",
+    responsibilityKeys: ["hong"],
     sourceColumns: "BA",
     assignmentStrategy: "fixed",
   },

@@ -36,6 +36,13 @@
       "when": 1785599339240,
       "tag": "0004_complex_pyro",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785600248843,
+      "tag": "0005_charming_hitman",
+      "breakpoints": true
     }
   ]
 }

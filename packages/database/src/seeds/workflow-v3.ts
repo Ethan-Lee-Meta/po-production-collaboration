@@ -82,6 +82,7 @@ export async function seedWorkflowV3(database: Database): Promise<void> {
             assignmentStrategy: stage.assignmentStrategy,
             settings: {
               sourceColumns: stage.sourceColumns,
+              responsibilityKeys: stage.responsibilityKeys,
               ...("conditional" in stage
                 ? { conditional: stage.conditional }
                 : {}),
@@ -96,6 +97,7 @@ export async function seedWorkflowV3(database: Database): Promise<void> {
               assignmentStrategy: stage.assignmentStrategy,
               settings: {
                 sourceColumns: stage.sourceColumns,
+                responsibilityKeys: stage.responsibilityKeys,
                 ...("conditional" in stage
                   ? { conditional: stage.conditional }
                   : {}),

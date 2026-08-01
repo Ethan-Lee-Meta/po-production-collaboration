@@ -1,0 +1,264 @@
+import {
+  activatePurchaseOrderWorkflowRequestSchema,
+  specialProcessDecisionRequestSchema,
+  workflowFieldUpdateRequestSchema,
+  workflowTaskBucketSchema,
+} from "@po-flow/contracts";
+import {
+  ProgressFieldNotFoundError,
+  ProgressInvalidUpdateError,
+  ProgressOverproductionConfirmationError,
+  ProgressPermissionError,
+  type ProgressRepository,
+  ProgressTaskLockedError,
+  ProgressTaskNotFoundError,
+  ProgressVersionConflictError,
+  SpecialProcessDecisionLockedError,
+  WorkflowActivationConflictError,
+  WorkflowAlreadyActivatedError,
+  WorkflowPurchaseOrderNotFoundError,
+  WorkflowPurchaseOrderStateError,
+  type WorkflowRepository,
+  WorkflowTemplateUnavailableError,
+} from "@po-flow/database";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+
+import type { AuthGuards } from "../auth/guards.js";
+import { ApplicationError } from "../plugins/error-handler.js";
+
+interface ProgressRoutesOptions {
+  guards: AuthGuards;
+  progressRepository: ProgressRepository;
+  workflowRepository: WorkflowRepository;
+}
+
+const idParamsSchema = z.object({ id: z.uuid() });
+const fieldParamsSchema = z.object({
+  id: z.uuid(),
+  fieldKey: z.string().min(1),
+});
+const taskQuerySchema = z.object({
+  scope: z.enum(["mine", "all"]).default("mine"),
+  bucket: workflowTaskBucketSchema.default("ready"),
+  customerId: z.uuid().optional(),
+  exFactoryDateFrom: z.iso.date().optional(),
+  exFactoryDateTo: z.iso.date().optional(),
+  keyword: z.string().trim().min(1).max(120).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+function invalidRequest(message = "请求数据无效。"): ApplicationError {
+  return new ApplicationError({
+    code: "VALIDATION_ERROR",
+    message,
+    statusCode: 400,
+  });
+}
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) {
+    throw invalidRequest();
+  }
+  return parsed.data;
+}
+
+function progressActor(request: FastifyRequest) {
+  const user = request.authContext?.user;
+  if (!user) {
+    throw new ApplicationError({
+      code: "UNAUTHORIZED",
+      message: "登录已失效，请重新登录。",
+      statusCode: 401,
+    });
+  }
+  return {
+    id: user.id,
+    isAdmin: user.roles.includes("administrator"),
+    requestId: request.id,
+    sourceClient:
+      request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+  };
+}
+
+function forbidden(): ApplicationError {
+  return new ApplicationError({
+    code: "FORBIDDEN",
+    message: "当前账号只能查看和更新分配给自己的任务。",
+    statusCode: 403,
+  });
+}
+
+function mapProgressError(error: unknown): never {
+  if (
+    error instanceof WorkflowPurchaseOrderNotFoundError ||
+    error instanceof ProgressTaskNotFoundError ||
+    error instanceof ProgressFieldNotFoundError
+  ) {
+    throw new ApplicationError({
+      code: "NOT_FOUND",
+      message: "PO、任务或状态字段不存在。",
+      statusCode: 404,
+    });
+  }
+  if (error instanceof ProgressPermissionError) {
+    throw forbidden();
+  }
+  if (
+    error instanceof WorkflowActivationConflictError ||
+    error instanceof WorkflowAlreadyActivatedError ||
+    error instanceof WorkflowPurchaseOrderStateError ||
+    error instanceof ProgressVersionConflictError ||
+    error instanceof ProgressTaskLockedError ||
+    error instanceof SpecialProcessDecisionLockedError
+  ) {
+    throw new ApplicationError({
+      code: "CONFLICT",
+      message: "流程状态已变化或当前节点尚未开放，请刷新后重试。",
+      statusCode: 409,
+    });
+  }
+  if (error instanceof ProgressOverproductionConfirmationError) {
+    throw new ApplicationError({
+      code: "OVERPRODUCTION_CONFIRMATION_REQUIRED",
+      message: "完成数量将超过订单数量，请确认后再次提交。",
+      statusCode: 409,
+    });
+  }
+  if (error instanceof ProgressInvalidUpdateError) {
+    throw invalidRequest("更新方式与当前状态字段类型不匹配。");
+  }
+  if (error instanceof WorkflowTemplateUnavailableError) {
+    throw new ApplicationError({
+      code: "TEMPLATE_UNAVAILABLE",
+      message: "V3 流程模板尚未发布或版本不一致。",
+      statusCode: 503,
+    });
+  }
+  throw error;
+}
+
+export async function progressRoutes(
+  app: FastifyInstance,
+  options: ProgressRoutesOptions,
+): Promise<void> {
+  const readGuards = [
+    options.guards.authenticate,
+    options.guards.requirePermission("progress.read"),
+  ];
+  const writeGuards = [
+    options.guards.authenticate,
+    options.guards.requirePermission("progress.write"),
+    options.guards.requireCsrf,
+  ];
+  const adminGuards = [
+    options.guards.authenticate,
+    options.guards.requirePermission("system.admin"),
+    options.guards.requireCsrf,
+  ];
+
+  app.post<{ Params: unknown; Body: unknown }>(
+    "/purchase-orders/:id/workflow/activate",
+    { preHandler: adminGuards },
+    async (request, reply) => {
+      const params = parse(idParamsSchema, request.params);
+      const body = parse(
+        activatePurchaseOrderWorkflowRequestSchema,
+        request.body,
+      );
+      try {
+        const result = await options.workflowRepository.activatePurchaseOrder(
+          params.id,
+          body.expectedRowVersion,
+          progressActor(request),
+        );
+        return reply.status(201).send(result);
+      } catch (error) {
+        return mapProgressError(error);
+      }
+    },
+  );
+
+  app.get<{ Querystring: Record<string, string | undefined> }>(
+    "/workflow-tasks",
+    { preHandler: readGuards },
+    async (request) => {
+      const query = parse(taskQuerySchema, request.query);
+      const actor = progressActor(request);
+      const { scope, ...filters } = query;
+      if (scope === "all") {
+        if (!actor.isAdmin) {
+          throw forbidden();
+        }
+        return {
+          items: await options.workflowRepository.listAllTasks(filters),
+        };
+      }
+      return {
+        items: await options.workflowRepository.listTasksForUser(
+          actor.id,
+          filters,
+        ),
+      };
+    },
+  );
+
+  app.get<{ Params: unknown }>(
+    "/workflow-tasks/:id",
+    { preHandler: readGuards },
+    async (request) => {
+      const params = parse(idParamsSchema, request.params);
+      const actor = progressActor(request);
+      const task = await options.workflowRepository.findTaskById(
+        params.id,
+        actor.id,
+        actor.isAdmin,
+      );
+      if (!task) {
+        return mapProgressError(new ProgressTaskNotFoundError());
+      }
+      if (!actor.isAdmin && task.assigneeUserId !== actor.id) {
+        throw forbidden();
+      }
+      return task;
+    },
+  );
+
+  app.patch<{ Params: unknown; Body: unknown }>(
+    "/workflow-tasks/:id/fields/:fieldKey",
+    { preHandler: writeGuards },
+    async (request) => {
+      const params = parse(fieldParamsSchema, request.params);
+      const body = parse(workflowFieldUpdateRequestSchema, request.body);
+      try {
+        return await options.progressRepository.updateField(
+          params.id,
+          params.fieldKey,
+          body,
+          progressActor(request),
+        );
+      } catch (error) {
+        return mapProgressError(error);
+      }
+    },
+  );
+
+  app.put<{ Params: unknown; Body: unknown }>(
+    "/purchase-orders/:id/special-process-decision",
+    { preHandler: writeGuards },
+    async (request) => {
+      const params = parse(idParamsSchema, request.params);
+      const body = parse(specialProcessDecisionRequestSchema, request.body);
+      try {
+        return await options.progressRepository.decideSpecialProcess(
+          params.id,
+          body,
+          progressActor(request),
+        );
+      } catch (error) {
+        return mapProgressError(error);
+      }
+    },
+  );
+}

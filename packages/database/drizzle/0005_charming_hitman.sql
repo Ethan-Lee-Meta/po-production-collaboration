@@ -1,0 +1,2 @@
+ALTER TABLE "special_process_decisions" ADD COLUMN "front_required" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "special_process_decisions" ADD COLUMN "back_required" boolean DEFAULT false NOT NULL;

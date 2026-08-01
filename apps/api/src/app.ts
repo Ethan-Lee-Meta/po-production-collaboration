@@ -8,7 +8,9 @@ import {
   type DatabaseConnection,
   IdentityRepository,
   ImportRepository,
+  ProgressRepository,
   PurchaseOrderRepository,
+  WorkflowRepository,
 } from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
@@ -27,6 +29,7 @@ import { authCookieNames, authRoutes } from "./routes/auth.js";
 import { customerRoutes } from "./routes/customers.js";
 import { healthRoutes } from "./routes/health.js";
 import { importRoutes } from "./routes/imports.js";
+import { progressRoutes } from "./routes/progress.js";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.js";
 
 export interface BuildAppOptions {
@@ -131,6 +134,12 @@ export async function buildApp(
       prefix: "/api/v1/purchase-orders",
       guards: authGuards,
       repository: new PurchaseOrderRepository(options.databaseConnection.db),
+    });
+    await app.register(progressRoutes, {
+      prefix: "/api/v1",
+      guards: authGuards,
+      progressRepository: new ProgressRepository(options.databaseConnection.db),
+      workflowRepository: new WorkflowRepository(options.databaseConnection.db),
     });
     if (options.fileStorage) {
       await app.register(importRoutes, {

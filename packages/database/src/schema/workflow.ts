@@ -270,6 +270,8 @@ export const specialProcessDecisions = pgTable(
     purchaseOrderId: uuid("purchase_order_id").notNull(),
     workflowSnapshotId: uuid("workflow_snapshot_id").notNull(),
     required: boolean("required").notNull(),
+    frontRequired: boolean("front_required").default(false).notNull(),
+    backRequired: boolean("back_required").default(false).notNull(),
     reason: text("reason"),
     version: integer("version").default(1).notNull(),
     decidedBy: uuid("decided_by")
