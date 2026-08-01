@@ -6,11 +6,19 @@ export const progressNodeStateSchema = z.enum([
   "partial",
   "complete",
   "closed",
+  "skipped",
 ]);
 
 export type ProgressNodeState = z.infer<typeof progressNodeStateSchema>;
 
-export const workflowFieldTypeSchema = z.enum(["text", "number", "boolean"]);
+export const workflowFieldTypeSchema = z.enum([
+  "text",
+  "number",
+  "boolean",
+  "date",
+  "datetime",
+  "image",
+]);
 
 export type WorkflowFieldType = z.infer<typeof workflowFieldTypeSchema>;
 

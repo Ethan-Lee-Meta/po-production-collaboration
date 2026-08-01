@@ -19,8 +19,11 @@ export const ALL_PERMISSIONS = permissionSchema.options;
 export const roleKeySchema = z.enum([
   "administrator",
   "sales",
+  "yarn_warehouse",
   "front_finishing",
   "back_finishing",
+  "accessories",
+  "shipping",
   "production",
   "viewer",
 ]);
