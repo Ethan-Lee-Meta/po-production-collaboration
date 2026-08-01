@@ -25,6 +25,9 @@ export const workflowFieldTypeEnum = pgEnum("workflow_field_type", [
   "text",
   "number",
   "boolean",
+  "date",
+  "datetime",
+  "image",
 ]);
 export const progressNodeStateEnum = pgEnum("progress_node_state", [
   "locked",
@@ -32,6 +35,7 @@ export const progressNodeStateEnum = pgEnum("progress_node_state", [
   "partial",
   "complete",
   "closed",
+  "skipped",
 ]);
 export const generationStateEnum = pgEnum("generation_state", [
   "validating",

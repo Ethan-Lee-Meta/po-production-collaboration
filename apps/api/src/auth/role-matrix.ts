@@ -74,6 +74,39 @@ export const ROLE_MATRIX: readonly RoleDefinition[] = [
     name: "只读",
     permissions: ["customer.read", "po.read", "progress.read"],
   },
+  {
+    id: "00000000-0000-4000-8000-000000000007",
+    key: "yarn_warehouse",
+    name: "毛仓",
+    permissions: [
+      "customer.read",
+      "po.read",
+      "progress.read",
+      "progress.write",
+    ],
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000008",
+    key: "accessories",
+    name: "辅料",
+    permissions: [
+      "customer.read",
+      "po.read",
+      "progress.read",
+      "progress.write",
+    ],
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000009",
+    key: "shipping",
+    name: "船务",
+    permissions: [
+      "customer.read",
+      "po.read",
+      "progress.read",
+      "progress.write",
+    ],
+  },
 ] as const;
 
 export async function seedRoleMatrix(database: Database): Promise<void> {

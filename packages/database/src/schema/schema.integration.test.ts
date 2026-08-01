@@ -6,6 +6,7 @@ import { createDatabase, type DatabaseConnection } from "../client.js";
 import { migrateDatabase } from "../migration.js";
 import {
   customers,
+  purchaseOrderStageTasks,
   purchaseOrders,
   purchaseOrderWorkflowSnapshots,
   sourceFiles,
@@ -105,14 +106,97 @@ describeWithDatabase("PostgreSQL schema", () => {
         "customers",
         "purchase_orders",
         "purchase_order_versions",
+        "purchase_order_stage_tasks",
         "source_files",
+        "special_process_decisions",
         "status_values",
         "status_events",
+        "workflow_responsibility_assignments",
         "generation_batches",
         "comments",
         "jobs",
         "audit_events",
       ]),
+    );
+  });
+
+  it("supports V3 field controls and snapshot-scoped stage tasks", async () => {
+    const enumRows = await connection.client<
+      { enumlabel: string; typname: string }[]
+    >`
+      select type.typname, enum.enumlabel
+      from pg_type type
+      join pg_enum enum on enum.enumtypid = type.oid
+      where type.typname in ('workflow_field_type', 'progress_node_state')
+      order by type.typname, enum.enumsortorder
+    `;
+    expect(
+      enumRows
+        .filter(({ typname }) => typname === "workflow_field_type")
+        .map(({ enumlabel }) => enumlabel),
+    ).toEqual(["text", "number", "boolean", "date", "datetime", "image"]);
+    expect(
+      enumRows
+        .filter(({ typname }) => typname === "progress_node_state")
+        .map(({ enumlabel }) => enumlabel),
+    ).toEqual(["locked", "ready", "partial", "complete", "closed", "skipped"]);
+
+    const customerId = await insertCustomer("V3");
+    const purchaseOrderId = await insertPurchaseOrder({
+      batchNumber: "K101",
+      customerId,
+      poNumber: "PO-V3-1",
+    });
+    const otherPurchaseOrderId = await insertPurchaseOrder({
+      batchNumber: "K102",
+      customerId,
+      poNumber: "PO-V3-2",
+    });
+    const template = requiredRow(
+      await connection.db
+        .insert(workflowTemplates)
+        .values({ code: "V3-TASK", name: "V3 task test" })
+        .returning({ id: workflowTemplates.id }),
+    );
+    const workflowVersion = requiredRow(
+      await connection.db
+        .insert(workflowTemplateVersions)
+        .values({ templateId: template.id, version: 1, state: "published" })
+        .returning({ id: workflowTemplateVersions.id }),
+    );
+    const snapshot = requiredRow(
+      await connection.db
+        .insert(purchaseOrderWorkflowSnapshots)
+        .values({
+          purchaseOrderId,
+          workflowVersionId: workflowVersion.id,
+          definition: { stages: [] },
+        })
+        .returning({ id: purchaseOrderWorkflowSnapshots.id }),
+    );
+
+    await expect(
+      connection.db.insert(purchaseOrderStageTasks).values({
+        purchaseOrderId,
+        workflowSnapshotId: snapshot.id,
+        stageKey: "special_front",
+        stageLabel: "埋夹 02",
+        sequence: 8,
+        roleKey: "front_finishing",
+        state: "skipped",
+        skipReason: "不需要特殊工序",
+      }),
+    ).resolves.toBeDefined();
+    await expectPostgresError(
+      connection.db.insert(purchaseOrderStageTasks).values({
+        purchaseOrderId: otherPurchaseOrderId,
+        workflowSnapshotId: snapshot.id,
+        stageKey: "special_back",
+        stageLabel: "其他特殊工序",
+        sequence: 9,
+        roleKey: "back_finishing",
+      }),
+      "23503",
     );
   });
 

@@ -49,6 +49,10 @@ export const workflowTemplateVersions = pgTable(
     createdBy: uuid("created_by").references(() => users.id, {
       onDelete: "restrict",
     }),
+    settings: jsonb("settings")
+      .$type<Record<string, unknown>>()
+      .default(sql`'{}'::jsonb`)
+      .notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -151,6 +155,149 @@ export const purchaseOrderWorkflowSnapshots = pgTable(
     uniqueIndex("purchase_order_workflow_snapshots_po_unique").on(
       table.purchaseOrderId,
     ),
+    uniqueIndex("purchase_order_workflow_snapshots_id_po_unique").on(
+      table.id,
+      table.purchaseOrderId,
+    ),
+  ],
+);
+
+export const workflowResponsibilityAssignments = pgTable(
+  "workflow_responsibility_assignments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    responsibilityKey: varchar("responsibility_key", { length: 100 }).notNull(),
+    variant: varchar("variant", { length: 20 }).default("default").notNull(),
+    roleKey: varchar("role_key", { length: 80 }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    updatedBy: uuid("updated_by").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("workflow_responsibility_key_variant_unique").on(
+      table.responsibilityKey,
+      table.variant,
+    ),
+    index("workflow_responsibility_user_index").on(table.userId),
+    check(
+      "workflow_responsibility_variant_valid",
+      sql`${table.variant} in ('default', 'odd', 'even')`,
+    ),
+  ],
+);
+
+export const purchaseOrderStageTasks = pgTable(
+  "purchase_order_stage_tasks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    purchaseOrderId: uuid("purchase_order_id").notNull(),
+    workflowSnapshotId: uuid("workflow_snapshot_id").notNull(),
+    stageKey: varchar("stage_key", { length: 100 }).notNull(),
+    stageLabel: varchar("stage_label", { length: 120 }).notNull(),
+    sequence: integer("sequence").notNull(),
+    roleKey: varchar("role_key", { length: 80 }).notNull(),
+    responsibilityKey: varchar("responsibility_key", { length: 100 }),
+    assignmentVariant: varchar("assignment_variant", { length: 20 })
+      .default("default")
+      .notNull(),
+    assigneeUserId: uuid("assignee_user_id").references(() => users.id, {
+      onDelete: "restrict",
+    }),
+    state: progressNodeStateEnum("state").default("locked").notNull(),
+    releasedQuantity: integer("released_quantity").default(0).notNull(),
+    version: integer("version").default(0).notNull(),
+    skipReason: text("skip_reason"),
+    readyAt: timestamp("ready_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("purchase_order_stage_tasks_snapshot_stage_unique").on(
+      table.workflowSnapshotId,
+      table.stageKey,
+    ),
+    index("purchase_order_stage_tasks_assignee_state_index").on(
+      table.assigneeUserId,
+      table.state,
+      table.updatedAt,
+    ),
+    index("purchase_order_stage_tasks_po_sequence_index").on(
+      table.purchaseOrderId,
+      table.sequence,
+    ),
+    check(
+      "purchase_order_stage_tasks_sequence_positive",
+      sql`${table.sequence} > 0`,
+    ),
+    check(
+      "purchase_order_stage_tasks_released_nonnegative",
+      sql`${table.releasedQuantity} >= 0`,
+    ),
+    check(
+      "purchase_order_stage_tasks_version_nonnegative",
+      sql`${table.version} >= 0`,
+    ),
+    check(
+      "purchase_order_stage_tasks_variant_valid",
+      sql`${table.assignmentVariant} in ('default', 'odd', 'even')`,
+    ),
+    foreignKey({
+      columns: [table.workflowSnapshotId, table.purchaseOrderId],
+      foreignColumns: [
+        purchaseOrderWorkflowSnapshots.id,
+        purchaseOrderWorkflowSnapshots.purchaseOrderId,
+      ],
+      name: "purchase_order_stage_tasks_snapshot_po_fk",
+    }).onDelete("restrict"),
+  ],
+);
+
+export const specialProcessDecisions = pgTable(
+  "special_process_decisions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    purchaseOrderId: uuid("purchase_order_id").notNull(),
+    workflowSnapshotId: uuid("workflow_snapshot_id").notNull(),
+    required: boolean("required").notNull(),
+    reason: text("reason"),
+    version: integer("version").default(1).notNull(),
+    decidedBy: uuid("decided_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("special_process_decisions_snapshot_unique").on(
+      table.workflowSnapshotId,
+    ),
+    check(
+      "special_process_decisions_version_positive",
+      sql`${table.version} > 0`,
+    ),
+    foreignKey({
+      columns: [table.workflowSnapshotId, table.purchaseOrderId],
+      foreignColumns: [
+        purchaseOrderWorkflowSnapshots.id,
+        purchaseOrderWorkflowSnapshots.purchaseOrderId,
+      ],
+      name: "special_process_decisions_snapshot_po_fk",
+    }).onDelete("restrict"),
   ],
 );
 

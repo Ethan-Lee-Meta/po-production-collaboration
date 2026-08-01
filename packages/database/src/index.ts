@@ -7,3 +7,4 @@ export * from "./repositories/job-repository.js";
 export * from "./repositories/purchase-order-repository.js";
 export * as schema from "./schema/index.js";
 export * from "./seeds/customers.js";
+export * from "./seeds/workflow-v3.js";
