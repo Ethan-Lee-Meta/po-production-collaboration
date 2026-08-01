@@ -10,11 +10,40 @@ release_directory=$(realpath "$1")
 image_tag=$2
 compose_file="$release_directory/infra/docker/compose.prod.yml"
 environment_file=/etc/po-flow/compose.env
+nginx_config_source="$release_directory/infra/nginx/po-flow.conf"
+nginx_config_target=/etc/nginx/sites-available/po-flow
 
-if [[ ! -f "$compose_file" || ! -f "$environment_file" ]]; then
+if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$nginx_config_source" ]]; then
   echo "Release or environment configuration is missing." >&2
   exit 66
 fi
+
+# Nginx only needs directory traversal; release contents keep their archive modes.
+chmod o+x "$release_directory"
+
+install_nginx_config() {
+  local backup_file
+  local had_existing=false
+  backup_file=$(mktemp /etc/nginx/sites-available/po-flow.backup.XXXXXX)
+  if [[ -f "$nginx_config_target" ]]; then
+    cp --preserve=mode,ownership,timestamps "$nginx_config_target" "$backup_file"
+    had_existing=true
+  fi
+  install -m 0644 "$nginx_config_source" "$nginx_config_target"
+  ln -sfn "$nginx_config_target" /etc/nginx/sites-enabled/po-flow
+  if ! nginx -t; then
+    if [[ "$had_existing" == true ]]; then
+      mv "$backup_file" "$nginx_config_target"
+    else
+      rm "$nginx_config_target"
+    fi
+    rm -f "$backup_file"
+    echo "Deployment failed Nginx configuration verification." >&2
+    return 1
+  fi
+  rm -f "$backup_file"
+  systemctl reload nginx
+}
 
 export APP_IMAGE="$image_tag"
 if ! docker image inspect "$image_tag" >/dev/null 2>&1; then
@@ -37,6 +66,7 @@ for attempt in $(seq 1 30); do
       exit 1
     fi
     ln -sfn "$release_directory" /srv/po-flow/current
+    install_nginx_config
     echo "Deployment healthy: $image_tag"
     exit 0
   fi
