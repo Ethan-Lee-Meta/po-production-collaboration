@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+.env
+.env.*
+!.env.example
+*.log
+
+# Runtime and local infrastructure data
+.data/
+storage/
+backups/
+
+# Editors
+.idea/
+.vscode/

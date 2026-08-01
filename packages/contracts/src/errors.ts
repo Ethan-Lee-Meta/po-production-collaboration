@@ -1,0 +1,37 @@
+import { z } from "zod";
+
+export const errorCodeSchema = z.enum([
+  "VALIDATION_ERROR",
+  "NOT_FOUND",
+  "CONFLICT",
+  "UNAUTHORIZED",
+  "FORBIDDEN",
+  "PO_CANCELLED",
+  "UPSTREAM_LIMIT_EXCEEDED",
+  "OVERPRODUCTION_CONFIRMATION_REQUIRED",
+  "IDEMPOTENCY_KEY_REUSED",
+  "TEMPLATE_UNAVAILABLE",
+  "DOCUMENT_SELECTION_INVALID",
+]);
+
+export type ErrorCode = z.infer<typeof errorCodeSchema>;
+
+export const problemDetailsSchema = z.object({
+  type: z.string().default("about:blank"),
+  title: z.string(),
+  status: z.int().min(400).max(599),
+  detail: z.string(),
+  instance: z.string().optional(),
+  code: errorCodeSchema,
+  requestId: z.string(),
+  errors: z
+    .array(
+      z.object({
+        path: z.string(),
+        message: z.string(),
+      }),
+    )
+    .optional(),
+});
+
+export type ProblemDetails = z.infer<typeof problemDetailsSchema>;

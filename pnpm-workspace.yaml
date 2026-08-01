@@ -1,0 +1,16 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  esbuild: true
+
+catalog:
+  '@biomejs/biome': ^2.5.6
+  '@types/node': ^26.1.2
+  tsx: ^4.23.1
+  typescript: ^7.0.2
+  vitest: ^4.1.10
+  zod: ^4.4.3
+
+catalogMode: strict
