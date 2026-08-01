@@ -1,14 +1,18 @@
 import { mkdir } from "node:fs/promises";
 
+import { createDatabase } from "@po-flow/database";
+
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createStorageReadinessCheck } from "./readiness.js";
 
 const config = loadConfig(process.env);
 await mkdir(config.storageRoot, { recursive: true, mode: 0o750 });
+const databaseConnection = createDatabase(config.databaseUrl);
 
 const app = await buildApp({
   config,
+  databaseConnection,
   readinessChecks: [createStorageReadinessCheck(config.storageRoot)],
 });
 

@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 
+import type { DatabaseConnection } from "@po-flow/database";
 import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
 import swagger from "@fastify/swagger";
 import Fastify, { type FastifyInstance, LogController } from "fastify";
 
 import type { AppConfig } from "./config.js";
+import {
+  createDatabaseReadinessCheck,
+  registerDatabase,
+} from "./plugins/database.js";
 import { registerErrorHandlers } from "./plugins/error-handler.js";
 import { registerRequestContext } from "./plugins/request-context.js";
 import type { ReadinessCheck } from "./readiness.js";
@@ -12,6 +17,7 @@ import { healthRoutes } from "./routes/health.js";
 
 export interface BuildAppOptions {
   config: AppConfig;
+  databaseConnection?: DatabaseConnection;
   readinessChecks?: readonly ReadinessCheck[];
 }
 
@@ -39,6 +45,14 @@ export async function buildApp(
   registerRequestContext(app);
   registerErrorHandlers(app);
 
+  const readinessChecks = [...(options.readinessChecks ?? [])];
+  if (options.databaseConnection) {
+    registerDatabase(app, options.databaseConnection);
+    readinessChecks.unshift(
+      createDatabaseReadinessCheck(options.databaseConnection.db),
+    );
+  }
+
   await app.register(swagger, {
     stripBasePath: false,
     openapi: {
@@ -52,7 +66,7 @@ export async function buildApp(
 
   await app.register(healthRoutes, {
     prefix: "/api/v1/health",
-    checks: options.readinessChecks ?? [],
+    checks: readinessChecks,
   });
 
   app.get(

@@ -1,0 +1,21 @@
+name: po-flow-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: po_flow
+      POSTGRES_PASSWORD: po_flow
+      POSTGRES_USER: po_flow
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U po_flow -d po_flow"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - po-flow-postgres:/var/lib/postgresql/data
+
+volumes:
+  po-flow-postgres:

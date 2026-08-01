@@ -1,0 +1,5 @@
+CREATE UNIQUE INDEX "purchase_orders_id_customer_unique" ON "purchase_orders" USING btree ("id","customer_id");--> statement-breakpoint
+ALTER TABLE "audit_events" ADD CONSTRAINT "audit_events_po_customer_fk" FOREIGN KEY ("purchase_order_id","customer_id") REFERENCES "public"."purchase_orders"("id","customer_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "comments" ADD CONSTRAINT "comments_po_customer_fk" FOREIGN KEY ("purchase_order_id","customer_id") REFERENCES "public"."purchase_orders"("id","customer_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "source_files" ADD CONSTRAINT "source_files_po_customer_fk" FOREIGN KEY ("purchase_order_id","customer_id") REFERENCES "public"."purchase_orders"("id","customer_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "status_events" ADD CONSTRAINT "status_events_po_customer_fk" FOREIGN KEY ("purchase_order_id","customer_id") REFERENCES "public"."purchase_orders"("id","customer_id") ON DELETE restrict ON UPDATE no action;

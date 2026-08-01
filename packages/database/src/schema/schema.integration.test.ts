@@ -1,0 +1,277 @@
+import { randomUUID } from "node:crypto";
+
+import { describe, expect, it, beforeAll, beforeEach, afterAll } from "vitest";
+
+import { createDatabase, type DatabaseConnection } from "../client.js";
+import { migrateDatabase } from "../migration.js";
+import {
+  customers,
+  purchaseOrders,
+  purchaseOrderWorkflowSnapshots,
+  sourceFiles,
+  statusEvents,
+  statusValues,
+  workflowTemplates,
+  workflowTemplateVersions,
+} from "./index.js";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+function requiredRow<T>(rows: readonly T[]): T {
+  const row = rows[0];
+  if (!row) {
+    throw new Error("Expected the insert to return a row");
+  }
+  return row;
+}
+
+async function expectPostgresError(
+  operation: PromiseLike<unknown>,
+  expectedCode: string,
+): Promise<void> {
+  try {
+    await operation;
+    throw new Error(`Expected PostgreSQL error ${expectedCode}`);
+  } catch (error) {
+    const cause =
+      typeof error === "object" && error !== null && "cause" in error
+        ? (error as { cause?: unknown }).cause
+        : undefined;
+
+    expect(cause).toMatchObject({ code: expectedCode });
+  }
+}
+
+describeWithDatabase("PostgreSQL schema", () => {
+  let connection: DatabaseConnection;
+
+  beforeAll(async () => {
+    connection = createDatabase(testDatabaseUrl as string, 2);
+    await migrateDatabase(connection.db);
+  });
+
+  beforeEach(async () => {
+    await connection.client.unsafe(
+      'TRUNCATE TABLE "customers", "users", "workflow_templates", "document_templates", "jobs", "idempotency_records" CASCADE',
+    );
+  });
+
+  afterAll(async () => {
+    await connection.close();
+  });
+
+  async function insertCustomer(code: string): Promise<string> {
+    const rows = await connection.db
+      .insert(customers)
+      .values({ code, name: `Customer ${code}` })
+      .returning({ id: customers.id });
+    return requiredRow(rows).id;
+  }
+
+  async function insertPurchaseOrder(options: {
+    batchNumber: string;
+    customerId: string;
+    poNumber: string;
+  }): Promise<string> {
+    const rows = await connection.db
+      .insert(purchaseOrders)
+      .values({
+        ...options,
+        customerStyle: "STYLE-1",
+        descriptionZh: "针织开衫",
+        colorZh: "黑色",
+        destinationCountry: "GB",
+        orderedQuantity: 1_000,
+        orderDate: "2026-08-01",
+        exFactoryDate: "2026-09-01",
+      })
+      .returning({ id: purchaseOrders.id });
+    return requiredRow(rows).id;
+  }
+
+  it("can apply the migration repeatedly and exposes all core tables", async () => {
+    await migrateDatabase(connection.db);
+
+    const rows = await connection.client<{ table_name: string }[]>`
+      select table_name
+      from information_schema.tables
+      where table_schema = 'public'
+      order by table_name
+    `;
+
+    expect(rows.map(({ table_name }) => table_name)).toEqual(
+      expect.arrayContaining([
+        "customers",
+        "purchase_orders",
+        "purchase_order_versions",
+        "source_files",
+        "status_values",
+        "status_events",
+        "generation_batches",
+        "comments",
+        "jobs",
+        "audit_events",
+      ]),
+    );
+  });
+
+  it("enforces PO number uniqueness within a customer", async () => {
+    const customerId = await insertCustomer("WALLIS");
+    await insertPurchaseOrder({
+      batchNumber: "K1",
+      customerId,
+      poNumber: "PO-100",
+    });
+
+    await expectPostgresError(
+      insertPurchaseOrder({
+        batchNumber: "K2",
+        customerId,
+        poNumber: "PO-100",
+      }),
+      "23505",
+    );
+  });
+
+  it("allows the same PO number for different customers", async () => {
+    const wallisId = await insertCustomer("WALLIS");
+    const jadedId = await insertCustomer("JADED");
+
+    await insertPurchaseOrder({
+      batchNumber: "K1",
+      customerId: wallisId,
+      poNumber: "PO-100",
+    });
+    await expect(
+      insertPurchaseOrder({
+        batchNumber: "K2",
+        customerId: jadedId,
+        poNumber: "PO-100",
+      }),
+    ).resolves.toEqual(expect.any(String));
+  });
+
+  it("rejects importing an identical source-file hash twice", async () => {
+    await connection.db.insert(sourceFiles).values({
+      sha256: "a".repeat(64),
+      originalName: "first.pdf",
+      storedName: "WALLIS_PO-100_V1.pdf",
+      storageKey: "source/wallis/first.pdf",
+      mediaType: "application/pdf",
+      sizeBytes: 100,
+    });
+
+    await expectPostgresError(
+      connection.db.insert(sourceFiles).values({
+        sha256: "a".repeat(64),
+        originalName: "renamed.pdf",
+        storedName: "renamed.pdf",
+        storageKey: "source/wallis/renamed.pdf",
+        mediaType: "application/pdf",
+        sizeBytes: 100,
+      }),
+      "23505",
+    );
+  });
+
+  it("rejects linking a customer-scoped record to another customer's PO", async () => {
+    const wallisId = await insertCustomer("WALLIS");
+    const jadedId = await insertCustomer("JADED");
+    const wallisPurchaseOrderId = await insertPurchaseOrder({
+      batchNumber: "K1",
+      customerId: wallisId,
+      poNumber: "PO-100",
+    });
+
+    await expectPostgresError(
+      connection.db.insert(sourceFiles).values({
+        customerId: jadedId,
+        purchaseOrderId: wallisPurchaseOrderId,
+        sha256: "b".repeat(64),
+        originalName: "wrong-customer.pdf",
+        storedName: "wrong-customer.pdf",
+        storageKey: "source/jaded/wrong-customer.pdf",
+        mediaType: "application/pdf",
+        sizeBytes: 100,
+      }),
+      "23503",
+    );
+  });
+
+  it("requires every status event to reference a persisted status value", async () => {
+    const customerId = await insertCustomer("WALLIS");
+    const purchaseOrderId = await insertPurchaseOrder({
+      batchNumber: "K1",
+      customerId,
+      poNumber: "PO-100",
+    });
+
+    const template = requiredRow(
+      await connection.db
+        .insert(workflowTemplates)
+        .values({ code: "V3", name: "Production V3" })
+        .returning({ id: workflowTemplates.id }),
+    );
+    const workflowVersion = requiredRow(
+      await connection.db
+        .insert(workflowTemplateVersions)
+        .values({ templateId: template.id, version: 1, state: "published" })
+        .returning({ id: workflowTemplateVersions.id }),
+    );
+    const snapshot = requiredRow(
+      await connection.db
+        .insert(purchaseOrderWorkflowSnapshots)
+        .values({
+          purchaseOrderId,
+          workflowVersionId: workflowVersion.id,
+          definition: { stages: [] },
+        })
+        .returning({ id: purchaseOrderWorkflowSnapshots.id }),
+    );
+    const statusValue = requiredRow(
+      await connection.db
+        .insert(statusValues)
+        .values({
+          purchaseOrderId,
+          workflowSnapshotId: snapshot.id,
+          stageKey: "front-finishing",
+          fieldKey: "front-finished-quantity",
+          numericValue: 300,
+          value: 300,
+          state: "partial",
+        })
+        .returning({ id: statusValues.id }),
+    );
+
+    await expect(
+      connection.db.insert(statusEvents).values({
+        customerId,
+        purchaseOrderId,
+        statusValueId: statusValue.id,
+        stageKey: "front-finishing",
+        fieldKey: "front-finished-quantity",
+        eventType: "quantity_added",
+        newValue: 300,
+        quantityDelta: 300,
+        cumulativeQuantity: 300,
+        releasedQuantity: 300,
+        sourceClient: "web",
+      }),
+    ).resolves.toBeDefined();
+
+    await expectPostgresError(
+      connection.db.insert(statusEvents).values({
+        customerId,
+        purchaseOrderId,
+        statusValueId: randomUUID(),
+        stageKey: "front-finishing",
+        fieldKey: "front-finished-quantity",
+        eventType: "quantity_added",
+        newValue: 400,
+        sourceClient: "web",
+      }),
+      "23503",
+    );
+  });
+});
