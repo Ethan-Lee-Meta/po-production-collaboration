@@ -18,7 +18,7 @@ services:
     mem_limit: 512m
     shm_size: 128m
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     logging:
       driver: json-file
       options:
@@ -50,7 +50,7 @@ services:
     mem_limit: 512m
     cpus: 1.5
     security_opt:
-      - no-new-privileges:true
+      - no-new-privileges=true
     logging:
       driver: json-file
       options:
@@ -58,7 +58,9 @@ services:
         max-file: "3"
     networks:
       - internal
+      - edge
 
 networks:
   internal:
     internal: true
+  edge:
