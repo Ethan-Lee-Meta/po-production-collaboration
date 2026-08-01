@@ -1,10 +1,75 @@
+export const customers = [
+  { id: "customer-wallis", code: "WAL", name: "Wallis", nameZh: "Wallis", aliases: ["wallis"], currency: "GBP", language: "en-GB", color: "#2f7467", address: "United Kingdom" },
+  { id: "customer-burton", code: "BUR", name: "Burton", nameZh: "Burton", aliases: ["burton menswear"], currency: "GBP", language: "en-GB", color: "#3f6f87", address: "United Kingdom" },
+  { id: "customer-debenhams", code: "DEB", name: "Debenhams", nameZh: "Debenhams", aliases: ["debenhams.com"], currency: "GBP", language: "en-GB", color: "#bd762d", address: "United Kingdom" },
+  { id: "customer-next", code: "NXT", name: "NEXT UK", nameZh: "NEXT 英国", aliases: ["next", "next uk"], currency: "GBP", language: "en-GB", color: "#566450", address: "United Kingdom" },
+  { id: "customer-jaded", code: "JAD", name: "Jaded London", nameZh: "Jaded London", aliases: ["jaded londo"], currency: "GBP", language: "en-GB", color: "#9a5b42", address: "United Kingdom" },
+  { id: "customer-urban", code: "URB", name: "Urban Outfitters", nameZh: "URBAN OUTFITTERS", aliases: ["urban outfitters", "ur"], currency: "USD", language: "en-US", color: "#355d63", address: "United States" },
+];
+
 export const workflow = [
-  { id: "sales", label: "营业确认", owner: "刘良", fields: ["PO确认", "特殊工序"] },
-  { id: "front", label: "前整", owner: "单双号分配", fields: ["资料确认", "完成数量"] },
-  { id: "special", label: "特殊工序", owner: "按工序分配", fields: ["工序名称", "完成数量"] },
-  { id: "back", label: "后整", owner: "王敏", fields: ["后整数量", "验货状态"] },
-  { id: "packing", label: "包装", owner: "陈晓", fields: ["装箱数量", "完成状态"] },
-  { id: "shipping", label: "出货", owner: "Jeven", fields: ["出货资料", "出货状态"] },
+  {
+    id: "sales",
+    label: "营业确认",
+    owner: "刘良",
+    fields: [
+      { id: "po_confirmed", label: "PO 已确认", type: "boolean", required: true, releaseGate: true },
+      { id: "special_required", label: "需要特殊工序", type: "boolean", booleanMode: "decision", required: true, releaseGate: false },
+      { id: "ship_date_confirmed", label: "出货日期确认", type: "date", required: true, releaseGate: true },
+    ],
+  },
+  {
+    id: "front",
+    label: "前整",
+    owner: "单双号分配",
+    fields: [
+      { id: "front_materials", label: "前整资料确认", type: "boolean", required: true, releaseGate: true },
+      { id: "front_qty", label: "前整完成数量", type: "number", required: true, releaseGate: true, unit: "件" },
+      { id: "front_date", label: "前整完成日期", type: "date", required: false, releaseGate: false },
+    ],
+  },
+  {
+    id: "special",
+    label: "特殊工序",
+    owner: "按工序分配",
+    fields: [
+      { id: "process_name", label: "特殊工序名称", type: "text", required: true, releaseGate: false },
+      { id: "special_qty", label: "特殊工序数量", type: "number", required: true, releaseGate: true, unit: "件" },
+      { id: "special_confirmed", label: "特殊工序确认", type: "boolean", required: true, releaseGate: true },
+    ],
+  },
+  {
+    id: "back",
+    label: "后整",
+    owner: "王敏",
+    fields: [
+      { id: "back_qty", label: "后整完成数量", type: "number", required: true, releaseGate: true, unit: "件" },
+      { id: "inspection_status", label: "验货完成", type: "boolean", required: true, releaseGate: true },
+      { id: "inspection_date", label: "验货日期", type: "date", required: false, releaseGate: false },
+      { id: "inspection_photo", label: "验货图片", type: "image", required: false, releaseGate: false },
+    ],
+  },
+  {
+    id: "packing",
+    label: "包装",
+    owner: "陈晓",
+    fields: [
+      { id: "packing_qty", label: "包装完成数量", type: "number", required: true, releaseGate: true, unit: "件" },
+      { id: "packing_list", label: "装箱单确认", type: "boolean", required: true, releaseGate: true },
+      { id: "carton_count", label: "箱数", type: "number", required: false, releaseGate: false, unit: "箱" },
+    ],
+  },
+  {
+    id: "shipping",
+    label: "出货",
+    owner: "Jeven",
+    fields: [
+      { id: "shipping_docs", label: "出货资料确认", type: "boolean", required: true, releaseGate: true },
+      { id: "booking_no", label: "订舱号", type: "text", required: false, releaseGate: false },
+      { id: "shipped_qty", label: "实际出货数量", type: "number", required: true, releaseGate: true, unit: "件" },
+      { id: "actual_ship_date", label: "实际出货日期", type: "date", required: true, releaseGate: true },
+    ],
+  },
 ];
 
 export const purchaseOrders = [
@@ -231,6 +296,62 @@ export const purchaseOrders = [
     files: [{ name: "Wallis_0003438901_V1_2026-05-20.pdf", version: "V1", note: "初始版本" }],
     comments: [],
   },
+];
+
+const customerIds = Object.fromEntries(customers.map((customer) => [customer.name, customer.id]));
+const operators = { sales: "刘良", front: "李强", special: "周林", back: "王敏", packing: "陈晓", shipping: "Jeven" };
+
+function statusValue(field, stage, po) {
+  const isPending = ["locked", "ready"].includes(stage.state);
+  const isSkipped = stage.state === "skip";
+  let value = null;
+
+  if (field.type === "number" && !isPending && !isSkipped) value = field.id === "carton_count" ? Math.ceil((stage.done || 0) / 20) : stage.done || 0;
+  if (field.type === "boolean") {
+    if (isPending) value = null;
+    else if (isSkipped) value = false;
+    else if (field.id === "special_required") value = stage.state === "complete" ? po.stages.special.state !== "skip" : null;
+    else value = ["complete", "partial"].includes(stage.state);
+  }
+  if (field.type === "date" && !isPending) value = field.id === "ship_date_confirmed" ? po.shipDate : po.latestUpdatedAt;
+  if (field.type === "text" && !isPending) value = field.id === "process_name" ? stage.process || (isSkipped ? "不需要" : "常规工序") : field.id === "booking_no" ? "BK-2608-018" : "已确认";
+  if (field.type === "image") value = po.image && !isPending ? "验货图 2 张" : null;
+
+  const completed = isSkipped || (!isPending && (field.type === "number" ? Number(value) > 0 : field.booleanMode === "decision" ? value != null : Boolean(value)));
+  const updatedAt = isPending ? null : stage.updated;
+  const actor = isPending ? null : operators[field.stageId] || po.owner;
+  const history = !updatedAt ? [] : [{
+    at: updatedAt,
+    actor,
+    oldValue: field.type === "number" ? Math.max(0, Number(value) - Math.min(120, Number(value))) : null,
+    newValue: value,
+    note: isSkipped ? "营业确认该 PO 不需要此工序" : `${field.label}已更新`,
+  }];
+
+  return { value, completed, skipped: isSkipped, actor, updatedAt, note: completed ? "按计划执行" : "", history };
+}
+
+purchaseOrders.forEach((po, index) => {
+  po.customerId = customerIds[po.customer];
+  po.importDate = index < 2 ? "2026-07-28" : `2026-07-${String(20 + Math.min(index, 9)).padStart(2, "0")}`;
+  po.latestUpdatedAt = index % 2 === 0 ? "2026-08-01" : "2026-07-31";
+  po.statusValues = {};
+  workflow.forEach((stageDefinition) => {
+    const stage = po.stages[stageDefinition.id];
+    stageDefinition.fields.forEach((field) => {
+      po.statusValues[field.id] = statusValue({ ...field, stageId: stageDefinition.id }, stage, po);
+    });
+  });
+});
+
+export const documentTemplates = [
+  { id: "customer-progress", category: "progress", title: "客户进度表", description: "图片、英文进度描述与按时间保留的 Comments", scope: "multi", customerPolicy: "single", allowedStates: ["normal", "risk", "blocked"], requiredFields: ["customerId", "shipDate"], format: "XLSX", version: "V3", available: true },
+  { id: "internal-progress", category: "progress", title: "内部完整进度", description: "完整进度与更新明细两个工作表", scope: "multi", customerPolicy: "mixed", allowedStates: ["normal", "risk", "blocked", "cancelled"], requiredFields: ["customerId"], format: "XLSX", version: "V3", available: true },
+  { id: "invoice", category: "trade", title: "商业发票", description: "同一客户的一个或多个待出货 PO", scope: "multi", customerPolicy: "single", allowedStates: ["normal", "risk"], requiredFields: ["customerId", "quantity", "shipDate"], format: "XLSX / PDF", version: "预留", available: false },
+  { id: "packing-list", category: "shipping", title: "装箱单", description: "从包装完成数量选择多个 PO", scope: "multi", customerPolicy: "single", allowedStates: ["normal", "risk"], requiredFields: ["customerId", "packing_qty", "carton_count"], format: "XLSX / PDF", version: "预留", available: false },
+  { id: "customs-invoice", category: "trade", title: "清关发票", description: "按客户、目的国家与币种生成", scope: "multi", customerPolicy: "single", allowedStates: ["normal", "risk"], requiredFields: ["customerId", "destination", "quantity"], format: "XLSX / PDF", version: "预留", available: false },
+  { id: "yarn-calculation", category: "production", title: "毛料计算表", description: "单个 PO 的生产用料计算入口", scope: "single", customerPolicy: "single", allowedStates: ["normal", "risk", "blocked"], requiredFields: ["customerId", "style", "quantity"], format: "XLSX", version: "预留", available: false },
+  { id: "source-po", category: "source", title: "原始 PO 文件", description: "按客户建立文件夹并打包全部版本", scope: "multi", customerPolicy: "grouped", allowedStates: ["normal", "risk", "blocked", "review", "cancelled"], requiredFields: ["customerId"], format: "ZIP", version: "全部版本", available: true },
 ];
 
 export const priorityItems = [
