@@ -1,6 +1,7 @@
 import { ApiError, api } from "./api.js";
 import {
   buildQuery,
+  canAccessRoute,
   daysUntil,
   escapeHtml,
   formatDate,
@@ -10,6 +11,7 @@ import {
   progressStateLabel,
   routeFromHash,
   routes,
+  routesForPermissions,
   taskPercent,
 } from "./domain.js";
 import type {
@@ -73,6 +75,10 @@ function customerOptions(selected = "", allLabel = "全部客户"): string {
 
 function taskScope(): "all" | "mine" {
   return state.session?.user.roles.includes("administrator") ? "all" : "mine";
+}
+
+function hasPermission(permission: string): boolean {
+  return state.session?.user.permissions.includes(permission) ?? false;
 }
 
 function icon(
@@ -165,7 +171,12 @@ function renderShell(): void {
       <aside class="sidebar">
         <a class="brand" href="#overview" aria-label="织序首页"><span>织</span><strong>织序</strong><small>PO FLOW</small></a>
         <nav class="main-nav" aria-label="主导航">
-          ${routes.map((route) => `<a href="#${route.key}" data-route="${route.key}">${icon(route.key)}<span>${route.label}</span><small>${route.index}</small></a>`).join("")}
+          ${routesForPermissions(state.session.user.permissions)
+            .map(
+              (route) =>
+                `<a href="#${route.key}" data-route="${route.key}">${icon(route.key)}<span>${route.label}</span><small>${route.index}</small></a>`,
+            )
+            .join("")}
         </nav>
         <div class="sidebar-note"><span>V3</span><p>12 个生产节点<br />53 个状态字段</p></div>
         <button class="user-card" data-action="logout" type="button"><span>${escapeHtml(initials)}</span><span><strong>${escapeHtml(state.session.user.displayName)}</strong><small>${escapeHtml(state.session.user.username)}</small></span><b>退出</b></button>
@@ -269,8 +280,7 @@ function pageHeading(
   copy: string,
   action = "",
 ): string {
-  const canImport =
-    state.session?.user.permissions.includes("import.write") ?? false;
+  const canImport = hasPermission("import.write");
   const importAction = `<button class="button button-primary heading-action" data-action="import-po" type="button" ${canImport ? "" : 'disabled aria-disabled="true" title="当前账号没有导入 PO 权限"'}>+ 导入 PO</button>`;
   return `<header class="page-heading"><div><p><span>${index}</span>${escapeHtml(eyebrow)}</p><h1>${escapeHtml(title)}</h1><div class="heading-rule"></div><small>${escapeHtml(copy)}</small></div><div class="heading-actions">${action}${importAction}</div></header>`;
 }
@@ -308,7 +318,7 @@ async function renderOverview(): Promise<void> {
       <a href="#purchase-orders" class="metric-card"><span>生产中 PO</span><strong>${active.length}</strong><small>当前有效订单</small><i>→</i></a>
       <a href="#progress" class="metric-card accent"><span>待处理节点</span><strong>${readyResponse.items.length}</strong><small>已由上游放行</small><i>→</i></a>
       <a href="#progress" class="metric-card warning"><span>14 天内货期</span><strong>${urgent.length}</strong><small>${overdue.length ? `${overdue.length} 张已经逾期` : "暂无逾期"}</small><i>→</i></a>
-      <a href="#imports" class="metric-card"><span>等待节点</span><strong>${waitingResponse.items.length}</strong><small>尚未由上游放行</small><i>→</i></a>
+      <a href="#progress" class="metric-card"><span>等待节点</span><strong>${waitingResponse.items.length}</strong><small>尚未由上游放行</small><i>→</i></a>
     </section>
     <section class="overview-grid">
       <article class="ledger-panel urgent-panel">
@@ -376,8 +386,10 @@ async function renderPurchaseOrders(): Promise<void> {
   renderLoading("PO 台账");
   const response = await api.purchaseOrders(buildQuery({ limit: 100 }));
   state.purchaseOrders = response.items;
+  const canWritePo = hasPermission("po.write");
+  const createAction = `<button class="button button-primary heading-action" data-action="create-po" type="button" ${canWritePo ? "" : 'disabled aria-disabled="true" title="当前账号没有新建 PO 权限"'}>+ 新建 PO</button>`;
   workspace().innerHTML = `
-    ${pageHeading("02", "PURCHASE ORDERS · 订单主表", "PO 管理", "按客户、状态、货期和关键词查找订单。", '<button class="button button-primary heading-action" data-action="create-po">+ 新建 PO</button>')}
+    ${pageHeading("02", "PURCHASE ORDERS · 订单主表", "PO 管理", "按客户、状态、货期和关键词查找订单。", createAction)}
     ${filterForm("po")}
     <section id="po-results" class="results-panel"><header><p><b>${response.items.length}</b> 张 PO</p><small>点击任意行查看、激活或修改</small></header>${poRows(response.items)}</section>`;
   bindFilterForm(async (form) => {
@@ -446,6 +458,7 @@ async function showPurchaseOrder(id: string): Promise<void> {
     const po = await api.purchaseOrder(id);
     const drawer = root.querySelector<HTMLElement>(".drawer");
     if (!drawer) return;
+    const canWritePo = hasPermission("po.write");
     drawer.innerHTML = `
       <header class="drawer-head"><div><p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.customerName)}</p><h2>${escapeHtml(po.poNumber)}</h2><span>${escapeHtml(po.batchNumber)} · ${poStateLabel[po.state]}</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header>
       <div class="po-hero"><span>款式</span><h3>${escapeHtml(po.descriptionZh)}</h3><p>${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</p></div>
@@ -455,10 +468,14 @@ async function showPurchaseOrder(id: string): Promise<void> {
         <div><dt>目的国家</dt><dd>${escapeHtml(po.destinationCountry)}</dd></div><div><dt>当前版本</dt><dd>V${po.currentVersion}</dd></div>
       </dl>
       ${po.cancellationReason ? `<div class="alert-box"><b>取消原因</b><p>${escapeHtml(po.cancellationReason)}</p></div>` : ""}
-      <div class="drawer-actions">
-        ${["draft", "review"].includes(po.state) ? '<button class="button button-primary" data-action="activate-po">激活生产流程</button>' : ""}
-        ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
-      </div>
+      ${
+        canWritePo
+          ? `<div class="drawer-actions">
+              ${["draft", "review"].includes(po.state) ? '<button class="button button-primary" data-action="activate-po">激活生产流程</button>' : ""}
+              ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
+            </div>`
+          : ""
+      }
       <footer class="drawer-foot">最后更新 ${formatDateTime(po.updatedAt)} · 行版本 ${po.rowVersion}</footer>`;
     drawer
       .querySelector("[data-action=close-overlay]")
@@ -1811,7 +1828,12 @@ async function renderRoute(): Promise<void> {
     renderLogin();
     return;
   }
-  state.route = routeFromHash(window.location.hash);
+  const requestedRoute = routeFromHash(window.location.hash);
+  state.route = canAccessRoute(requestedRoute, state.session.user.permissions)
+    ? requestedRoute
+    : "overview";
+  if (state.route !== requestedRoute)
+    window.history.replaceState(null, "", "#overview");
   updateActiveNavigation();
   document.title = `${routes.find((route) => route.key === state.route)?.label ?? "织序"} · 织序`;
   try {

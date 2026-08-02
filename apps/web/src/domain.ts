@@ -17,6 +17,25 @@ export const routes: ReadonlyArray<{
   { key: "documents", label: "文件中心", index: "05" },
 ];
 
+const routePermissions: Record<RouteKey, string> = {
+  overview: "po.read",
+  "purchase-orders": "po.read",
+  progress: "progress.read",
+  imports: "import.read",
+  documents: "document.generate",
+};
+
+export function canAccessRoute(
+  route: RouteKey,
+  permissions: readonly string[],
+): boolean {
+  return permissions.includes(routePermissions[route]);
+}
+
+export function routesForPermissions(permissions: readonly string[]) {
+  return routes.filter(({ key }) => canAccessRoute(key, permissions));
+}
+
 export function routeFromHash(hash: string): RouteKey {
   const value = hash.replace(/^#\/?/, "").split("?")[0];
   return routes.some(({ key }) => key === value)

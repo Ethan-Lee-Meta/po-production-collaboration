@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildQuery,
+  canAccessRoute,
   daysUntil,
   escapeHtml,
   routeFromHash,
+  routesForPermissions,
   taskPercent,
 } from "../src/domain.js";
 
@@ -12,6 +14,18 @@ describe("web domain", () => {
   it("accepts only registered routes", () => {
     expect(routeFromHash("#/progress")).toBe("progress");
     expect(routeFromHash("#unknown")).toBe("overview");
+  });
+
+  it("exposes only routes allowed by server-aligned permissions", () => {
+    const permissions = ["po.read", "progress.read"];
+
+    expect(routesForPermissions(permissions).map(({ key }) => key)).toEqual([
+      "overview",
+      "purchase-orders",
+      "progress",
+    ]);
+    expect(canAccessRoute("imports", permissions)).toBe(false);
+    expect(canAccessRoute("documents", permissions)).toBe(false);
   });
 
   it("omits empty filters from API queries", () => {
