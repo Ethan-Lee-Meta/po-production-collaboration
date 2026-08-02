@@ -18,7 +18,7 @@ The IP-only staging endpoint uses HTTP and development-mode cookies. It must not
 ADMIN_PASSWORD='<bootstrap-secret>' \
   /srv/po-flow/current/infra/scripts/deploy.sh \
   /srv/po-flow/releases/<commit-sha> \
-  po-flow-api:<commit-sha>
+  po-flow:<commit-sha>
 ```
 
 The administrator password is read only from the process environment by the one-time provisioning command. It is not stored in Compose files or Git.
@@ -66,3 +66,7 @@ The import-pipeline release on `47.120.61.170` was verified on 2026-08-01 agains
 - Backup `20260801T140357Z` contains the post-import database dump and storage archive; both entries passed their SHA-256 checks.
 
 Customer-specific PDF/XLSX extraction still requires redacted real PO fixtures before it can be implemented and trusted. Until then, imported files intentionally enter manual review instead of producing guessed PO data. Workflow status persistence, spreadsheet/PDF/ZIP generation, frontend/API integration, HTTPS and off-host encrypted backups remain incomplete.
+
+## Current Verified Release
+
+Release `77b26ba2ff8c` was deployed on 2026-08-02 with all seven document templates active. It includes the four customer parser families, PO review and versioning, V3 workflow updates, internal/customer progress workbooks, Comments round-trip, commercial invoice, packing list, customs invoice, yarn calculation workbook and deduplicated source PO archive. The detailed evidence and remaining external prerequisites are recorded in [the business document deployment verification](./2026-08-02-business-documents-deployment-verification.md).
