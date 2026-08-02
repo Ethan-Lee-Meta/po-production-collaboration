@@ -1,0 +1,902 @@
+import { ApiError, api } from "./api.js";
+import {
+  buildQuery,
+  daysUntil,
+  escapeHtml,
+  formatDate,
+  formatDateTime,
+  formatQuantity,
+  poStateLabel,
+  progressStateLabel,
+  routeFromHash,
+  routes,
+  taskPercent,
+} from "./domain.js";
+import type {
+  AuthSession,
+  Customer,
+  PurchaseOrder,
+  RouteKey,
+  SourceFileRecord,
+  WorkflowTask,
+  WorkflowTaskDetail,
+} from "./types.js";
+
+const appRootElement = document.querySelector<HTMLDivElement>("#app");
+if (!appRootElement) throw new Error("Application root is missing");
+const appRoot: HTMLDivElement = appRootElement;
+
+const state: {
+  session: AuthSession | null;
+  customers: Customer[];
+  route: RouteKey;
+  tasks: WorkflowTask[];
+  purchaseOrders: PurchaseOrder[];
+} = {
+  session: null,
+  customers: [],
+  route: routeFromHash(window.location.hash),
+  tasks: [],
+  purchaseOrders: [],
+};
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.message === "Failed to fetch") {
+    return "无法连接服务器，请检查网络后重试。";
+  }
+  return error instanceof Error ? error.message : "发生未知错误。";
+}
+
+function customerOptions(selected = "", allLabel = "全部客户"): string {
+  return [
+    `<option value="">${allLabel}</option>`,
+    ...state.customers.map(
+      (customer) =>
+        `<option value="${escapeHtml(customer.id)}" ${customer.id === selected ? "selected" : ""}>${escapeHtml(customer.code)} · ${escapeHtml(customer.name)}</option>`,
+    ),
+  ].join("");
+}
+
+function taskScope(): "all" | "mine" {
+  return state.session?.user.roles.includes("administrator") ? "all" : "mine";
+}
+
+function icon(
+  name: "overview" | "purchase-orders" | "progress" | "imports" | "documents",
+): string {
+  const paths = {
+    overview:
+      '<path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/>',
+    "purchase-orders":
+      '<path d="M7 3h10v3h3v15H4V6h3V3Zm2 3h6V5H9v1Zm-2 4v2h10v-2H7Zm0 5v2h7v-2H7Z"/>',
+    progress:
+      '<path d="M4 5h16v3H4V5Zm0 6h11v3H4v-3Zm0 6h7v3H4v-3Zm13-6 4 4-4 4v-3h-4v-2h4v-3Z"/>',
+    imports:
+      '<path d="M11 3h2v10l3-3 1.4 1.4L12 16.8l-5.4-5.4L8 10l3 3V3ZM4 19h16v2H4v-2Z"/>',
+    documents:
+      '<path d="M6 3h9l4 4v14H6V3Zm8 2v4h3l-3-4ZM9 13h7v-2H9v2Zm0 4h7v-2H9v2Z"/>',
+  };
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
+}
+
+function renderLogin(message = ""): void {
+  document.title = "登录 · 织序";
+  appRoot.innerHTML = `
+    <main class="login-screen">
+      <section class="login-story" aria-label="织序介绍">
+        <div class="login-grid" aria-hidden="true"></div>
+        <p class="section-code">PRODUCTION LEDGER · 生产台账</p>
+        <h1><span>织</span>序</h1>
+        <p class="login-lead">让每一张 PO 沿着清楚的生产节点前进。</p>
+        <div class="login-track" aria-hidden="true">
+          ${["PO", "毛料", "前整", "后整", "船务", "交货"].map((item, index) => `<span style="--i:${index}">${item}</span>`).join("")}
+        </div>
+        <p class="login-footnote">客户、批次、数量与每次更新均有记录。</p>
+      </section>
+      <section class="login-form-wrap">
+        <form id="login-form" class="login-form">
+          <div class="form-index">01 / ACCOUNT</div>
+          <h2>进入工作台</h2>
+          <p>使用管理员或已分配角色的账号登录。</p>
+          <label><span>账号</span><input name="username" autocomplete="username" required maxlength="100" autofocus /></label>
+          <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
+          <p class="form-error" role="alert">${escapeHtml(message)}</p>
+          <button class="button button-primary login-button" type="submit">登录系统 <span>→</span></button>
+          <small>账号权限决定可见客户、PO 与可更新节点。</small>
+        </form>
+      </section>
+    </main>`;
+  document
+    .querySelector<HTMLFormElement>("#login-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const button = form.querySelector<HTMLButtonElement>(
+        "button[type=submit]",
+      );
+      const data = new FormData(form);
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在验证...";
+      }
+      try {
+        state.session = await api.login(
+          String(data.get("username") ?? ""),
+          String(data.get("password") ?? ""),
+        );
+        await loadCustomers();
+        renderShell();
+        await renderRoute();
+      } catch (error) {
+        renderLogin(errorMessage(error));
+      }
+    });
+}
+
+async function loadCustomers(): Promise<void> {
+  const response = await api.customers();
+  state.customers = response.items.filter((customer) => customer.active);
+}
+
+function renderShell(): void {
+  if (!state.session) {
+    renderLogin();
+    return;
+  }
+  const initials = Array.from(state.session.user.displayName)
+    .slice(-2)
+    .join("");
+  appRoot.innerHTML = `
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#overview" aria-label="织序首页"><span>织</span><strong>织序</strong><small>PO FLOW</small></a>
+        <nav class="main-nav" aria-label="主导航">
+          ${routes.map((route) => `<a href="#${route.key}" data-route="${route.key}">${icon(route.key)}<span>${route.label}</span><small>${route.index}</small></a>`).join("")}
+        </nav>
+        <div class="sidebar-note"><span>V3</span><p>12 个生产节点<br />53 个状态字段</p></div>
+        <button class="user-card" data-action="logout" type="button"><span>${escapeHtml(initials)}</span><span><strong>${escapeHtml(state.session.user.displayName)}</strong><small>${escapeHtml(state.session.user.username)}</small></span><b>退出</b></button>
+      </aside>
+      <div class="app-main">
+        <header class="topbar">
+          <button class="mobile-menu" data-action="toggle-menu" aria-label="打开导航">菜单</button>
+          <div><span class="live-dot"></span>生产数据实时连接</div>
+          <p>${formatDate(new Date().toISOString())}</p>
+        </header>
+        <main id="workspace" class="workspace" tabindex="-1"></main>
+      </div>
+      <div id="overlay-root"></div>
+      <div id="toast-root" aria-live="assertive"></div>
+    </div>`;
+  bindGlobalActions();
+  updateActiveNavigation();
+}
+
+function bindGlobalActions(): void {
+  document
+    .querySelector<HTMLElement>(".sidebar")
+    ?.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement;
+      if (target.closest("a")) document.body.classList.remove("menu-open");
+    });
+  document
+    .querySelectorAll<HTMLElement>("[data-action=toggle-menu]")
+    .forEach((button) => {
+      button.addEventListener("click", () =>
+        document.body.classList.toggle("menu-open"),
+      );
+    });
+  document
+    .querySelectorAll<HTMLElement>("[data-action=logout]")
+    .forEach((button) => {
+      button.addEventListener("click", async () => {
+        try {
+          await api.logout();
+        } finally {
+          state.session = null;
+          renderLogin();
+        }
+      });
+    });
+}
+
+function updateActiveNavigation(): void {
+  document.querySelectorAll<HTMLElement>("[data-route]").forEach((item) => {
+    const active = item.dataset.route === state.route;
+    item.classList.toggle("active", active);
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  });
+}
+
+function workspace(): HTMLElement {
+  const element = document.querySelector<HTMLElement>("#workspace");
+  if (!element) throw new Error("Workspace is missing");
+  return element;
+}
+
+function renderLoading(title: string): void {
+  workspace().innerHTML = `<div class="page-loading"><span></span><p>正在读取${escapeHtml(title)}...</p></div>`;
+}
+
+function renderPageError(error: unknown): void {
+  if (error instanceof ApiError && error.status === 401) {
+    state.session = null;
+    renderLogin("登录已失效，请重新登录。");
+    return;
+  }
+  workspace().innerHTML = `
+    <section class="page-error">
+      <span>!</span><h1>数据暂时无法读取</h1><p>${escapeHtml(errorMessage(error))}</p>
+      <button class="button button-primary" data-action="retry" type="button">重新加载</button>
+    </section>`;
+  document
+    .querySelector("[data-action=retry]")
+    ?.addEventListener("click", () => void renderRoute());
+}
+
+function pageHeading(
+  index: string,
+  eyebrow: string,
+  title: string,
+  copy: string,
+  action = "",
+): string {
+  return `<header class="page-heading"><div><p><span>${index}</span>${escapeHtml(eyebrow)}</p><h1>${escapeHtml(title)}</h1><div class="heading-rule"></div><small>${escapeHtml(copy)}</small></div>${action}</header>`;
+}
+
+function toast(message: string, kind: "success" | "error" = "success"): void {
+  const root = document.querySelector<HTMLElement>("#toast-root");
+  if (!root) return;
+  root.innerHTML = `<div class="toast ${kind}" role="status"><b>${kind === "success" ? "已完成" : "未完成"}</b><span>${escapeHtml(message)}</span></div>`;
+  window.setTimeout(() => {
+    root.innerHTML = "";
+  }, 4200);
+}
+
+async function renderOverview(): Promise<void> {
+  renderLoading("生产总览");
+  const [poResponse, readyResponse, waitingResponse] = await Promise.all([
+    api.purchaseOrders(buildQuery({ limit: 100 })),
+    api.tasks(buildQuery({ scope: taskScope(), bucket: "ready", limit: 200 })),
+    api.tasks(
+      buildQuery({ scope: taskScope(), bucket: "waiting", limit: 200 }),
+    ),
+  ]);
+  state.purchaseOrders = poResponse.items;
+  const active = poResponse.items.filter((po) => po.state === "active");
+  const urgent = active.filter((po) => daysUntil(po.exFactoryDate) <= 14);
+  const overdue = active.filter((po) => daysUntil(po.exFactoryDate) < 0);
+  const customers = new Map<string, number>();
+  for (const po of active)
+    customers.set(po.customerName, (customers.get(po.customerName) ?? 0) + 1);
+  const customerBars = [...customers.entries()].sort((a, b) => b[1] - a[1]);
+  const maxCustomer = Math.max(...customerBars.map(([, count]) => count), 1);
+  workspace().innerHTML = `
+    ${pageHeading("01", "TODAY · 今日生产", "生产总览", "先处理异常与临近货期，再进入具体 PO。")}
+    <section class="metric-grid reveal-group">
+      <a href="#purchase-orders" class="metric-card"><span>生产中 PO</span><strong>${active.length}</strong><small>当前有效订单</small><i>→</i></a>
+      <a href="#progress" class="metric-card accent"><span>待处理节点</span><strong>${readyResponse.items.length}</strong><small>已由上游放行</small><i>→</i></a>
+      <a href="#progress" class="metric-card warning"><span>14 天内货期</span><strong>${urgent.length}</strong><small>${overdue.length ? `${overdue.length} 张已经逾期` : "暂无逾期"}</small><i>→</i></a>
+      <a href="#imports" class="metric-card"><span>等待节点</span><strong>${waitingResponse.items.length}</strong><small>尚未由上游放行</small><i>→</i></a>
+    </section>
+    <section class="overview-grid">
+      <article class="ledger-panel urgent-panel">
+        <header><div><p>SHIPMENT RADAR</p><h2>近期货期</h2></div><a href="#purchase-orders">查看全部</a></header>
+        <div class="urgent-list">
+          ${
+            urgent.length
+              ? urgent
+                  .sort((a, b) =>
+                    a.exFactoryDate.localeCompare(b.exFactoryDate),
+                  )
+                  .slice(0, 7)
+                  .map((po) => {
+                    const days = daysUntil(po.exFactoryDate);
+                    return `<button data-action="po-detail" data-id="${po.id}" class="urgent-row"><span class="date-block"><strong>${formatDate(po.exFactoryDate, false)}</strong><small>${days < 0 ? `逾期 ${Math.abs(days)} 天` : `${days} 天后`}</small></span><span class="customer-stamp">${escapeHtml(po.customerCode)}</span><span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)}</small></span><strong>${formatQuantity(po.orderedQuantity)}<small> 件</small></strong></button>`;
+                  })
+                  .join("")
+              : '<div class="empty-state"><b>近期没有到期 PO</b><span>未来 14 天的生产订单会显示在这里。</span></div>'
+          }
+        </div>
+      </article>
+      <article class="ledger-panel customer-panel">
+        <header><div><p>CUSTOMER LOAD</p><h2>客户分布</h2></div><span>${customerBars.length} 个客户</span></header>
+        <div class="customer-bars">
+          ${customerBars.length ? customerBars.map(([name, count], index) => `<div><span>${String(index + 1).padStart(2, "0")}</span><b>${escapeHtml(name)}</b><i><span style="width:${Math.round((count / maxCustomer) * 100)}%"></span></i><strong>${count}</strong></div>`).join("") : '<div class="empty-state"><b>暂无生产中 PO</b></div>'}
+        </div>
+      </article>
+    </section>`;
+  bindPoDetailButtons();
+}
+
+function filterForm(kind: "po" | "progress" | "imports"): string {
+  const stateOptions =
+    kind === "imports"
+      ? '<option value="">全部状态</option><option value="queued">排队中</option><option value="processing">解析中</option><option value="review">待核对</option><option value="accepted">已接收</option><option value="rejected">失败</option>'
+      : '<option value="">全部状态</option><option value="draft">草稿</option><option value="review">待核对</option><option value="active">生产中</option><option value="completed">已完成</option><option value="cancelled">已取消</option>';
+  if (kind === "imports") {
+    return `<form id="filters" class="filter-bar"><label><span>客户</span><select name="customerId">${customerOptions()}</select></label><label><span>解析状态</span><select name="state">${stateOptions}</select></label><div class="filter-actions"><button class="button button-primary" type="submit">筛选记录</button><button class="button button-quiet" type="reset">清除</button></div></form>`;
+  }
+  return `<form id="filters" class="filter-bar"><label><span>客户</span><select name="customerId">${customerOptions()}</select></label>${kind === "po" ? `<label><span>PO 状态</span><select name="state">${stateOptions}</select></label>` : '<label><span>PO 状态</span><select name="purchaseOrderState"><option value="">全部状态</option><option value="active">生产中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label><label><span>节点状态</span><select name="bucket"><option value="all">全部节点</option><option value="ready">待处理 / 部分</option><option value="waiting">等待上游</option><option value="completed">完成 / 跳过</option></select></label>'}<label><span>出货日期从</span><input type="date" name="exFactoryDateFrom" /></label><label><span>出货日期到</span><input type="date" name="exFactoryDateTo" /></label><label class="search-field"><span>关键词</span><input type="search" name="keyword" placeholder="PO / 批号 / 款号" /></label><div class="filter-actions"><button class="button button-primary" type="submit">筛选</button><button class="button button-quiet" type="reset">清除</button></div></form>`;
+}
+
+function bindFilterForm(load: (form: HTMLFormElement) => Promise<void>): void {
+  const form = document.querySelector<HTMLFormElement>("#filters");
+  if (!form) return;
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void load(form);
+  });
+  form.addEventListener("reset", () =>
+    window.setTimeout(() => void load(form), 0),
+  );
+}
+
+function poRows(items: PurchaseOrder[]): string {
+  if (!items.length)
+    return '<div class="empty-state table-empty"><b>没有符合条件的 PO</b><span>修改筛选条件，或导入/新建一张 PO。</span></div>';
+  return `<div class="data-table po-table" role="table">
+    <div class="table-head" role="row"><span>客户 / PO</span><span>款号与颜色</span><span>目的地</span><span>数量</span><span>出货日期</span><span>状态</span><span></span></div>
+    ${items.map((po) => `<button class="table-row" role="row" data-action="po-detail" data-id="${po.id}"><span><i class="customer-stamp">${escapeHtml(po.customerCode)}</i><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)}</small></span><span><b>${escapeHtml(po.customerStyle)}</b><small>${escapeHtml(po.descriptionZh)} · ${escapeHtml(po.colorZh)}</small></span><span>${escapeHtml(po.destinationCountry)}</span><span><b>${formatQuantity(po.orderedQuantity)}</b><small> 件</small></span><span class="${daysUntil(po.exFactoryDate) < 0 && po.state === "active" ? "overdue" : ""}">${formatDate(po.exFactoryDate)}</span><span><i class="status state-${po.state}">${poStateLabel[po.state]}</i></span><span class="row-arrow">→</span></button>`).join("")}
+  </div>`;
+}
+
+async function renderPurchaseOrders(): Promise<void> {
+  renderLoading("PO 台账");
+  const response = await api.purchaseOrders(buildQuery({ limit: 100 }));
+  state.purchaseOrders = response.items;
+  workspace().innerHTML = `
+    ${pageHeading("02", "PURCHASE ORDERS · 订单主表", "PO 管理", "按客户、状态、货期和关键词查找订单。", '<button class="button button-primary heading-action" data-action="create-po">+ 新建 PO</button>')}
+    ${filterForm("po")}
+    <section id="po-results" class="results-panel"><header><p><b>${response.items.length}</b> 张 PO</p><small>点击任意行查看、激活或修改</small></header>${poRows(response.items)}</section>`;
+  bindFilterForm(async (form) => {
+    const data = new FormData(form);
+    const query = buildQuery({
+      customerId: String(data.get("customerId") ?? ""),
+      state: String(data.get("state") ?? ""),
+      exFactoryDateFrom: String(data.get("exFactoryDateFrom") ?? ""),
+      exFactoryDateTo: String(data.get("exFactoryDateTo") ?? ""),
+      keyword: String(data.get("keyword") ?? ""),
+      limit: 100,
+    });
+    const result = document.querySelector<HTMLElement>("#po-results");
+    if (result) result.classList.add("loading-results");
+    try {
+      const filtered = await api.purchaseOrders(query);
+      state.purchaseOrders = filtered.items;
+      if (result)
+        result.innerHTML = `<header><p><b>${filtered.items.length}</b> 张 PO</p><small>当前筛选结果</small></header>${poRows(filtered.items)}`;
+      bindPoDetailButtons();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+    } finally {
+      result?.classList.remove("loading-results");
+    }
+  });
+  document
+    .querySelector("[data-action=create-po]")
+    ?.addEventListener("click", showCreatePo);
+  bindPoDetailButtons();
+}
+
+function bindPoDetailButtons(): void {
+  document
+    .querySelectorAll<HTMLElement>("[data-action=po-detail]")
+    .forEach((button) => {
+      button.addEventListener(
+        "click",
+        () => void showPurchaseOrder(button.dataset.id ?? ""),
+      );
+    });
+}
+
+function modal(content: string): HTMLElement {
+  const root = document.querySelector<HTMLElement>("#overlay-root");
+  if (!root) throw new Error("Overlay root is missing");
+  root.innerHTML = `<div class="overlay"><button class="overlay-backdrop" data-action="close-overlay" aria-label="关闭"></button>${content}</div>`;
+  root.querySelectorAll("[data-action=close-overlay]").forEach((element) => {
+    element.addEventListener("click", closeModal);
+  });
+  document.body.classList.add("overlay-open");
+  return root;
+}
+
+function closeModal(): void {
+  const root = document.querySelector<HTMLElement>("#overlay-root");
+  if (root) root.innerHTML = "";
+  document.body.classList.remove("overlay-open");
+}
+
+async function showPurchaseOrder(id: string): Promise<void> {
+  const root = modal(
+    '<aside class="drawer"><div class="drawer-loading"><span></span>正在读取 PO...</div></aside>',
+  );
+  try {
+    const po = await api.purchaseOrder(id);
+    const drawer = root.querySelector<HTMLElement>(".drawer");
+    if (!drawer) return;
+    drawer.innerHTML = `
+      <header class="drawer-head"><div><p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.customerName)}</p><h2>${escapeHtml(po.poNumber)}</h2><span>${escapeHtml(po.batchNumber)} · ${poStateLabel[po.state]}</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header>
+      <div class="po-hero"><span>款式</span><h3>${escapeHtml(po.descriptionZh)}</h3><p>${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</p></div>
+      <dl class="detail-grid">
+        <div><dt>订单数量</dt><dd>${formatQuantity(po.orderedQuantity)} 件</dd></div><div><dt>出货方式</dt><dd>${escapeHtml(po.freightMethodZh ?? po.freightMethodOriginal ?? "未填写")}</dd></div>
+        <div><dt>订单日期</dt><dd>${formatDate(po.orderDate)}</dd></div><div><dt>出货日期</dt><dd>${formatDate(po.exFactoryDate)}</dd></div>
+        <div><dt>目的国家</dt><dd>${escapeHtml(po.destinationCountry)}</dd></div><div><dt>当前版本</dt><dd>V${po.currentVersion}</dd></div>
+      </dl>
+      ${po.cancellationReason ? `<div class="alert-box"><b>取消原因</b><p>${escapeHtml(po.cancellationReason)}</p></div>` : ""}
+      <div class="drawer-actions">
+        ${["draft", "review"].includes(po.state) ? '<button class="button button-primary" data-action="activate-po">激活生产流程</button>' : ""}
+        ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
+      </div>
+      <footer class="drawer-foot">最后更新 ${formatDateTime(po.updatedAt)} · 行版本 ${po.rowVersion}</footer>`;
+    drawer
+      .querySelector("[data-action=close-overlay]")
+      ?.addEventListener("click", closeModal);
+    drawer
+      .querySelector("[data-action=activate-po]")
+      ?.addEventListener("click", async () => {
+        if (
+          !window.confirm(
+            `确认激活 ${po.poNumber} 的 V3 生产流程？激活后将生成 12 个节点。`,
+          )
+        )
+          return;
+        try {
+          await api.activateWorkflow(po.id, po.rowVersion);
+          toast("生产流程已激活。");
+          closeModal();
+          await renderRoute();
+        } catch (error) {
+          toast(errorMessage(error), "error");
+        }
+      });
+    drawer
+      .querySelector("[data-action=shipping-date]")
+      ?.addEventListener("click", () => showShippingDateForm(po));
+    drawer
+      .querySelector("[data-action=cancel-po]")
+      ?.addEventListener("click", () => showCancelPoForm(po));
+  } catch (error) {
+    closeModal();
+    toast(errorMessage(error), "error");
+  }
+}
+
+function showShippingDateForm(po: PurchaseOrder): void {
+  const root = modal(
+    `<form class="compact-modal" id="shipping-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">SHIPPING DATE</p><h2>修改出货日期</h2><p>${escapeHtml(po.customerCode)} · PO ${escapeHtml(po.poNumber)}</p><label><span>新出货日期</span><input type="date" name="date" value="${po.exFactoryDate}" required /></label><label><span>修改原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="客户改期、生产调整等"></textarea></label><button class="button button-primary" type="submit">保存新日期</button></form>`,
+  );
+  root
+    .querySelector<HTMLFormElement>("#shipping-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget as HTMLFormElement);
+      try {
+        await api.updateShippingDate(po.id, {
+          rowVersion: po.rowVersion,
+          reason: data.get("reason"),
+          exFactoryDate: data.get("date"),
+        });
+        closeModal();
+        toast("出货日期已更新，并已记录修改原因。");
+        await renderRoute();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+    });
+}
+
+function showCancelPoForm(po: PurchaseOrder): void {
+  const root = modal(
+    `<form class="compact-modal danger-modal" id="cancel-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">CANCEL ORDER</p><h2>取消 PO</h2><p>取消后任何角色都不能继续更新状态，历史记录会完整保留。</p><label><span>取消原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="请明确填写原因"></textarea></label><button class="button button-danger" type="submit">确认取消 ${escapeHtml(po.poNumber)}</button></form>`,
+  );
+  root
+    .querySelector<HTMLFormElement>("#cancel-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget as HTMLFormElement);
+      try {
+        await api.cancelPurchaseOrder(po.id, {
+          rowVersion: po.rowVersion,
+          reason: data.get("reason"),
+        });
+        closeModal();
+        toast("PO 已取消，状态历史仍然保留。");
+        await renderRoute();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+    });
+}
+
+function showCreatePo(): void {
+  const root = modal(
+    `<form class="wide-modal" id="create-po-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">NEW PURCHASE ORDER</p><h2>新建 PO</h2><p>仅在原始文件无法自动识别时手工建档。客户与 PO 号创建后不能混用。</p><div class="form-grid"><label><span>客户 *</span><select name="customerId" required>${customerOptions("", "请选择客户")}</select></label><label><span>PO 号 *</span><input name="poNumber" required maxlength="100" /></label><label><span>K 批号</span><input name="batchNumber" pattern="K[0-9]+" placeholder="留空自动递增" /></label><label><span>客款号 *</span><input name="customerStyle" required maxlength="120" /></label><label class="span-2"><span>中文款式描述 *</span><input name="descriptionZh" required maxlength="2000" /></label><label><span>中文颜色 *</span><input name="colorZh" required maxlength="120" /></label><label><span>目的国家代码 *</span><input name="destinationCountry" required minlength="2" maxlength="2" placeholder="GB" /></label><label><span>订单数量 *</span><input name="orderedQuantity" type="number" min="1" step="1" required /></label><label><span>订单日期 *</span><input name="orderDate" type="date" required /></label><label><span>出货日期 *</span><input name="exFactoryDate" type="date" required /></label><label><span>出货方式</span><input name="freightMethodZh" maxlength="120" /></label></div><button class="button button-primary" type="submit">建立 PO 草稿</button></form>`,
+  );
+  root
+    .querySelector<HTMLFormElement>("#create-po-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const body: Record<string, unknown> = {};
+      for (const [key, raw] of data.entries()) {
+        const value = String(raw).trim();
+        if (value)
+          body[key] = key === "orderedQuantity" ? Number(value) : value;
+      }
+      try {
+        await api.createPurchaseOrder(body);
+        closeModal();
+        toast("PO 草稿已建立。");
+        await renderPurchaseOrders();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+    });
+}
+
+interface ProgressGroup {
+  po: WorkflowTask;
+  tasks: WorkflowTask[];
+}
+
+function groupTasks(tasks: WorkflowTask[]): ProgressGroup[] {
+  const groups = new Map<string, ProgressGroup>();
+  for (const task of tasks) {
+    const existing = groups.get(task.purchaseOrderId);
+    if (existing) existing.tasks.push(task);
+    else groups.set(task.purchaseOrderId, { po: task, tasks: [task] });
+  }
+  return [...groups.values()].map((group) => ({
+    ...group,
+    tasks: group.tasks.sort((a, b) => a.sequence - b.sequence),
+  }));
+}
+
+function progressRows(groups: ProgressGroup[]): string {
+  if (!groups.length)
+    return '<div class="empty-state table-empty"><b>没有符合条件的生产进度</b><span>未激活的 PO 不会出现在完整进度中。</span></div>';
+  return `<div class="progress-list">${groups
+    .map(({ po, tasks }) => {
+      const current =
+        tasks.find((task) => ["ready", "partial"].includes(task.state)) ??
+        tasks.find((task) => task.state === "locked") ??
+        tasks.at(-1);
+      return `<button class="progress-row" data-action="progress-detail" data-po-id="${po.purchaseOrderId}"><div class="progress-identity"><span class="customer-stamp">${escapeHtml(po.customerCode)}</span><span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</small></span></div><div class="stage-track" aria-label="12 个生产节点">${tasks.map((task) => `<i class="node-${task.state}" title="${escapeHtml(task.stageLabel)}：${progressStateLabel[task.state]}"><span>${task.sequence}</span></i>`).join("")}</div><div class="current-stage"><small>当前节点</small><b>${escapeHtml(current?.stageLabel ?? "--")}</b><span>${escapeHtml(current?.assigneeName ?? "未分配")}</span></div><div class="progress-qty"><strong>${formatQuantity(current?.releasedQuantity ?? 0)}</strong><span>/ ${formatQuantity(po.orderedQuantity)}</span><i><span style="width:${taskPercent(current ?? po)}%"></span></i></div><div class="ship-cell ${daysUntil(po.exFactoryDate) < 0 ? "overdue" : ""}"><small>出货</small><b>${formatDate(po.exFactoryDate, false)}</b></div><span class="row-arrow">→</span></button>`;
+    })
+    .join("")}</div>`;
+}
+
+async function renderProgress(): Promise<void> {
+  renderLoading("完整生产进度");
+  const response = await api.tasks(
+    buildQuery({ scope: taskScope(), bucket: "all", limit: 200 }),
+  );
+  state.tasks = response.items;
+  const groups = groupTasks(response.items);
+  workspace().innerHTML = `
+    ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", "查看每张 PO 的 12 个节点和 53 个小状态。", '<button class="button button-secondary heading-action" data-action="export-filtered">导出当前结果</button>')}
+    ${filterForm("progress")}
+    <section id="progress-results" class="results-panel progress-results"><header><p><b>${groups.length}</b> 张 PO · ${response.items.length} 个节点</p><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div></header>${progressRows(groups)}</section>`;
+  bindProgressButtons();
+  bindFilterForm(async (form) => {
+    const data = new FormData(form);
+    try {
+      const filtered = await api.tasks(
+        buildQuery({
+          scope: taskScope(),
+          bucket: String(data.get("bucket") ?? "all"),
+          customerId: String(data.get("customerId") ?? ""),
+          purchaseOrderState: String(data.get("purchaseOrderState") ?? ""),
+          exFactoryDateFrom: String(data.get("exFactoryDateFrom") ?? ""),
+          exFactoryDateTo: String(data.get("exFactoryDateTo") ?? ""),
+          keyword: String(data.get("keyword") ?? ""),
+          limit: 200,
+        }),
+      );
+      state.tasks = filtered.items;
+      const nextGroups = groupTasks(filtered.items);
+      const result = document.querySelector<HTMLElement>("#progress-results");
+      if (result)
+        result.innerHTML = `<header><p><b>${nextGroups.length}</b> 张 PO · ${filtered.items.length} 个节点</p><small>当前筛选结果</small></header>${progressRows(nextGroups)}`;
+      bindProgressButtons();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+    }
+  });
+  document
+    .querySelector("[data-action=export-filtered]")
+    ?.addEventListener("click", exportCurrentProgressCsv);
+}
+
+function bindProgressButtons(): void {
+  document
+    .querySelectorAll<HTMLElement>("[data-action=progress-detail]")
+    .forEach((button) => {
+      button.addEventListener(
+        "click",
+        () => void showProgressDetail(button.dataset.poId ?? ""),
+      );
+    });
+}
+
+async function showProgressDetail(poId: string): Promise<void> {
+  const taskRows = state.tasks
+    .filter((task) => task.purchaseOrderId === poId)
+    .sort((a, b) => a.sequence - b.sequence);
+  const root = modal(
+    '<aside class="drawer progress-drawer"><div class="drawer-loading"><span></span>正在合并 53 个状态...</div></aside>',
+  );
+  try {
+    const details = await Promise.all(
+      taskRows.map((task) => api.task(task.id)),
+    );
+    const first = details[0];
+    const drawer = root.querySelector<HTMLElement>(".drawer");
+    if (!first || !drawer) return;
+    const fieldCount = details.reduce(
+      (total, task) => total + task.fields.length,
+      0,
+    );
+    drawer.innerHTML = `<header class="drawer-head progress-drawer-head"><div><p>${escapeHtml(first.customerCode)} · ${escapeHtml(first.customerName)}</p><h2>${escapeHtml(first.batchNumber)} · ${escapeHtml(first.poNumber)}</h2><span>${escapeHtml(first.customerStyle)} · ${formatQuantity(first.orderedQuantity)} 件 · ${formatDate(first.exFactoryDate)} 出货</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header><div class="progress-summary"><div><small>生产节点</small><strong>${details.length}</strong></div><div><small>状态字段</small><strong>${fieldCount}</strong></div><div><small>已完成节点</small><strong>${details.filter((task) => ["complete", "closed", "skipped"].includes(task.state)).length}</strong></div></div><div class="stage-sections">${details.map((task) => `<section class="stage-section"><header><span>${String(task.sequence).padStart(2, "0")}</span><div><h3>${escapeHtml(task.stageLabel)}</h3><p>${escapeHtml(task.assigneeName ?? "未分配")} · ${progressStateLabel[task.state]}</p></div><strong>${formatQuantity(task.releasedQuantity)} / ${formatQuantity(task.orderedQuantity)}</strong></header><div class="field-ledger">${task.fields.map((field) => `<div><span>${escapeHtml(field.column)}</span><b>${escapeHtml(field.label)}</b><strong>${fieldValue(field)}</strong><small>${formatDateTime(field.status?.updatedAt)}</small></div>`).join("")}</div></section>`).join("")}</div>`;
+    drawer
+      .querySelector("[data-action=close-overlay]")
+      ?.addEventListener("click", closeModal);
+  } catch (error) {
+    closeModal();
+    toast(errorMessage(error), "error");
+  }
+}
+
+function fieldValue(field: WorkflowTaskDetail["fields"][number]): string {
+  if (!field.status) return "未填写";
+  if (field.type === "number")
+    return `${formatQuantity(field.status.numericValue ?? 0)}${field.unit ? ` ${escapeHtml(field.unit)}` : ""}`;
+  if (field.type === "boolean")
+    return field.status.value === true ? "完成" : "未完成";
+  if (field.type === "image")
+    return field.status.value ? "已上传图片" : "无图片";
+  return escapeHtml(field.status.value ?? "未填写");
+}
+
+function exportCurrentProgressCsv(): void {
+  if (!state.tasks.length) {
+    toast("当前没有可导出的进度。", "error");
+    return;
+  }
+  const rows = [
+    [
+      "客户代码",
+      "客户名称",
+      "批号",
+      "PO号",
+      "款号",
+      "颜色",
+      "目的地",
+      "出货日期",
+      "订单数量",
+      "节点序号",
+      "节点",
+      "负责人",
+      "节点状态",
+      "已放行数量",
+      "最后更新",
+    ],
+  ];
+  for (const task of state.tasks)
+    rows.push([
+      task.customerCode,
+      task.customerName,
+      task.batchNumber,
+      task.poNumber,
+      task.customerStyle,
+      task.colorZh,
+      task.destinationCountry,
+      task.exFactoryDate,
+      String(task.orderedQuantity),
+      String(task.sequence),
+      task.stageLabel,
+      task.assigneeName ?? "未分配",
+      progressStateLabel[task.state],
+      String(task.releasedQuantity),
+      task.updatedAt,
+    ]);
+  const csv = `\uFEFF${rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n")}`;
+  const url = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `内部进度-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  toast("当前筛选结果已导出。53 字段 Excel 将在文件生成器阶段提供。");
+}
+
+function importRows(items: SourceFileRecord[]): string {
+  const labels: Record<SourceFileRecord["state"], string> = {
+    uploaded: "已上传",
+    queued: "排队中",
+    processing: "解析中",
+    review: "待核对",
+    accepted: "已接收",
+    rejected: "失败",
+  };
+  if (!items.length)
+    return '<div class="empty-state table-empty"><b>暂无导入记录</b><span>先选择客户，再上传 PDF 或 XLSX。</span></div>';
+  return `<div class="import-list">${items.map((item) => `<article><span class="file-type">${item.originalName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(item.originalName)}</b><small>${escapeHtml(item.customerCode ?? "未识别客户")} · ${escapeHtml(item.customerName ?? "")}</small></div><span>${(item.sizeBytes / 1024 / 1024).toFixed(2)} MB</span><span>${formatDateTime(item.createdAt)}</span><i class="status import-${item.state}">${labels[item.state]}</i></article>`).join("")}</div>`;
+}
+
+async function renderImports(): Promise<void> {
+  renderLoading("导入记录");
+  const response = await api.imports(buildQuery({ limit: 50 }));
+  workspace().innerHTML = `
+    ${pageHeading("04", "SOURCE FILES · 原始 PO", "PO 导入", "先确认客户，再上传原始 PDF 或 XLSX；完全相同文件不能重复导入。")}
+    <section class="import-workspace">
+      <form id="upload-form" class="upload-panel"><div><p class="section-code">NEW IMPORT</p><h2>导入原始 PO</h2><p>文件会安全保存并进入后台解析队列。</p></div><label><span>所属客户 *</span><select name="customerId" required>${customerOptions("", "请选择客户")}</select></label><label class="drop-zone"><input type="file" name="file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span class="drop-icon">↓</span><b>选择 PDF 或 XLSX</b><small>单个文件最大 25 MB</small></label><button class="button button-primary" type="submit">上传并开始解析</button></form>
+      <aside class="import-rules"><p class="section-code">IMPORT RULES</p><h3>系统会自动处理</h3><ol><li><span>01</span>计算 SHA-256，拒绝完全相同文件</li><li><span>02</span>按客户选择正确解析器</li><li><span>03</span>识别失败时转入人工核对</li><li><span>04</span>保留原始文件与每次操作日志</li></ol></aside>
+    </section>
+    <section class="import-history"><header><div><p class="section-code">HISTORY</p><h2>导入记录</h2></div></header>${filterForm("imports")}<div id="import-results">${importRows(response.items)}</div></section>`;
+  document
+    .querySelector<HTMLFormElement>("#upload-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const file = data.get("file");
+      if (!(file instanceof File) || file.size === 0) {
+        toast("请选择有效文件。", "error");
+        return;
+      }
+      const button = form.querySelector<HTMLButtonElement>(
+        "button[type=submit]",
+      );
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在上传...";
+      }
+      try {
+        await api.upload(String(data.get("customerId") ?? ""), file);
+        toast("文件已进入解析队列。");
+        await renderImports();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+        if (button) {
+          button.disabled = false;
+          button.textContent = "上传并开始解析";
+        }
+      }
+    });
+  bindFilterForm(async (form) => {
+    const data = new FormData(form);
+    try {
+      const filtered = await api.imports(
+        buildQuery({
+          customerId: String(data.get("customerId") ?? ""),
+          state: String(data.get("state") ?? ""),
+          limit: 50,
+        }),
+      );
+      const result = document.querySelector<HTMLElement>("#import-results");
+      if (result) result.innerHTML = importRows(filtered.items);
+    } catch (error) {
+      toast(errorMessage(error), "error");
+    }
+  });
+}
+
+async function renderDocuments(): Promise<void> {
+  workspace().innerHTML = `
+    ${pageHeading("05", "DOCUMENT STUDIO · 文件生成", "文件中心", "先筛选 PO，再选择需要生成的文件；不可用功能会明确标注。")}
+    <section class="document-layout">
+      <form class="document-filter" id="document-filter"><p class="section-code">STEP 01 · SELECT PO</p><h2>选择 PO 范围</h2><div class="form-grid"><label><span>客户</span><select name="customerId">${customerOptions()}</select></label><label><span>PO 状态</span><select name="state"><option value="">全部状态</option><option value="active">生产中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label><label><span>日期类型</span><select name="dateType"><option value="exFactoryDate">出货日期</option><option value="orderDate">订单日期</option></select></label><label><span>日期从</span><input type="date" name="from" /></label><label><span>日期到</span><input type="date" name="to" /></label><label><span>关键词</span><input name="keyword" placeholder="PO / 批号 / 款号" /></label></div><button class="button button-primary" type="submit">应用筛选</button><div id="selection-summary" class="selection-summary"><b>尚未筛选</b><span>将根据当前条件列出可用于生成文件的 PO。</span></div></form>
+      <div class="document-types"><p class="section-code">STEP 02 · DOCUMENT</p><h2>选择文件类型</h2>
+        <button data-action="document-progress"><span>01</span><div><b>内部生产进度</b><small>当前可导出节点级 CSV</small></div><i class="available">可用</i></button>
+        <button disabled><span>02</span><div><b>客户进度表</b><small>含 Current Progress 与 Comments 轮次</small></div><i>生成器待接入</i></button>
+        <button disabled><span>03</span><div><b>商业发票</b><small>支持单 PO 或多个已选 PO</small></div><i>已预留</i></button>
+        <button disabled><span>04</span><div><b>装箱单</b><small>需要尺寸、箱规和实际装箱数据</small></div><i>已预留</i></button>
+        <button disabled><span>05</span><div><b>清关发票</b><small>从 PO 与后续清关资料组合</small></div><i>已预留</i></button>
+        <button disabled><span>06</span><div><b>毛料计算表</b><small>需要用量和纱线资料</small></div><i>已预留</i></button>
+        <button disabled><span>07</span><div><b>原始 PO 打包</b><small>按筛选结果生成 ZIP</small></div><i>已预留</i></button>
+      </div>
+    </section>`;
+  document
+    .querySelector<HTMLFormElement>("#document-filter")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget as HTMLFormElement);
+      const dateType = String(data.get("dateType"));
+      try {
+        const response = await api.purchaseOrders(
+          buildQuery({
+            customerId: String(data.get("customerId") ?? ""),
+            state: String(data.get("state") ?? ""),
+            [`${dateType}From`]: String(data.get("from") ?? ""),
+            [`${dateType}To`]: String(data.get("to") ?? ""),
+            keyword: String(data.get("keyword") ?? ""),
+            limit: 100,
+          }),
+        );
+        state.purchaseOrders = response.items;
+        const quantity = response.items.reduce(
+          (sum, po) => sum + po.orderedQuantity,
+          0,
+        );
+        const summary =
+          document.querySelector<HTMLElement>("#selection-summary");
+        if (summary)
+          summary.innerHTML = `<b>已选择 ${response.items.length} 张 PO</b><span>合计 ${formatQuantity(quantity)} 件，涉及 ${new Set(response.items.map((po) => po.customerId)).size} 个客户。</span>`;
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+    });
+  document
+    .querySelector("[data-action=document-progress]")
+    ?.addEventListener("click", async () => {
+      try {
+        const response = await api.tasks(
+          buildQuery({ scope: taskScope(), bucket: "all", limit: 200 }),
+        );
+        state.tasks = response.items.filter(
+          (task) =>
+            !state.purchaseOrders.length ||
+            state.purchaseOrders.some((po) => po.id === task.purchaseOrderId),
+        );
+        exportCurrentProgressCsv();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+    });
+}
+
+async function renderRoute(): Promise<void> {
+  if (!state.session) {
+    renderLogin();
+    return;
+  }
+  state.route = routeFromHash(window.location.hash);
+  updateActiveNavigation();
+  document.title = `${routes.find((route) => route.key === state.route)?.label ?? "织序"} · 织序`;
+  try {
+    switch (state.route) {
+      case "overview":
+        await renderOverview();
+        break;
+      case "purchase-orders":
+        await renderPurchaseOrders();
+        break;
+      case "progress":
+        await renderProgress();
+        break;
+      case "imports":
+        await renderImports();
+        break;
+      case "documents":
+        await renderDocuments();
+        break;
+    }
+  } catch (error) {
+    renderPageError(error);
+  }
+}
+
+async function start(): Promise<void> {
+  try {
+    state.session = await api.session();
+    await loadCustomers();
+    renderShell();
+    await renderRoute();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) renderLogin();
+    else renderLogin(errorMessage(error));
+  }
+}
+
+window.addEventListener("hashchange", () => void renderRoute());
+window.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeModal();
+});
+
+void start();

@@ -193,6 +193,24 @@ describeWithDatabase("progress API", () => {
         assigneeName: "刘良",
       }),
     ]);
+
+    const wrongState = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all&purchaseOrderState=completed",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(wrongState.statusCode).toBe(200);
+    expect(wrongState.json().items).toEqual([]);
+
+    const activeState = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all&purchaseOrderState=active&stageKey=production_order",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(activeState.statusCode).toBe(200);
+    expect(activeState.json().items).toEqual([
+      expect.objectContaining({ stageKey: "production_order" }),
+    ]);
   });
 
   it("limits ordinary accounts to their own tasks and advances the next role", async () => {

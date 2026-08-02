@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "dist/assets",
+    "rootDir": "src",
+    "sourceMap": true,
+    "types": []
+  },
+  "exclude": ["test/**/*.ts", "src/**/*.test.ts"]
+}

@@ -1,5 +1,6 @@
 import {
   activatePurchaseOrderWorkflowRequestSchema,
+  purchaseOrderStateSchema,
   specialProcessDecisionRequestSchema,
   workflowFieldUpdateRequestSchema,
   workflowTaskBucketSchema,
@@ -42,6 +43,9 @@ const taskQuerySchema = z.object({
   scope: z.enum(["mine", "all"]).default("mine"),
   bucket: workflowTaskBucketSchema.default("ready"),
   customerId: z.uuid().optional(),
+  purchaseOrderState: purchaseOrderStateSchema.optional(),
+  stageKey: z.string().trim().min(1).max(100).optional(),
+  assigneeUserId: z.uuid().optional(),
   exFactoryDateFrom: z.iso.date().optional(),
   exFactoryDateTo: z.iso.date().optional(),
   keyword: z.string().trim().min(1).max(120).optional(),

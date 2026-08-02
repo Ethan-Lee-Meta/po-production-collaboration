@@ -1,0 +1,159 @@
+export type RouteKey =
+  | "overview"
+  | "purchase-orders"
+  | "progress"
+  | "imports"
+  | "documents";
+
+export interface AuthenticatedUser {
+  id: string;
+  username: string;
+  displayName: string;
+  roles: string[];
+  permissions: string[];
+}
+
+export interface AuthSession {
+  user: AuthenticatedUser;
+  expiresAt: string;
+}
+
+export interface Customer {
+  id: string;
+  code: string;
+  name: string;
+  aliases: string[];
+  defaultCurrency: string | null;
+  active: boolean;
+}
+
+export type PurchaseOrderState =
+  | "draft"
+  | "review"
+  | "active"
+  | "completed"
+  | "cancelled";
+
+export interface PurchaseOrder {
+  id: string;
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  poNumber: string;
+  batchNumber: string;
+  customerStyle: string;
+  descriptionOriginal: string | null;
+  descriptionZh: string;
+  colorOriginal: string | null;
+  colorZh: string;
+  destinationCountry: string;
+  destinationAddress: string | null;
+  freightMethodOriginal: string | null;
+  freightMethodZh: string | null;
+  currency: string | null;
+  unitPrice: number | null;
+  orderedQuantity: number;
+  orderDate: string;
+  exFactoryDate: string;
+  state: PurchaseOrderState;
+  rowVersion: number;
+  currentVersion: number;
+  cancellationReason: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ProgressState =
+  | "locked"
+  | "ready"
+  | "partial"
+  | "complete"
+  | "closed"
+  | "skipped";
+
+export interface WorkflowTask {
+  id: string;
+  purchaseOrderId: string;
+  workflowSnapshotId: string;
+  stageKey: string;
+  stageLabel: string;
+  sequence: number;
+  roleKey: string;
+  responsibilityKey: string | null;
+  assignmentVariant: string;
+  assigneeUserId: string | null;
+  assigneeName: string | null;
+  state: ProgressState;
+  releasedQuantity: number;
+  version: number;
+  readyAt: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  poNumber: string;
+  batchNumber: string;
+  customerStyle: string;
+  descriptionZh: string;
+  colorZh: string;
+  destinationCountry: string;
+  orderedQuantity: number;
+  exFactoryDate: string;
+  purchaseOrderState: PurchaseOrderState;
+}
+
+export interface StatusValue {
+  value: unknown;
+  numericValue: number | null;
+  state: ProgressState;
+  manuallyCompleted: boolean;
+  version: number;
+  updatedAt: string | null;
+}
+
+export interface WorkflowField {
+  key: string;
+  stageKey: string;
+  column: string;
+  label: string;
+  type: "text" | "number" | "boolean" | "date" | "datetime" | "image";
+  required: boolean;
+  unit?: string;
+  status: StatusValue | null;
+}
+
+export interface WorkflowTaskDetail extends WorkflowTask {
+  canEdit: boolean;
+  fields: WorkflowField[];
+}
+
+export interface SourceFileRecord {
+  id: string;
+  customerId: string | null;
+  customerCode: string | null;
+  customerName: string | null;
+  purchaseOrderId: string | null;
+  sha256: string;
+  originalName: string;
+  mediaType: string;
+  sizeBytes: number;
+  state:
+    | "uploaded"
+    | "queued"
+    | "processing"
+    | "review"
+    | "accepted"
+    | "rejected";
+  parserKey: string | null;
+  parserVersion: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListResponse<T> {
+  items: T[];
+  nextCursor?: string | null;
+}

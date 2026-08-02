@@ -1,0 +1,116 @@
+import type {
+  AuthSession,
+  Customer,
+  ListResponse,
+  PurchaseOrder,
+  SourceFileRecord,
+  WorkflowTask,
+  WorkflowTaskDetail,
+} from "./types.js";
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+function cookie(name: string): string | null {
+  const prefix = `${encodeURIComponent(name)}=`;
+  const item = document.cookie
+    .split("; ")
+    .find((value) => value.startsWith(prefix));
+  return item ? decodeURIComponent(item.slice(prefix.length)) : null;
+}
+
+function csrfToken(): string | null {
+  return cookie("__Host-po_csrf") ?? cookie("po_csrf");
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("accept", "application/json");
+  headers.set("x-client-kind", "web");
+  const method = (init.method ?? "GET").toUpperCase();
+  if (!(init.body instanceof FormData) && init.body !== undefined) {
+    headers.set("content-type", "application/json");
+  }
+  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+    const csrf = csrfToken();
+    if (csrf) headers.set("x-csrf-token", csrf);
+  }
+  const response = await fetch(`/api/v1${path}`, {
+    ...init,
+    credentials: "same-origin",
+    headers,
+  });
+  if (response.status === 204) return undefined as T;
+  const payload = (await response.json().catch(() => null)) as
+    | { code?: string; detail?: string; message?: string }
+    | T
+    | null;
+  if (!response.ok) {
+    const problem = payload as {
+      code?: string;
+      detail?: string;
+      message?: string;
+    } | null;
+    throw new ApiError(
+      problem?.detail ?? problem?.message ?? "请求失败，请稍后重试。",
+      problem?.code ?? "REQUEST_FAILED",
+      response.status,
+    );
+  }
+  return payload as T;
+}
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, body: JSON.stringify(body) };
+}
+
+export const api = {
+  session: () => request<AuthSession>("/auth/session"),
+  login: (username: string, password: string) =>
+    request<AuthSession>("/auth/login", json("POST", { username, password })),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
+  customers: () => request<ListResponse<Customer>>("/customers"),
+  purchaseOrders: (query = "") =>
+    request<ListResponse<PurchaseOrder>>(`/purchase-orders${query}`),
+  purchaseOrder: (id: string) =>
+    request<PurchaseOrder>(`/purchase-orders/${id}`),
+  createPurchaseOrder: (body: Record<string, unknown>) =>
+    request<PurchaseOrder>("/purchase-orders", json("POST", body)),
+  updateShippingDate: (id: string, body: Record<string, unknown>) =>
+    request<PurchaseOrder>(
+      `/purchase-orders/${id}/shipping-date`,
+      json("PATCH", body),
+    ),
+  cancelPurchaseOrder: (id: string, body: Record<string, unknown>) =>
+    request<PurchaseOrder>(`/purchase-orders/${id}/cancel`, json("POST", body)),
+  activateWorkflow: (id: string, expectedRowVersion: number) =>
+    request(
+      `/purchase-orders/${id}/workflow/activate`,
+      json("POST", { expectedRowVersion }),
+    ),
+  tasks: (query: string) =>
+    request<ListResponse<WorkflowTask>>(`/workflow-tasks${query}`),
+  task: (id: string) => request<WorkflowTaskDetail>(`/workflow-tasks/${id}`),
+  imports: (query = "") =>
+    request<ListResponse<SourceFileRecord>>(`/imports${query}`),
+  upload: (customerId: string, file: File) => {
+    const form = new FormData();
+    form.append("customerId", customerId);
+    form.append("file", file);
+    return request<{ jobId: string; sourceFile: SourceFileRecord }>(
+      "/imports",
+      {
+        method: "POST",
+        body: form,
+      },
+    );
+  },
+};

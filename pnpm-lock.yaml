@@ -113,6 +113,15 @@ importers:
 
   apps/miniapp: {}
 
+  apps/web:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
+      vitest:
+        specifier: 'catalog:'
+        version: 4.1.10(@types/node@26.1.2)(vite@8.2.0(@types/node@26.1.2)(esbuild@0.28.1)(tsx@4.23.1)(yaml@2.9.0))
+
   apps/worker:
     dependencies:
       '@po-flow/contracts':

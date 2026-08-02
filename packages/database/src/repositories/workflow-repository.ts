@@ -1,5 +1,6 @@
 import {
   type ProgressNodeState,
+  type PurchaseOrderState,
   type ResponsibilityVariant,
   V3_FIELDS,
   V3_RESPONSIBILITIES,
@@ -61,6 +62,9 @@ export interface WorkflowSnapshotDefinition extends Record<string, unknown> {
 export interface WorkflowTaskFilters {
   bucket: WorkflowTaskBucket;
   customerId?: string | undefined;
+  purchaseOrderState?: PurchaseOrderState | undefined;
+  stageKey?: string | undefined;
+  assigneeUserId?: string | undefined;
   exFactoryDateFrom?: string | undefined;
   exFactoryDateTo?: string | undefined;
   keyword?: string | undefined;
@@ -428,6 +432,17 @@ export class WorkflowRepository {
     }
     if (filters.customerId) {
       conditions.push(eq(purchaseOrders.customerId, filters.customerId));
+    }
+    if (filters.purchaseOrderState) {
+      conditions.push(eq(purchaseOrders.state, filters.purchaseOrderState));
+    }
+    if (filters.stageKey) {
+      conditions.push(eq(purchaseOrderStageTasks.stageKey, filters.stageKey));
+    }
+    if (filters.assigneeUserId) {
+      conditions.push(
+        eq(purchaseOrderStageTasks.assigneeUserId, filters.assigneeUserId),
+      );
     }
     if (filters.exFactoryDateFrom) {
       conditions.push(
