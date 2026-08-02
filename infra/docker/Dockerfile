@@ -5,6 +5,7 @@ FROM ${NODE_IMAGE} AS build
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 USER root
+RUN rm -rf /opt/po-flow-api /opt/po-flow-worker /opt/po-flow-web
 WORKDIR /workspace
 
 RUN corepack enable && corepack prepare pnpm@11.18.0 --activate
