@@ -476,6 +476,16 @@ describeWithDatabase("document generation API", () => {
 
   it("requires CSRF for document data writes and applies bulk defaults", async () => {
     const purchaseOrderId = await createPurchaseOrder();
+    const selection = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/data/selection",
+      headers: { cookie: auth.cookie },
+      payload: { purchaseOrderIds: [purchaseOrderId] },
+    });
+    expect(selection.statusCode).toBe(200);
+    expect(selection.json()).toMatchObject({
+      items: [{ purchaseOrderId, version: 0 }],
+    });
     const rejected = await app.inject({
       method: "POST",
       url: "/api/v1/documents/data/bulk",

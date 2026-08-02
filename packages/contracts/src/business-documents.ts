@@ -171,12 +171,17 @@ export const documentPreflightSchema = z.object({
   purchaseOrderIds: z.array(z.uuid()).min(1).max(2_000),
 });
 
+export const documentDataSelectionSchema = z.object({
+  purchaseOrderIds: z.array(z.uuid()).min(1).max(500),
+});
+
 export type BusinessDocumentTemplateKey = z.infer<
   typeof businessDocumentTemplateKeySchema
 >;
 export type BulkDocumentData = z.infer<typeof bulkDocumentDataSchema>;
 export type CreateTradeProfile = z.infer<typeof createTradeProfileSchema>;
 export type DocumentPreflight = z.infer<typeof documentPreflightSchema>;
+export type DocumentDataSelection = z.infer<typeof documentDataSelectionSchema>;
 export type PackingLine = z.infer<typeof packingLineSchema>;
 export type PurchaseOrderDocumentData = z.infer<
   typeof purchaseOrderDocumentDataSchema

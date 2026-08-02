@@ -1,6 +1,7 @@
 import {
   bulkDocumentDataSchema,
   createTradeProfileSchema,
+  documentDataSelectionSchema,
   documentPreflightSchema,
   updatePurchaseOrderDocumentDataSchema,
   updateTradeProfileSchema,
@@ -129,6 +130,23 @@ export async function documentDataRoutes(
       } catch (error) {
         return mapRepositoryError(error);
       }
+    },
+  );
+
+  app.post<{ Body: unknown }>(
+    "/documents/data/selection",
+    { preHandler: readGuards },
+    async (request) => {
+      const input = parse(documentDataSelectionSchema, request.body);
+      const ids = [...new Set(input.purchaseOrderIds)];
+      if (ids.length !== input.purchaseOrderIds.length) {
+        throw applicationError("VALIDATION_ERROR", "PO 选择包含重复项。", 400);
+      }
+      const items = await options.repository.listByPurchaseOrderIds(ids);
+      if (items.length !== ids.length) {
+        throw applicationError("NOT_FOUND", "部分 PO 不存在。", 404);
+      }
+      return { items };
     },
   );
 

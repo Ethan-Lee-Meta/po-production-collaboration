@@ -359,8 +359,14 @@ export function preflightSourceArchiveFiles(
 
 export function sanitizeArchiveFilename(value: string): string {
   const basename = value.replace(/\\/g, "/").split("/").pop() ?? "";
-  const sanitized = basename
-    .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "_")
+  const sanitized = [...basename]
+    .map((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127 || '<>:"|?*'.includes(character)
+        ? "_"
+        : character;
+    })
+    .join("")
     .replace(/^[. ]+|[. ]+$/g, "")
     .slice(0, 160);
   return sanitized || "file";

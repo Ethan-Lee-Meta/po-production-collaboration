@@ -14,13 +14,19 @@ import {
 } from "./domain.js";
 import type {
   AuthSession,
+  BusinessDocumentTemplateKey,
   Customer,
+  DocumentPreflightIssue,
+  DocumentTemplateKey,
   GenerationBatch,
   ImportReviewIssue,
   ParsedImportDraft,
   PurchaseOrder,
+  PurchaseOrderDocumentData,
   RouteKey,
   SourceFileRecord,
+  TradeProfile,
+  TradeProfileData,
   WorkflowTask,
   WorkflowTaskDetail,
 } from "./types.js";
@@ -36,6 +42,7 @@ const state: {
   tasks: WorkflowTask[];
   purchaseOrders: PurchaseOrder[];
   documentFilters: Record<string, unknown>;
+  selectedDocumentPurchaseOrderIds: Set<string>;
 } = {
   session: null,
   customers: [],
@@ -43,6 +50,7 @@ const state: {
   tasks: [],
   purchaseOrders: [],
   documentFilters: {},
+  selectedDocumentPurchaseOrderIds: new Set(),
 };
 
 function errorMessage(error: unknown): string {
@@ -1033,23 +1041,88 @@ async function renderImports(): Promise<void> {
   });
 }
 
+function selectedDocumentPurchaseOrders(): PurchaseOrder[] {
+  return state.purchaseOrders.filter(({ id }) =>
+    state.selectedDocumentPurchaseOrderIds.has(id),
+  );
+}
+
+function documentSelectionList(items: readonly PurchaseOrder[]): string {
+  if (items.length === 0) {
+    return '<div class="document-selection-empty">应用筛选后，可在这里勾选需要生成文件的 PO。</div>';
+  }
+  return `<div class="document-selection-head"><label><input type="checkbox" data-action="select-all-documents" checked /><span>全选当前 ${items.length} 张</span></label><small>可取消不需要导出的 PO</small></div><div class="document-selection-list">${items
+    .map(
+      (po) =>
+        `<label><input type="checkbox" data-document-po-id="${po.id}" ${state.selectedDocumentPurchaseOrderIds.has(po.id) ? "checked" : ""} /><i>${escapeHtml(po.customerCode)}</i><span><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.customerStyle)} · ${formatQuantity(po.orderedQuantity)} 件</small></span><time>${formatDate(po.exFactoryDate)}</time></label>`,
+    )
+    .join("")}</div>`;
+}
+
+function updateDocumentSelectionSummary(): void {
+  const selected = selectedDocumentPurchaseOrders();
+  const quantity = selected.reduce((sum, po) => sum + po.orderedQuantity, 0);
+  const summary = document.querySelector<HTMLElement>("#selection-summary");
+  if (summary) {
+    summary.innerHTML = `<b>已勾选 ${selected.length} / ${state.purchaseOrders.length} 张 PO</b><span>合计 ${formatQuantity(quantity)} 件，涉及 ${new Set(selected.map((po) => po.customerId)).size} 个客户。</span>`;
+  }
+  const selectAll = document.querySelector<HTMLInputElement>(
+    "[data-action=select-all-documents]",
+  );
+  if (selectAll) {
+    selectAll.checked =
+      selected.length > 0 && selected.length === state.purchaseOrders.length;
+    selectAll.indeterminate =
+      selected.length > 0 && selected.length < state.purchaseOrders.length;
+  }
+}
+
+function bindDocumentSelection(): void {
+  document
+    .querySelector<HTMLInputElement>("[data-action=select-all-documents]")
+    ?.addEventListener("change", (event) => {
+      const checked = (event.currentTarget as HTMLInputElement).checked;
+      state.selectedDocumentPurchaseOrderIds = checked
+        ? new Set(state.purchaseOrders.map(({ id }) => id))
+        : new Set();
+      document
+        .querySelectorAll<HTMLInputElement>("[data-document-po-id]")
+        .forEach((input) => {
+          input.checked = checked;
+        });
+      updateDocumentSelectionSummary();
+    });
+  document
+    .querySelectorAll<HTMLInputElement>("[data-document-po-id]")
+    .forEach((input) => {
+      input.addEventListener("change", () => {
+        const id = input.dataset.documentPoId;
+        if (!id) return;
+        if (input.checked) state.selectedDocumentPurchaseOrderIds.add(id);
+        else state.selectedDocumentPurchaseOrderIds.delete(id);
+        updateDocumentSelectionSummary();
+      });
+    });
+}
+
 async function renderDocuments(): Promise<void> {
   renderLoading("文件中心");
   const generationResponse = await api.documents();
   state.purchaseOrders = [];
   state.documentFilters = {};
+  state.selectedDocumentPurchaseOrderIds = new Set();
   workspace().innerHTML = `
     ${pageHeading("05", "DOCUMENT STUDIO · 文件生成", "文件中心", "先筛选 PO，再选择需要生成的文件；不可用功能会明确标注。")}
     <section class="document-layout">
-      <form class="document-filter" id="document-filter"><p class="section-code">STEP 01 · SELECT PO</p><h2>选择 PO 范围</h2><div class="form-grid"><label><span>客户</span><select name="customerId">${customerOptions()}</select></label><label><span>PO 状态</span><select name="state"><option value="">全部状态</option><option value="active">生产中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label><label><span>日期类型</span><select name="dateType"><option value="exFactoryDate">出货日期</option><option value="orderDate">订单日期</option></select></label><label><span>日期从</span><input type="date" name="from" /></label><label><span>日期到</span><input type="date" name="to" /></label><label><span>关键词</span><input name="keyword" placeholder="PO / 批号 / 款号" /></label></div><button class="button button-primary" type="submit">应用筛选</button><div id="selection-summary" class="selection-summary"><b>尚未筛选</b><span>将根据当前条件列出可用于生成文件的 PO。</span></div></form>
+      <form class="document-filter" id="document-filter"><p class="section-code">STEP 01 · SELECT PO</p><h2>筛选并勾选 PO</h2><div class="form-grid"><label><span>客户</span><select name="customerId">${customerOptions()}</select></label><label><span>PO 状态</span><select name="state"><option value="">全部状态</option><option value="active">生产中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label><label><span>日期类型</span><select name="dateType"><option value="exFactoryDate">出货日期</option><option value="orderDate">订单日期</option></select></label><label><span>日期从</span><input type="date" name="from" /></label><label><span>日期到</span><input type="date" name="to" /></label><label><span>关键词</span><input name="keyword" placeholder="PO / 批号 / 款号" /></label></div><button class="button button-primary" type="submit">查找 PO</button><div id="selection-summary" class="selection-summary"><b>尚未筛选</b><span>将根据当前条件列出可用于生成文件的 PO。</span></div><div id="document-selection">${documentSelectionList([])}</div></form>
       <div class="document-types"><p class="section-code">STEP 02 · DOCUMENT</p><h2>选择文件类型</h2>
-        <button data-action="document-progress" data-template="internal-progress-v1"><span>01</span><div><b>内部生产进度</b><small>完整进度 + 53 个状态 + 状态明细 XLSX</small></div><i class="available">可用</i></button>
-        <button data-action="document-progress" data-template="customer-progress-v1"><span>02</span><div><b>客户进度表</b><small>单客户导出，含 Current Progress 与 Comments</small></div><i class="available">可用</i></button>
-        <button disabled><span>03</span><div><b>商业发票</b><small>支持单 PO 或多个已选 PO</small></div><i>已预留</i></button>
-        <button disabled><span>04</span><div><b>装箱单</b><small>需要尺寸、箱规和实际装箱数据</small></div><i>已预留</i></button>
-        <button disabled><span>05</span><div><b>清关发票</b><small>从 PO 与后续清关资料组合</small></div><i>已预留</i></button>
-        <button disabled><span>06</span><div><b>毛料计算表</b><small>需要用量和纱线资料</small></div><i>已预留</i></button>
-        <button disabled><span>07</span><div><b>原始 PO 打包</b><small>按筛选结果生成 ZIP</small></div><i>已预留</i></button>
+        <button data-action="generate-document" data-template="internal-progress-v1"><span>01</span><div><b>内部生产进度</b><small>完整进度 + 所有小状态 + 状态明细 XLSX</small></div><i class="available">可生成</i></button>
+        <button data-action="generate-document" data-template="customer-progress-v1"><span>02</span><div><b>客户进度表</b><small>单客户导出，含 Current Progress 与 Comments</small></div><i class="available">可生成</i></button>
+        <button data-action="generate-document" data-template="commercial-invoice-v1"><span>03</span><div><b>商业发票</b><small>主体、贸易条款与 PO 价格预检后生成</small></div><i class="available">XLSX</i></button>
+        <button data-action="generate-document" data-template="packing-list-v1"><span>04</span><div><b>装箱单</b><small>按 PO 填写箱数、重量和装箱明细</small></div><i class="available">XLSX</i></button>
+        <button data-action="generate-document" data-template="customs-invoice-v1"><span>05</span><div><b>清关发票</b><small>清关品名与申报价格独立于商业发票</small></div><i class="available">XLSX</i></button>
+        <button data-action="generate-document" data-template="yarn-calculation-v1"><span>06</span><div><b>毛料计算表</b><small>汇总用量并保留到每张 PO 的追溯</small></div><i class="available">XLSX</i></button>
+        <button data-action="generate-document" data-template="source-archive-v1"><span>07</span><div><b>原始 PO 打包</b><small>原文件去重 ZIP + manifest.xlsx 归档清单</small></div><i class="available">ZIP</i></button>
       </div>
     </section>
     <section class="generation-history"><header><div><p class="section-code">GENERATED FILES</p><h2>生成记录</h2></div><button class="button button-secondary" data-action="refresh-generations">刷新状态</button></header><form class="comments-import" id="comments-import-form"><div><b>回导客户 Comments</b><span>上传填写过 New Comments 的客户进度 XLSX，历史内容只追加、不覆盖。</span></div><label><input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span>选择 XLSX</span></label><button class="button button-secondary" type="submit">导入 Comments</button></form><div id="generation-results">${generationRows(generationResponse.items)}</div></section>`;
@@ -1071,6 +1144,9 @@ async function renderDocuments(): Promise<void> {
           }),
         );
         state.purchaseOrders = response.items;
+        state.selectedDocumentPurchaseOrderIds = new Set(
+          response.items.map(({ id }) => id),
+        );
         state.documentFilters = {
           customerId: String(data.get("customerId") ?? ""),
           state: String(data.get("state") ?? ""),
@@ -1079,29 +1155,24 @@ async function renderDocuments(): Promise<void> {
           to: String(data.get("to") ?? ""),
           keyword: String(data.get("keyword") ?? ""),
         };
-        const quantity = response.items.reduce(
-          (sum, po) => sum + po.orderedQuantity,
-          0,
+        const selection = document.querySelector<HTMLElement>(
+          "#document-selection",
         );
-        const summary =
-          document.querySelector<HTMLElement>("#selection-summary");
-        if (summary)
-          summary.innerHTML = `<b>已选择 ${response.items.length} 张 PO</b><span>合计 ${formatQuantity(quantity)} 件，涉及 ${new Set(response.items.map((po) => po.customerId)).size} 个客户。</span>`;
+        if (selection)
+          selection.innerHTML = documentSelectionList(response.items);
+        bindDocumentSelection();
+        updateDocumentSelectionSummary();
       } catch (error) {
         toast(errorMessage(error), "error");
       }
     });
   document
-    .querySelectorAll<HTMLElement>("[data-action=document-progress]")
+    .querySelectorAll<HTMLElement>("[data-action=generate-document]")
     .forEach((button) => {
       button.addEventListener("click", () => {
         const template = button.dataset.template;
-        if (
-          template === "internal-progress-v1" ||
-          template === "customer-progress-v1"
-        ) {
-          void generateSelectedProgress(template);
-        }
+        if (isDocumentTemplateKey(template))
+          void prepareSelectedDocument(template);
       });
     });
   document
@@ -1157,7 +1228,7 @@ function generationRows(items: readonly GenerationBatch[]): string {
   return `<div class="generation-list">${items
     .map(
       (batch) =>
-        `<article><div><b>${escapeHtml(batch.templateTitle)}</b><small>${batch.validationResult.purchaseOrderCount ?? 0} 张 PO · ${batch.customerScope.length} 个客户 · ${formatDateTime(batch.createdAt)}</small></div><i class="status generation-${batch.state}">${labels[batch.state]}</i>${batch.failureMessage ? `<span title="${escapeHtml(batch.failureMessage)}">${escapeHtml(batch.failureMessage)}</span>` : "<span></span>"}${batch.state === "completed" && batch.fileId ? `<button data-action="download-generation" data-batch-id="${batch.id}" data-file-id="${batch.fileId}">下载 XLSX ↓</button>` : "<button disabled>等待文件</button>"}</article>`,
+        `<article><div><b>${escapeHtml(batch.templateTitle)}</b><small>${batch.validationResult.purchaseOrderCount ?? 0} 张 PO · ${batch.customerScope.length} 个客户 · ${formatDateTime(batch.createdAt)}</small></div><i class="status generation-${batch.state}">${labels[batch.state]}</i>${batch.failureMessage ? `<span title="${escapeHtml(batch.failureMessage)}">${escapeHtml(batch.failureMessage)}</span>` : "<span></span>"}${batch.state === "completed" && batch.fileId ? `<button data-action="download-generation" data-batch-id="${batch.id}" data-file-id="${batch.fileId}">下载 ${batch.filename?.endsWith(".zip") ? "ZIP" : "XLSX"} ↓</button>` : "<button disabled>等待文件</button>"}</article>`,
     )
     .join("")}</div>`;
 }
@@ -1197,7 +1268,9 @@ async function waitForGeneration(batch: GenerationBatch): Promise<void> {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if (current.state === "completed" && current.fileId) {
       await refreshGenerationHistory();
-      toast("XLSX 已生成，开始下载。");
+      toast(
+        `${current.filename?.endsWith(".zip") ? "ZIP" : "XLSX"} 已生成，开始下载。`,
+      );
       downloadGeneration(current.id, current.fileId);
       return;
     }
@@ -1213,29 +1286,486 @@ async function waitForGeneration(batch: GenerationBatch): Promise<void> {
   toast("文件仍在后台生成，可稍后在生成记录中下载。");
 }
 
-async function generateSelectedProgress(
-  template: "internal-progress-v1" | "customer-progress-v1",
+function isDocumentTemplateKey(
+  value: string | undefined,
+): value is DocumentTemplateKey {
+  return [
+    "internal-progress-v1",
+    "customer-progress-v1",
+    "commercial-invoice-v1",
+    "packing-list-v1",
+    "customs-invoice-v1",
+    "yarn-calculation-v1",
+    "source-archive-v1",
+  ].includes(value ?? "");
+}
+
+const businessDocumentTitles: Record<BusinessDocumentTemplateKey, string> = {
+  "commercial-invoice-v1": "商业发票",
+  "packing-list-v1": "装箱单",
+  "customs-invoice-v1": "清关发票",
+  "yarn-calculation-v1": "毛料计算表",
+  "source-archive-v1": "原始 PO 打包",
+};
+
+async function queueSelectedDocument(
+  template: DocumentTemplateKey,
 ): Promise<void> {
-  if (state.purchaseOrders.length === 0) {
-    toast("请先应用筛选，确认要导出的 PO。", "error");
-    return;
-  }
-  if (
-    template === "customer-progress-v1" &&
-    new Set(state.purchaseOrders.map(({ customerId }) => customerId)).size !== 1
-  ) {
-    toast("客户进度表只能选择一个客户。", "error");
-    return;
-  }
+  const selected = selectedDocumentPurchaseOrders();
   try {
     const batch = await api.generateDocument(
       template,
-      state.purchaseOrders.map(({ id }) => id),
+      selected.map(({ id }) => id),
       state.documentFilters,
     );
     toast("已进入后台生成队列。");
     await refreshGenerationHistory();
     await waitForGeneration(batch);
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  }
+}
+
+function showPreflightProblems(
+  template: BusinessDocumentTemplateKey,
+  issues: readonly DocumentPreflightIssue[],
+): void {
+  const selectedById = new Map(
+    selectedDocumentPurchaseOrders().map((purchaseOrder) => [
+      purchaseOrder.id,
+      purchaseOrder,
+    ]),
+  );
+  modal(
+    `<section class="compact-modal preflight-modal"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">PREFLIGHT · 生成前检查</p><h2>${businessDocumentTitles[template]}</h2><p>以下问题处理完成后才能生成，系统不会输出缺少关键资料的文件。</p><div class="preflight-issues">${issues
+      .map((issue) => {
+        const labels = issue.poIds
+          .map((id) => selectedById.get(id))
+          .filter((item): item is PurchaseOrder => Boolean(item))
+          .map((po) => `${po.customerCode} · ${po.poNumber}`)
+          .join("、");
+        return `<article><b>${escapeHtml(issue.message)}</b>${labels ? `<span>${escapeHtml(labels)}</span>` : ""}</article>`;
+      })
+      .join(
+        "",
+      )}</div><button class="button button-secondary" type="button" data-action="close-overlay">返回文件中心</button></section>`,
+  );
+}
+
+function nullableValue(form: FormData, key: string): string | null {
+  const value = String(form.get(key) ?? "").trim();
+  return value || null;
+}
+
+function profileDataFromForm(form: FormData): TradeProfileData {
+  const nullable = (key: string) => nullableValue(form, key);
+  return {
+    address: String(form.get("address") ?? "").trim(),
+    bankAccountName: nullable("bankAccountName"),
+    bankAccountNumber: nullable("bankAccountNumber"),
+    bankName: nullable("bankName"),
+    contactEmail: nullable("contactEmail"),
+    contactName: nullable("contactName"),
+    contactPhone: nullable("contactPhone"),
+    countryCode: String(form.get("countryCode") ?? "")
+      .trim()
+      .toUpperCase(),
+    defaultCurrency: nullable("defaultCurrency")?.toUpperCase() ?? null,
+    defaultIncoterm: nullable("defaultIncoterm"),
+    defaultPaymentTerms: nullable("defaultPaymentTerms"),
+    legalName: String(form.get("legalName") ?? "").trim(),
+    registrationNumber: nullable("registrationNumber"),
+    swiftCode: nullable("swiftCode"),
+    taxNumber: nullable("taxNumber"),
+  };
+}
+
+function profileOptions(
+  profiles: readonly TradeProfile[],
+  selected: string | null,
+  emptyLabel: string,
+): string {
+  return [
+    `<option value="">${emptyLabel}</option>`,
+    ...profiles.map(
+      (profile) =>
+        `<option value="${profile.id}" ${profile.id === selected ? "selected" : ""}>${escapeHtml(profile.data.legalName)} · ${escapeHtml(profile.data.countryCode)}</option>`,
+    ),
+  ].join("");
+}
+
+function packingLinesText(data: PurchaseOrderDocumentData): string {
+  return data.packingLines
+    .map((line) => {
+      const dimensions =
+        line.lengthCm && line.widthCm && line.heightCm
+          ? `${line.lengthCm}x${line.widthCm}x${line.heightCm}`
+          : "";
+      return [
+        `${line.cartonFrom}-${line.cartonTo}`,
+        line.size ?? "",
+        line.quantity,
+        line.netWeightKg ?? "",
+        line.grossWeightKg ?? "",
+        dimensions,
+      ].join(" | ");
+    })
+    .join("\n");
+}
+
+function yarnLinesText(data: PurchaseOrderDocumentData): string {
+  return data.yarnLines
+    .map((line) =>
+      [
+        line.name,
+        line.composition,
+        line.color,
+        line.count,
+        line.consumptionPerUnit,
+        line.wastagePercent,
+        line.unit,
+        line.supplier ?? "",
+      ].join(" | "),
+    )
+    .join("\n");
+}
+
+function businessSpecificFields(
+  template: BusinessDocumentTemplateKey,
+  data: PurchaseOrderDocumentData,
+): string {
+  if (template === "commercial-invoice-v1") {
+    return `<div class="business-form-grid"><label><span>单价 *</span><input name="unitPrice" inputmode="decimal" value="${escapeHtml(data.unitPrice ?? "")}" required /></label><label><span>HS Code *</span><input name="hsCode" value="${escapeHtml(data.hsCode ?? "")}" required /></label><label class="span-2"><span>发票英文品名</span><input name="invoiceDescription" value="${escapeHtml(data.invoiceDescription ?? "")}" /></label><label class="span-2"><span>成分</span><input name="materialComposition" value="${escapeHtml(data.materialComposition ?? "")}" /></label></div>`;
+  }
+  if (template === "packing-list-v1") {
+    return `<div class="business-form-grid"><label><span>总箱数 *</span><input name="cartonCount" type="number" min="0" step="1" value="${data.cartonCount ?? ""}" required /></label><label><span>总体积 CBM</span><input name="volumeCbm" inputmode="decimal" value="${escapeHtml(data.volumeCbm ?? "")}" /></label><label><span>总净重 KG *</span><input name="netWeightKg" inputmode="decimal" value="${escapeHtml(data.netWeightKg ?? "")}" required /></label><label><span>总毛重 KG *</span><input name="grossWeightKg" inputmode="decimal" value="${escapeHtml(data.grossWeightKg ?? "")}" required /></label><label class="span-2"><span>装箱明细 * <small>箱号 | 尺码 | 数量 | 净重 | 毛重 | 长x宽x高</small></span><textarea name="packingLines" required placeholder="1-10 | Mixed | 251 | 110 | 125 | 60x40x30">${escapeHtml(packingLinesText(data))}</textarea></label><label class="span-2"><span>数量差异原因</span><textarea name="packingVarianceReason" placeholder="装箱数量不等于 PO 数量时必填">${escapeHtml(data.packingVarianceReason ?? "")}</textarea></label></div>`;
+  }
+  if (template === "customs-invoice-v1") {
+    return `<div class="business-form-grid"><label><span>清关单价 *</span><input name="customsUnitPrice" inputmode="decimal" value="${escapeHtml(data.customsUnitPrice ?? "")}" required /></label><label><span>HS Code *</span><input name="hsCode" value="${escapeHtml(data.hsCode ?? "")}" required /></label><label class="span-2"><span>清关英文品名 *</span><input name="customsDescription" value="${escapeHtml(data.customsDescription ?? "")}" required /></label><label class="span-2"><span>清关备注</span><textarea name="customsNotes">${escapeHtml(data.customsNotes ?? "")}</textarea></label></div>`;
+  }
+  return `<div class="business-form-grid"><label class="span-2"><span>毛料明细 * <small>名称 | 成分 | 颜色 | 支数 | 单件用量 | 损耗% | 单位 | 供应商</small></span><textarea name="yarnLines" required placeholder="Cotton yarn | 100% Cotton | Navy | 2/30NM | 0.35 | 5 | kg | Supplier">${escapeHtml(yarnLinesText(data))}</textarea></label></div>`;
+}
+
+function parsePackingLines(
+  value: string,
+): PurchaseOrderDocumentData["packingLines"] {
+  return value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line, index) => {
+      const [
+        cartons = "",
+        size = "",
+        quantity = "",
+        net = "",
+        gross = "",
+        dimensions = "",
+      ] = line.split("|").map((part) => part.trim());
+      const [cartonFrom, cartonTo] = cartons.split("-").map(Number);
+      const [lengthCm, widthCm, heightCm] = dimensions
+        .toLowerCase()
+        .split("x")
+        .map((part) => part.trim());
+      if (
+        !Number.isInteger(cartonFrom) ||
+        !Number.isInteger(cartonTo) ||
+        !Number.isInteger(Number(quantity))
+      ) {
+        throw new Error(`装箱明细第 ${index + 1} 行格式不正确。`);
+      }
+      return {
+        cartonFrom: cartonFrom ?? 0,
+        cartonTo: cartonTo ?? 0,
+        grossWeightKg: gross || null,
+        heightCm: heightCm || null,
+        lengthCm: lengthCm || null,
+        netWeightKg: net || null,
+        quantity: Number(quantity),
+        size: size || null,
+        widthCm: widthCm || null,
+      };
+    });
+}
+
+function parseYarnLines(value: string): PurchaseOrderDocumentData["yarnLines"] {
+  return value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line, index) => {
+      const [
+        name = "",
+        composition = "",
+        color = "",
+        count = "",
+        consumption = "",
+        wastage = "",
+        rawUnit = "",
+        supplier = "",
+      ] = line.split("|").map((part) => part.trim());
+      if (
+        !name ||
+        !composition ||
+        !color ||
+        !count ||
+        !consumption ||
+        !wastage ||
+        !["kg", "g", "lb"].includes(rawUnit)
+      ) {
+        throw new Error(`毛料明细第 ${index + 1} 行格式不正确。`);
+      }
+      return {
+        color,
+        composition,
+        consumptionPerUnit: consumption,
+        count,
+        name,
+        supplier: supplier || null,
+        unit: rawUnit as "kg" | "g" | "lb",
+        wastagePercent: wastage,
+      };
+    });
+}
+
+function businessDataFromForm(
+  template: BusinessDocumentTemplateKey,
+  current: PurchaseOrderDocumentData,
+  form: FormData,
+): PurchaseOrderDocumentData {
+  const next = { ...current };
+  if (template === "commercial-invoice-v1") {
+    next.unitPrice = nullableValue(form, "unitPrice");
+    next.hsCode = nullableValue(form, "hsCode");
+    next.invoiceDescription = nullableValue(form, "invoiceDescription");
+    next.materialComposition = nullableValue(form, "materialComposition");
+  } else if (template === "packing-list-v1") {
+    const cartonCount = nullableValue(form, "cartonCount");
+    next.cartonCount = cartonCount === null ? null : Number(cartonCount);
+    next.volumeCbm = nullableValue(form, "volumeCbm");
+    next.netWeightKg = nullableValue(form, "netWeightKg");
+    next.grossWeightKg = nullableValue(form, "grossWeightKg");
+    next.packingLines = parsePackingLines(
+      String(form.get("packingLines") ?? ""),
+    );
+    next.packingVarianceReason = nullableValue(form, "packingVarianceReason");
+  } else if (template === "customs-invoice-v1") {
+    next.customsUnitPrice = nullableValue(form, "customsUnitPrice");
+    next.hsCode = nullableValue(form, "hsCode");
+    next.customsDescription = nullableValue(form, "customsDescription");
+    next.customsNotes = nullableValue(form, "customsNotes");
+  } else if (template === "yarn-calculation-v1") {
+    next.yarnLines = parseYarnLines(String(form.get("yarnLines") ?? ""));
+  }
+  return next;
+}
+
+async function showBusinessDataModal(
+  template: Exclude<BusinessDocumentTemplateKey, "source-archive-v1">,
+  initialIssues: readonly DocumentPreflightIssue[],
+): Promise<void> {
+  const selected = selectedDocumentPurchaseOrders();
+  const ids = selected.map(({ id }) => id);
+  const customerId = selected[0]?.customerId;
+  if (!customerId) return;
+  const [selection, companyResponse, customerResponse] = await Promise.all([
+    api.documentDataSelection(ids),
+    api.tradeProfiles("?kind=company"),
+    api.tradeProfiles(
+      `?kind=customer&customerId=${encodeURIComponent(customerId)}`,
+    ),
+  ]);
+  const records = new Map(
+    selection.items.map((record) => [record.purchaseOrderId, record]),
+  );
+  let companies = companyResponse.items;
+  let customerProfiles = customerResponse.items;
+  let activeId = selected[0]?.id ?? "";
+  let issues = [...initialIssues];
+
+  const render = (): void => {
+    const activePo = selected.find(({ id }) => id === activeId) ?? selected[0];
+    const record = activePo ? records.get(activePo.id) : undefined;
+    if (!activePo || !record) return;
+    const data = record.data;
+    const root =
+      modal(`<section class="business-modal" id="business-data-panel"><header><div><p class="section-code">DOCUMENT DATA · 文件资料</p><h2>${businessDocumentTitles[template]}</h2><span>${selected.length} 张 PO · 先补共用资料，再逐张保存明细</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
+      <div class="business-status ${issues.length ? "has-issues" : "ready"}"><b>${issues.length ? `仍有 ${issues.length} 项需要处理` : "资料检查已通过"}</b><span>${issues.length ? escapeHtml([...new Set(issues.map(({ message }) => message))].join("；")) : "可以生成正式文件"}</span></div>
+      <section class="business-common"><div><p class="section-code">01 · COMMON</p><h3>所有已选 PO 的共用资料</h3></div><form id="business-common-form"><div class="business-form-grid"><label><span>我方主体 *</span><select name="companyProfileId">${profileOptions(companies, data.companyProfileId, "请选择我方主体")}</select></label><label><span>客户主体 *</span><select name="customerProfileId">${profileOptions(customerProfiles, data.customerProfileId, "请选择客户主体")}</select></label>${template === "customs-invoice-v1" ? `<label><span>清关币种 *</span><input name="customsCurrency" minlength="3" maxlength="3" value="${escapeHtml(data.customsCurrency ?? "")}" /></label>` : template !== "packing-list-v1" && template !== "yarn-calculation-v1" ? `<label><span>币种 *</span><input name="currency" minlength="3" maxlength="3" value="${escapeHtml(data.currency ?? "")}" /></label><label><span>贸易条款 *</span><input name="incoterm" value="${escapeHtml(data.incoterm ?? "")}" placeholder="FOB" /></label>` : ""}${template !== "yarn-calculation-v1" ? `<label><span>原产国 *</span><input name="countryOfOrigin" minlength="2" maxlength="2" value="${escapeHtml(data.countryOfOrigin ?? "")}" placeholder="CN" /></label>` : ""}<label><span>付款条款</span><input name="paymentTerms" value="${escapeHtml(data.paymentTerms ?? "")}" /></label></div><button class="button button-secondary" type="button" data-action="apply-document-defaults">应用到全部 ${selected.length} 张 PO</button></form>
+        <div class="profile-creators"><details><summary>+ 新增我方主体</summary>${profileCreateFields("company")}</details><details><summary>+ 新增客户主体</summary>${profileCreateFields("customer")}</details></div>
+      </section>
+      <form class="business-po" id="business-po-form"><div class="business-po-head"><div><p class="section-code">02 · PO DETAIL</p><h3>逐张填写明细</h3></div><label><span>当前 PO</span><select name="activePurchaseOrder">${selected.map((po) => `<option value="${po.id}" ${po.id === activePo.id ? "selected" : ""}>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)} · ${escapeHtml(po.batchNumber)}</option>`).join("")}</select></label></div><div class="business-po-meta"><span>${escapeHtml(activePo.customerStyle)}</span><span>${formatQuantity(activePo.orderedQuantity)} 件</span><span>版本 ${record.version}</span></div>${businessSpecificFields(template, data)}<button class="button button-primary" type="submit">保存当前 PO 资料</button></form>
+      <footer><button class="button button-secondary" type="button" data-action="business-preflight">重新检查</button><button class="button button-primary" type="button" data-action="business-generate">检查并生成</button></footer></section>`);
+
+    const panel = root.querySelector<HTMLElement>("#business-data-panel");
+    const commonForm = panel?.querySelector<HTMLFormElement>(
+      "#business-common-form",
+    );
+    const poForm = panel?.querySelector<HTMLFormElement>("#business-po-form");
+    poForm
+      ?.querySelector<HTMLSelectElement>("[name=activePurchaseOrder]")
+      ?.addEventListener("change", (event) => {
+        activeId = (event.currentTarget as HTMLSelectElement).value;
+        render();
+      });
+    commonForm
+      ?.querySelector("[data-action=apply-document-defaults]")
+      ?.addEventListener("click", async () => {
+        const values = new FormData(commonForm);
+        const defaults: Partial<PurchaseOrderDocumentData> = {
+          companyProfileId: nullableValue(values, "companyProfileId"),
+          customerProfileId: nullableValue(values, "customerProfileId"),
+          paymentTerms: nullableValue(values, "paymentTerms"),
+        };
+        if (template === "customs-invoice-v1") {
+          defaults.customsCurrency =
+            nullableValue(values, "customsCurrency")?.toUpperCase() ?? null;
+        } else if (
+          template !== "packing-list-v1" &&
+          template !== "yarn-calculation-v1"
+        ) {
+          defaults.currency =
+            nullableValue(values, "currency")?.toUpperCase() ?? null;
+          defaults.incoterm = nullableValue(values, "incoterm");
+        }
+        if (template !== "yarn-calculation-v1") {
+          defaults.countryOfOrigin =
+            nullableValue(values, "countryOfOrigin")?.toUpperCase() ?? null;
+        }
+        try {
+          const updated = await api.applyDocumentDefaults(
+            ids,
+            defaults,
+            `文件中心批量补充${businessDocumentTitles[template]}资料`,
+          );
+          for (const item of updated.items)
+            records.set(item.purchaseOrderId, item);
+          toast("共用资料已应用到全部已选 PO。");
+          render();
+        } catch (error) {
+          toast(errorMessage(error), "error");
+        }
+      });
+    panel
+      ?.querySelectorAll<HTMLFormElement>("[data-profile-create]")
+      .forEach((profileForm) => {
+        profileForm.addEventListener("submit", async (event) => {
+          event.preventDefault();
+          const values = new FormData(profileForm);
+          const kind = profileForm.dataset.profileCreate;
+          if (kind !== "company" && kind !== "customer") return;
+          try {
+            const created = await api.createTradeProfile(
+              kind,
+              kind === "company" ? null : customerId,
+              profileDataFromForm(values),
+            );
+            if (kind === "company") companies = [...companies, created];
+            else customerProfiles = [...customerProfiles, created];
+            toast("主体资料已保存，请在上方选择后应用到 PO。");
+            render();
+          } catch (error) {
+            toast(errorMessage(error), "error");
+          }
+        });
+      });
+    poForm?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const nextData = businessDataFromForm(
+          template,
+          record.data,
+          new FormData(poForm),
+        );
+        const updated = await api.updateDocumentData(
+          activePo.id,
+          nextData,
+          record.version,
+          `文件中心补充${businessDocumentTitles[template]}资料`,
+        );
+        records.set(activePo.id, updated);
+        toast(`${activePo.poNumber} 的资料已保存。`);
+        const currentIndex = selected.findIndex(({ id }) => id === activePo.id);
+        activeId = selected[currentIndex + 1]?.id ?? activePo.id;
+        render();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+    });
+    const runPreflight = async (generate: boolean) => {
+      try {
+        const result = await api.preflightDocument(template, ids);
+        issues = result.issues;
+        if (result.ready && generate) {
+          closeModal();
+          await queueSelectedDocument(template);
+          return;
+        }
+        toast(
+          result.ready
+            ? "资料检查已通过。"
+            : `仍有 ${issues.length} 项需要处理。`,
+          result.ready ? "success" : "error",
+        );
+        render();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+      }
+    };
+    panel
+      ?.querySelector("[data-action=business-preflight]")
+      ?.addEventListener("click", () => void runPreflight(false));
+    panel
+      ?.querySelector("[data-action=business-generate]")
+      ?.addEventListener("click", () => void runPreflight(true));
+  };
+  render();
+}
+
+function profileCreateFields(kind: "company" | "customer"): string {
+  return `<form data-profile-create="${kind}"><div class="business-form-grid"><label><span>法定名称 *</span><input name="legalName" required /></label><label><span>国家代码 *</span><input name="countryCode" minlength="2" maxlength="2" required placeholder="${kind === "company" ? "CN" : "GB"}" /></label><label class="span-2"><span>完整地址 *</span><textarea name="address" required></textarea></label><label><span>联系人</span><input name="contactName" /></label><label><span>邮箱</span><input name="contactEmail" type="email" /></label><label><span>默认币种</span><input name="defaultCurrency" minlength="3" maxlength="3" /></label><label><span>默认贸易条款</span><input name="defaultIncoterm" /></label></div><button class="button button-secondary" type="submit">保存${kind === "company" ? "我方" : "客户"}主体</button></form>`;
+}
+
+async function prepareSelectedDocument(
+  template: DocumentTemplateKey,
+): Promise<void> {
+  const selected = selectedDocumentPurchaseOrders();
+  if (selected.length === 0) {
+    toast("请先筛选并勾选要生成文件的 PO。", "error");
+    return;
+  }
+  const singleCustomerRequired = ![
+    "internal-progress-v1",
+    "source-archive-v1",
+  ].includes(template);
+  if (
+    singleCustomerRequired &&
+    new Set(selected.map(({ customerId }) => customerId)).size !== 1
+  ) {
+    toast("该文件只能选择同一个客户的 PO。", "error");
+    return;
+  }
+  if (
+    template === "internal-progress-v1" ||
+    template === "customer-progress-v1"
+  ) {
+    await queueSelectedDocument(template);
+    return;
+  }
+  try {
+    const preflight = await api.preflightDocument(
+      template,
+      selected.map(({ id }) => id),
+    );
+    if (preflight.ready) {
+      await queueSelectedDocument(template);
+      return;
+    }
+    if (template === "source-archive-v1") {
+      showPreflightProblems(template, preflight.issues);
+      return;
+    }
+    await showBusinessDataModal(template, preflight.issues);
   } catch (error) {
     toast(errorMessage(error), "error");
   }

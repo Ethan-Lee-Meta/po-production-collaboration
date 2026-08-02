@@ -1,11 +1,18 @@
 import type {
   AuthSession,
+  BusinessDocumentTemplateKey,
   Customer,
+  DocumentPreflightResult,
+  DocumentTemplateKey,
   GenerationBatch,
   ListResponse,
   PurchaseOrder,
+  PurchaseOrderDocumentData,
+  PurchaseOrderDocumentDataRecord,
   PurchaseOrderProgress,
   SourceFileRecord,
+  TradeProfile,
+  TradeProfileData,
   WorkflowTask,
   WorkflowTaskDetail,
 } from "./types.js";
@@ -114,13 +121,56 @@ export const api = {
   documents: () => request<ListResponse<GenerationBatch>>("/documents"),
   document: (id: string) => request<GenerationBatch>(`/documents/${id}`),
   generateDocument: (
-    templateKey: "internal-progress-v1" | "customer-progress-v1",
+    templateKey: DocumentTemplateKey,
     purchaseOrderIds: string[],
     filters: Record<string, unknown>,
   ) =>
     request<GenerationBatch>(
       "/documents",
       json("POST", { filters, purchaseOrderIds, templateKey }),
+    ),
+  documentDataSelection: (purchaseOrderIds: string[]) =>
+    request<ListResponse<PurchaseOrderDocumentDataRecord>>(
+      "/documents/data/selection",
+      json("POST", { purchaseOrderIds }),
+    ),
+  updateDocumentData: (
+    purchaseOrderId: string,
+    data: PurchaseOrderDocumentData,
+    expectedVersion: number,
+    reason: string,
+  ) =>
+    request<PurchaseOrderDocumentDataRecord>(
+      `/purchase-orders/${purchaseOrderId}/document-data`,
+      json("PUT", { data, expectedVersion, reason }),
+    ),
+  applyDocumentDefaults: (
+    purchaseOrderIds: string[],
+    defaults: Partial<PurchaseOrderDocumentData>,
+    reason: string,
+  ) =>
+    request<ListResponse<PurchaseOrderDocumentDataRecord>>(
+      "/documents/data/bulk",
+      json("POST", { defaults, purchaseOrderIds, reason }),
+    ),
+  preflightDocument: (
+    templateKey: BusinessDocumentTemplateKey,
+    purchaseOrderIds: string[],
+  ) =>
+    request<DocumentPreflightResult>(
+      "/documents/preflight",
+      json("POST", { purchaseOrderIds, templateKey }),
+    ),
+  tradeProfiles: (query = "") =>
+    request<ListResponse<TradeProfile>>(`/trade-profiles${query}`),
+  createTradeProfile: (
+    kind: TradeProfile["kind"],
+    customerId: string | null,
+    data: TradeProfileData,
+  ) =>
+    request<TradeProfile>(
+      "/trade-profiles",
+      json("POST", { customerId, data, kind }),
     ),
   importComments: (file: File) => {
     const form = new FormData();

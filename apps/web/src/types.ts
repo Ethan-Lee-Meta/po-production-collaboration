@@ -222,7 +222,7 @@ export interface ListResponse<T> {
 
 export interface GenerationBatch {
   id: string;
-  templateKey: "internal-progress-v1" | "customer-progress-v1";
+  templateKey: DocumentTemplateKey;
   templateTitle: string;
   templateVersion: number;
   customerId: string | null;
@@ -231,6 +231,7 @@ export interface GenerationBatch {
     customerCount?: number;
     purchaseOrderCount?: number;
     valid?: boolean;
+    issues?: DocumentPreflightIssue[];
   };
   dataCutoffAt: string;
   state:
@@ -248,4 +249,116 @@ export interface GenerationBatch {
   mediaType: string | null;
   sizeBytes: number | null;
   filters: Record<string, unknown>;
+}
+
+export type DocumentTemplateKey =
+  | "internal-progress-v1"
+  | "customer-progress-v1"
+  | "commercial-invoice-v1"
+  | "packing-list-v1"
+  | "customs-invoice-v1"
+  | "yarn-calculation-v1"
+  | "source-archive-v1";
+
+export type BusinessDocumentTemplateKey = Exclude<
+  DocumentTemplateKey,
+  "internal-progress-v1" | "customer-progress-v1"
+>;
+
+export interface PackingLine {
+  cartonFrom: number;
+  cartonTo: number;
+  quantity: number;
+  size: string | null;
+  lengthCm: string | null;
+  widthCm: string | null;
+  heightCm: string | null;
+  netWeightKg: string | null;
+  grossWeightKg: string | null;
+}
+
+export interface YarnLine {
+  name: string;
+  composition: string;
+  color: string;
+  count: string;
+  consumptionPerUnit: string;
+  wastagePercent: string;
+  unit: "kg" | "g" | "lb";
+  supplier: string | null;
+}
+
+export interface PurchaseOrderDocumentData {
+  companyProfileId: string | null;
+  customerProfileId: string | null;
+  consigneeProfileId: string | null;
+  currency: string | null;
+  unitPrice: string | null;
+  incoterm: string | null;
+  paymentTerms: string | null;
+  countryOfOrigin: string | null;
+  hsCode: string | null;
+  materialComposition: string | null;
+  invoiceDescription: string | null;
+  cartonCount: number | null;
+  netWeightKg: string | null;
+  grossWeightKg: string | null;
+  volumeCbm: string | null;
+  sizeLines: Array<{ size: string; quantity: number }>;
+  packingLines: PackingLine[];
+  packingVarianceReason: string | null;
+  yarnLines: YarnLine[];
+  customsDescription: string | null;
+  customsUnitPrice: string | null;
+  customsCurrency: string | null;
+  customsNotes: string | null;
+  extra: Record<string, unknown>;
+}
+
+export interface PurchaseOrderDocumentDataRecord {
+  customerId: string;
+  data: PurchaseOrderDocumentData;
+  purchaseOrderId: string;
+  updatedAt: string | null;
+  version: number;
+}
+
+export interface TradeProfileData {
+  legalName: string;
+  address: string;
+  countryCode: string;
+  contactName: string | null;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  registrationNumber: string | null;
+  taxNumber: string | null;
+  defaultCurrency: string | null;
+  defaultIncoterm: string | null;
+  defaultPaymentTerms: string | null;
+  bankName: string | null;
+  bankAccountName: string | null;
+  bankAccountNumber: string | null;
+  swiftCode: string | null;
+}
+
+export interface TradeProfile {
+  id: string;
+  kind: "company" | "customer" | "consignee";
+  customerId: string | null;
+  version: number;
+  active: boolean;
+  data: TradeProfileData;
+  updatedAt: string;
+}
+
+export interface DocumentPreflightIssue {
+  code: string;
+  field?: string;
+  message: string;
+  poIds: string[];
+}
+
+export interface DocumentPreflightResult {
+  issues: DocumentPreflightIssue[];
+  ready: boolean;
 }
