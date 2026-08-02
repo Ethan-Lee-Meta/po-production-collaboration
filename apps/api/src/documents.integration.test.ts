@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 
 import {
   createDatabase,
@@ -17,6 +18,7 @@ import {
 } from "@po-flow/document-engine";
 import { LocalFileStorage } from "@po-flow/file-storage";
 import ExcelJS from "exceljs";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -169,7 +171,7 @@ describeWithDatabase("document generation API", () => {
       batchId,
       dataCutoffAt: generation.dataCutoffAt.toISOString(),
       purchaseOrders: generation.purchaseOrders,
-      templateKey: generation.templateKey,
+      templateKey: "internal-progress-v1",
     });
     const stored = await storage.storeGeneratedFile({
       batchId,
@@ -197,6 +199,81 @@ describeWithDatabase("document generation API", () => {
     expect(download.rawPayload.subarray(0, 2).toString()).toBe("PK");
   });
 
+  it("preflights and freezes original source files for ZIP generation", async () => {
+    const purchaseOrderId = await createPurchaseOrder();
+    const missing = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/preflight",
+      headers: { cookie: auth.cookie },
+      payload: {
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "source-archive-v1",
+      },
+    });
+    expect(missing.statusCode).toBe(200);
+    expect(missing.json()).toMatchObject({
+      issues: [{ code: "MISSING_SOURCE_FILE" }],
+      ready: false,
+    });
+
+    const stored = await storage.storeSourceFile({
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+      originalName: "wallis-original.pdf",
+      stream: Readable.from(Buffer.from("%PDF-1.7\nPO source")),
+    });
+    const [source] = await connection.db
+      .insert(schema.sourceFiles)
+      .values({
+        customerId: wallisId,
+        mediaType: stored.mediaType,
+        originalName: stored.originalName,
+        sha256: stored.sha256,
+        sizeBytes: stored.sizeBytes,
+        storageKey: stored.storageKey,
+        storedName: stored.storedName,
+      })
+      .returning({ id: schema.sourceFiles.id });
+    if (!source) throw new Error("Source file insert failed");
+    await connection.db
+      .update(schema.purchaseOrderVersions)
+      .set({ sourceFileId: source.id })
+      .where(eq(schema.purchaseOrderVersions.purchaseOrderId, purchaseOrderId));
+
+    const ready = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/preflight",
+      headers: { cookie: auth.cookie },
+      payload: {
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "source-archive-v1",
+      },
+    });
+    expect(ready.json()).toEqual({ issues: [], ready: true });
+
+    const queued = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        filters: { customerId: wallisId },
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "source-archive-v1",
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    const generation = await new DocumentRepository(
+      connection.db,
+    ).loadGeneration(queued.json().id);
+    expect(generation.sourceFiles).toEqual([
+      expect.objectContaining({
+        originalName: "wallis-original.pdf",
+        storageKey: stored.storageKey,
+        mappings: [expect.objectContaining({ purchaseOrderId, version: 1 })],
+      }),
+    ]);
+  });
+
   it("imports customer comments once using hidden workbook identities", async () => {
     const purchaseOrderId = await createPurchaseOrder();
     const queued = await app.inject({
@@ -217,7 +294,7 @@ describeWithDatabase("document generation API", () => {
       batchId,
       dataCutoffAt: generation.dataCutoffAt.toISOString(),
       purchaseOrders: generation.purchaseOrders,
-      templateKey: generation.templateKey,
+      templateKey: "customer-progress-v1",
     });
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(Uint8Array.from(output.buffer).buffer);

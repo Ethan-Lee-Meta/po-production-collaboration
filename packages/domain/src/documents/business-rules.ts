@@ -58,7 +58,9 @@ export type BusinessDocumentPreflightIssueCode =
   | "GROUPING_FIELD_MISMATCH"
   | "PACKING_QUANTITY_MISMATCH"
   | "INVALID_WEIGHT"
-  | "YARN_UNIT_MISMATCH";
+  | "YARN_UNIT_MISMATCH"
+  | "MISSING_SOURCE_FILE"
+  | "ARCHIVE_SIZE_LIMIT";
 
 export interface BusinessDocumentPreflightIssue {
   code: BusinessDocumentPreflightIssueCode;
@@ -324,6 +326,33 @@ export function preflightBusinessDocument(
   if (templateKey === "yarn-calculation-v1") {
     addMissingIssues(issues, purchaseOrders, ["yarnLines"]);
     issues.push(...yarnUnitIssues(purchaseOrders));
+  }
+  return { issues, ready: issues.length === 0 };
+}
+
+export function preflightSourceArchiveFiles(
+  purchaseOrderIds: readonly string[],
+  mappedPurchaseOrderIds: ReadonlySet<string>,
+  totalSizeBytes: number,
+  maxSizeBytes: number,
+): BusinessDocumentPreflightResult {
+  const issues: BusinessDocumentPreflightIssue[] = [];
+  const missingIds = purchaseOrderIds.filter(
+    (purchaseOrderId) => !mappedPurchaseOrderIds.has(purchaseOrderId),
+  );
+  if (missingIds.length > 0) {
+    issues.push({
+      code: "MISSING_SOURCE_FILE",
+      message: "部分 PO 没有关联可归档的原始文件",
+      poIds: missingIds,
+    });
+  }
+  if (totalSizeBytes > maxSizeBytes) {
+    issues.push({
+      code: "ARCHIVE_SIZE_LIMIT",
+      message: `原始文件总大小超过 ${Math.floor(maxSizeBytes / 1024 / 1024)} MB 限制`,
+      poIds: purchaseOrderIds,
+    });
   }
   return { issues, ready: issues.length === 0 };
 }

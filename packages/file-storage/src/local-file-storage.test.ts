@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { LocalFileStorage } from "./local-file-storage.js";
 import {
+  GeneratedFileTooLargeError,
   InvalidSourceFilenameError,
   SourceFileTooLargeError,
   StorageKeyError,
@@ -86,6 +87,34 @@ describe("LocalFileStorage", () => {
       storageKey: first.storageKey,
     });
     expect(first.storageKey).toContain("comment-imports/");
+  });
+
+  it("stores generated output from a bounded stream", async () => {
+    const batchId = "60000000-0000-4000-8000-000000000001";
+    const stored = await storage.storeGeneratedStream({
+      batchId,
+      extension: ".zip",
+      maxBytes: 1_024,
+      stream: Readable.from([Buffer.from("PK"), Buffer.from(" archive")]),
+    });
+
+    expect(stored).toMatchObject({ sizeBytes: 10 });
+    const chunks: Buffer[] = [];
+    for await (const chunk of storage.open(stored.storageKey)) {
+      chunks.push(Buffer.from(chunk));
+    }
+    expect(Buffer.concat(chunks).toString()).toBe("PK archive");
+  });
+
+  it("removes partial generated streams that exceed their limit", async () => {
+    await expect(
+      storage.storeGeneratedStream({
+        batchId: "60000000-0000-4000-8000-000000000001",
+        extension: ".zip",
+        maxBytes: 4,
+        stream: Readable.from(Buffer.from("too large")),
+      }),
+    ).rejects.toBeInstanceOf(GeneratedFileTooLargeError);
   });
 
   it("rejects traversal and unsafe original filenames", async () => {

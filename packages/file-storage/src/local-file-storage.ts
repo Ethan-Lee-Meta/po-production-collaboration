@@ -15,6 +15,7 @@ import { pipeline } from "node:stream/promises";
 
 import {
   EmptySourceFileError,
+  GeneratedFileTooLargeError,
   InvalidSourceFilenameError,
   type SourceFileStorage,
   SourceFileTooLargeError,
@@ -24,6 +25,7 @@ import {
   type StoredGeneratedFile,
   type StoredSourceFile,
   type StoreGeneratedFileInput,
+  type StoreGeneratedStreamInput,
   type StoreSourceFileInput,
   UnsupportedSourceFileError,
 } from "./types.js";
@@ -91,6 +93,32 @@ class InspectingTransform extends Transform {
       const needed = 8 - this.prefix.byteLength;
       this.prefix = Buffer.concat([this.prefix, buffer.subarray(0, needed)]);
     }
+    callback(null, buffer);
+  }
+}
+
+class GeneratedFileTransform extends Transform {
+  readonly hash = createHash("sha256");
+  sizeBytes = 0;
+
+  constructor(private readonly maxBytes: number) {
+    super();
+  }
+
+  override _transform(
+    chunk: Buffer | string,
+    encoding: BufferEncoding,
+    callback: TransformCallback,
+  ): void {
+    const buffer = Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(chunk, encoding);
+    this.sizeBytes += buffer.byteLength;
+    if (this.sizeBytes > this.maxBytes) {
+      callback(new GeneratedFileTooLargeError(this.maxBytes));
+      return;
+    }
+    this.hash.update(buffer);
     callback(null, buffer);
   }
 }
@@ -331,6 +359,44 @@ export class LocalFileStorage implements SourceFileStorage {
     return {
       sha256: createHash("sha256").update(input.buffer).digest("hex"),
       sizeBytes: input.buffer.length,
+      storageKey,
+    };
+  }
+
+  async storeGeneratedStream(
+    input: StoreGeneratedStreamInput,
+  ): Promise<StoredGeneratedFile> {
+    if (
+      !/^[0-9a-f-]{36}$/i.test(input.batchId) ||
+      !Number.isSafeInteger(input.maxBytes) ||
+      input.maxBytes <= 0
+    ) {
+      throw new StorageKeyError();
+    }
+    await this.initialize();
+    const filename = `${randomUUID()}${input.extension}`;
+    const directoryKey = `generated-files/${input.batchId}`;
+    const storageKey = `${directoryKey}/${filename}`;
+    const destinationDirectory = this.resolveStorageKey(directoryKey);
+    const destinationPath = this.resolveStorageKey(storageKey);
+    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    const inspector = new GeneratedFileTransform(input.maxBytes);
+    await mkdir(destinationDirectory, { recursive: true, mode: 0o750 });
+    try {
+      await pipeline(
+        input.stream,
+        inspector,
+        createWriteStream(temporaryPath, { flags: "wx", mode: 0o640 }),
+      );
+      if (inspector.sizeBytes === 0) throw new EmptySourceFileError();
+      await rename(temporaryPath, destinationPath);
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
+    }
+    return {
+      sha256: inspector.hash.digest("hex"),
+      sizeBytes: inspector.sizeBytes,
       storageKey,
     };
   }

@@ -32,6 +32,9 @@ export interface SourceFileStorage {
   storeGeneratedFile(
     input: StoreGeneratedFileInput,
   ): Promise<StoredGeneratedFile>;
+  storeGeneratedStream(
+    input: StoreGeneratedStreamInput,
+  ): Promise<StoredGeneratedFile>;
   storeCommentImportFile(buffer: Buffer): Promise<StoredCommentImportFile>;
 }
 
@@ -39,6 +42,13 @@ export interface StoreGeneratedFileInput {
   batchId: string;
   buffer: Buffer;
   extension: ".xlsx" | ".zip";
+}
+
+export interface StoreGeneratedStreamInput {
+  batchId: string;
+  extension: ".xlsx" | ".zip";
+  maxBytes: number;
+  stream: Readable;
 }
 
 export interface StoredGeneratedFile {
@@ -71,6 +81,16 @@ export class SourceFileTooLargeError extends Error {
   constructor(maxBytes: number) {
     super(`The source file exceeds the ${maxBytes} byte limit.`);
     this.name = "SourceFileTooLargeError";
+    this.maxBytes = maxBytes;
+  }
+}
+
+export class GeneratedFileTooLargeError extends Error {
+  readonly maxBytes: number;
+
+  constructor(maxBytes: number) {
+    super(`The generated file exceeds the ${maxBytes} byte limit.`);
+    this.name = "GeneratedFileTooLargeError";
     this.maxBytes = maxBytes;
   }
 }

@@ -76,7 +76,7 @@ export const DOCUMENT_TEMPLATE_SEEDS = [
     version: 1,
     title: "原始 PO 打包",
     category: "source",
-    availability: "reserved",
+    availability: "available",
     rules: { customerPolicy: "mixed", format: "zip", maxPurchaseOrders: 2_000 },
     active: true,
   },

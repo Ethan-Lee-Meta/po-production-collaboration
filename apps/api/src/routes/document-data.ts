@@ -13,7 +13,10 @@ import {
   TradeProfileCustomerScopeError,
   TradeProfileNotFoundError,
 } from "@po-flow/database";
-import { preflightBusinessDocument } from "@po-flow/domain";
+import {
+  preflightBusinessDocument,
+  preflightSourceArchiveFiles,
+} from "@po-flow/domain";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
@@ -160,6 +163,16 @@ export async function documentDataRoutes(
         await options.repository.loadBusinessPurchaseOrders(ids);
       if (purchaseOrders.length !== ids.length) {
         throw applicationError("NOT_FOUND", "部分 PO 不存在。", 404);
+      }
+      if (input.templateKey === "source-archive-v1") {
+        const sources =
+          await options.repository.loadSourceArchiveSelection(ids);
+        return preflightSourceArchiveFiles(
+          ids,
+          sources.mappedPurchaseOrderIds,
+          sources.totalSizeBytes,
+          1024 * 1024 * 1024,
+        );
       }
       return preflightBusinessDocument(input.templateKey, purchaseOrders);
     },

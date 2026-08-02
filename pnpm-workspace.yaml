@@ -23,5 +23,7 @@ catalog:
   typescript: ^7.0.2
   vitest: ^4.1.10
   zod: ^4.4.3
+  archiver: 8.0.0
+  '@types/archiver': 8.0.0
 
 catalogMode: strict

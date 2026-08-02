@@ -5,7 +5,7 @@ import {
   tradeProfileDataSchema,
   tradeProfileKindSchema,
 } from "@po-flow/contracts";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
@@ -14,7 +14,11 @@ import {
   tradeProfiles,
 } from "../schema/business-documents.js";
 import { customers } from "../schema/customers.js";
-import { purchaseOrders } from "../schema/purchase-orders.js";
+import {
+  purchaseOrders,
+  purchaseOrderVersions,
+  sourceFiles,
+} from "../schema/purchase-orders.js";
 
 export class DocumentDataPurchaseOrderNotFoundError extends Error {}
 export class DocumentDataConflictError extends Error {}
@@ -150,6 +154,40 @@ export class DocumentDataRepository {
       documentData:
         documentData ?? defaultsFromPurchaseOrder({ currency, unitPrice }),
     }));
+  }
+
+  async loadSourceArchiveSelection(ids: readonly string[]) {
+    if (ids.length === 0) {
+      return { mappedPurchaseOrderIds: new Set<string>(), totalSizeBytes: 0 };
+    }
+    const rows = await this.database
+      .select({
+        purchaseOrderId: purchaseOrderVersions.purchaseOrderId,
+        sourceFileId: sourceFiles.id,
+        sizeBytes: sourceFiles.sizeBytes,
+      })
+      .from(purchaseOrderVersions)
+      .innerJoin(
+        sourceFiles,
+        eq(purchaseOrderVersions.sourceFileId, sourceFiles.id),
+      )
+      .where(
+        and(
+          inArray(purchaseOrderVersions.purchaseOrderId, [...ids]),
+          isNotNull(purchaseOrderVersions.sourceFileId),
+        ),
+      );
+    const sourceSizes = new Map<string, number>();
+    for (const row of rows) sourceSizes.set(row.sourceFileId, row.sizeBytes);
+    return {
+      mappedPurchaseOrderIds: new Set(
+        rows.map(({ purchaseOrderId }) => purchaseOrderId),
+      ),
+      totalSizeBytes: [...sourceSizes.values()].reduce(
+        (total, sizeBytes) => total + sizeBytes,
+        0,
+      ),
+    };
   }
 
   async updatePurchaseOrderData(

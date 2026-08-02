@@ -7,6 +7,7 @@ import type {
   DocumentCommentSnapshot,
   DocumentFieldSnapshot,
   DocumentPurchaseOrderSnapshot,
+  DocumentSourceFileSnapshot,
   DocumentTaskSnapshot,
   DocumentTemplateKey,
   ImportedCustomerComment,
@@ -14,6 +15,7 @@ import type {
 import {
   type BusinessDocumentPreflightIssue,
   preflightBusinessDocument,
+  preflightSourceArchiveFiles,
 } from "@po-flow/domain";
 import { and, desc, eq, inArray } from "drizzle-orm";
 
@@ -34,7 +36,11 @@ import {
 } from "../schema/documents.js";
 import { users } from "../schema/identity.js";
 import { jobs } from "../schema/jobs.js";
-import { purchaseOrders } from "../schema/purchase-orders.js";
+import {
+  purchaseOrders,
+  purchaseOrderVersions,
+  sourceFiles,
+} from "../schema/purchase-orders.js";
 import { purchaseOrderStageTasks, statusValues } from "../schema/workflow.js";
 
 export class DocumentTemplateNotFoundError extends Error {}
@@ -366,11 +372,81 @@ export class DocumentRepository {
           };
         });
 
+      const sourceSnapshots: DocumentSourceFileSnapshot[] = [];
+      if (input.templateKey === "source-archive-v1") {
+        const sourceRows = await transaction
+          .select({
+            createdAt: sourceFiles.createdAt,
+            id: sourceFiles.id,
+            mediaType: sourceFiles.mediaType,
+            originalName: sourceFiles.originalName,
+            purchaseOrderId: purchaseOrderVersions.purchaseOrderId,
+            sha256: sourceFiles.sha256,
+            sizeBytes: sourceFiles.sizeBytes,
+            storageKey: sourceFiles.storageKey,
+            version: purchaseOrderVersions.version,
+          })
+          .from(purchaseOrderVersions)
+          .innerJoin(
+            sourceFiles,
+            eq(purchaseOrderVersions.sourceFileId, sourceFiles.id),
+          )
+          .where(inArray(purchaseOrderVersions.purchaseOrderId, ids));
+        const poById = new Map(poRows.map((row) => [row.id, row]));
+        const sourceById = new Map<string, DocumentSourceFileSnapshot>();
+        for (const row of sourceRows) {
+          const purchaseOrder = poById.get(row.purchaseOrderId);
+          if (!purchaseOrder) continue;
+          const existing = sourceById.get(row.id);
+          const mapping = {
+            batchNumber: purchaseOrder.batchNumber,
+            currentVersion: purchaseOrder.currentVersion,
+            poNumber: purchaseOrder.poNumber,
+            purchaseOrderId: purchaseOrder.id,
+            purchaseOrderState: purchaseOrder.state,
+            version: row.version,
+          };
+          if (existing) {
+            sourceById.set(row.id, {
+              ...existing,
+              mappings: [...existing.mappings, mapping],
+            });
+          } else {
+            sourceById.set(row.id, {
+              createdAt: row.createdAt.toISOString(),
+              customerCode: purchaseOrder.customerCode,
+              customerId: purchaseOrder.customerId,
+              customerName: purchaseOrder.customerName,
+              id: row.id,
+              mappings: [mapping],
+              mediaType: row.mediaType,
+              originalName: row.originalName,
+              sha256: row.sha256,
+              sizeBytes: row.sizeBytes,
+              storageKey: row.storageKey,
+            });
+          }
+        }
+        sourceSnapshots.push(
+          ...[...sourceById.values()]
+            .map((source) => ({
+              ...source,
+              mappings: [...source.mappings].sort(
+                (left, right) =>
+                  left.batchNumber.localeCompare(right.batchNumber, undefined, {
+                    numeric: true,
+                  }) || left.version - right.version,
+              ),
+            }))
+            .sort((left, right) => left.sha256.localeCompare(right.sha256)),
+        );
+      }
+
       const businessTemplate = ![
         "internal-progress-v1",
         "customer-progress-v1",
       ].includes(input.templateKey);
-      const preflight = businessTemplate
+      const businessPreflight = businessTemplate
         ? preflightBusinessDocument(
             input.templateKey as Exclude<
               DocumentTemplateKey,
@@ -386,6 +462,26 @@ export class DocumentRepository {
             })),
           )
         : { issues: [], ready: true };
+      const sourcePreflight =
+        input.templateKey === "source-archive-v1"
+          ? preflightSourceArchiveFiles(
+              ids,
+              new Set(
+                sourceSnapshots.flatMap(({ mappings }) =>
+                  mappings.map(({ purchaseOrderId }) => purchaseOrderId),
+                ),
+              ),
+              sourceSnapshots.reduce(
+                (total, { sizeBytes }) => total + sizeBytes,
+                0,
+              ),
+              1024 * 1024 * 1024,
+            )
+          : { issues: [], ready: true };
+      const preflight = {
+        issues: [...businessPreflight.issues, ...sourcePreflight.issues],
+        ready: businessPreflight.ready && sourcePreflight.ready,
+      };
       if (!preflight.ready) throw new DocumentPreflightError(preflight.issues);
 
       const [batch] = await transaction
@@ -397,6 +493,7 @@ export class DocumentRepository {
           filterSnapshot: {
             filters: input.filters,
             purchaseOrders: snapshots,
+            sourceFiles: sourceSnapshots,
           },
           requestedBy: actor.id,
           state: "queued",
@@ -476,6 +573,7 @@ export class DocumentRepository {
   async loadGeneration(id: string): Promise<{
     dataCutoffAt: Date;
     purchaseOrders: readonly DocumentPurchaseOrderSnapshot[];
+    sourceFiles: readonly DocumentSourceFileSnapshot[];
     templateKey: DocumentTemplateKey;
   }> {
     const [record] = await this.database
@@ -502,6 +600,10 @@ export class DocumentRepository {
       dataCutoffAt: record.dataCutoffAt,
       purchaseOrders:
         purchaseOrders as unknown as readonly DocumentPurchaseOrderSnapshot[],
+      sourceFiles: Array.isArray(record.filterSnapshot.sourceFiles)
+        ? (record.filterSnapshot
+            .sourceFiles as unknown as readonly DocumentSourceFileSnapshot[])
+        : [],
       templateKey: templateKey.data,
     };
   }

@@ -3,6 +3,7 @@ import type {
   PurchaseOrderDocumentData,
   TradeProfileData,
 } from "@po-flow/contracts";
+import type { Readable } from "node:stream";
 
 export type DocumentTemplateKey = ContractDocumentTemplateKey;
 
@@ -90,10 +91,46 @@ export interface GenerateBusinessWorkbookInput {
     | "yarn-calculation-v1";
 }
 
+export interface DocumentSourceMappingSnapshot {
+  batchNumber: string;
+  currentVersion: number;
+  poNumber: string;
+  purchaseOrderId: string;
+  purchaseOrderState: string;
+  version: number;
+}
+
+export interface DocumentSourceFileSnapshot {
+  createdAt: string;
+  customerCode: string;
+  customerId: string;
+  customerName: string;
+  id: string;
+  mappings: readonly DocumentSourceMappingSnapshot[];
+  mediaType: string;
+  originalName: string;
+  sha256: string;
+  sizeBytes: number;
+  storageKey: string;
+}
+
+export interface GenerateSourceArchiveInput {
+  batchId: string;
+  dataCutoffAt: string;
+  sourceFiles: readonly DocumentSourceFileSnapshot[];
+}
+
 export interface GeneratedWorkbook {
   buffer: Buffer;
   filename: string;
   mediaType: string;
+}
+
+export interface GeneratedSourceArchive {
+  completion: Promise<void>;
+  filename: string;
+  mediaType: "application/zip";
+  stream: Readable;
 }
 
 export interface ImportedCustomerComment {
