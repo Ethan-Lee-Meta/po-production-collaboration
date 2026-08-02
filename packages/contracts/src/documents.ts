@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { businessDocumentTemplateKeySchema } from "./business-documents.js";
+
 export const documentScopeSchema = z.enum(["single", "multi"]);
 export const documentCustomerPolicySchema = z.enum(["single", "mixed"]);
 export const documentAvailabilitySchema = z.enum([
@@ -27,13 +29,19 @@ export const progressDocumentTemplateKeySchema = z.enum([
   "customer-progress-v1",
 ]);
 
+export const documentTemplateKeySchema = z.union([
+  progressDocumentTemplateKeySchema,
+  businessDocumentTemplateKeySchema,
+]);
+
 export const createGenerationBatchSchema = z.object({
-  templateKey: progressDocumentTemplateKeySchema,
-  purchaseOrderIds: z.array(z.uuid()).min(1).max(500),
+  templateKey: documentTemplateKeySchema,
+  purchaseOrderIds: z.array(z.uuid()).min(1).max(2_000),
   filters: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type CreateGenerationBatch = z.infer<typeof createGenerationBatchSchema>;
+export type DocumentTemplateKey = z.infer<typeof documentTemplateKeySchema>;
 
 export const generationStateSchema = z.enum([
   "validating",

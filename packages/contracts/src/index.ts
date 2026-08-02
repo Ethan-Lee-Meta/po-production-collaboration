@@ -1,4 +1,5 @@
 export * from "./customers.js";
+export * from "./business-documents.js";
 export * from "./documents.js";
 export * from "./errors.js";
 export * from "./identity.js";
