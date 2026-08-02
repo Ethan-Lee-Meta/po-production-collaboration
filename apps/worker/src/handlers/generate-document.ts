@@ -1,5 +1,8 @@
 import type { ClaimedJob, DocumentRepository } from "@po-flow/database";
-import { generateProgressWorkbook } from "@po-flow/document-engine";
+import {
+  generateBusinessWorkbook,
+  generateProgressWorkbook,
+} from "@po-flow/document-engine";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 
 import type { JobHandler } from "../queue/worker.js";
@@ -27,12 +30,25 @@ export class GenerateDocumentHandler implements JobHandler {
     }
     await this.documents.markProcessing(id);
     const generation = await this.documents.loadGeneration(id);
-    const output = await generateProgressWorkbook({
+    if (generation.templateKey === "source-archive-v1") {
+      throw new Error("Source archive generator is not enabled");
+    }
+    const common = {
       batchId: id,
       dataCutoffAt: generation.dataCutoffAt.toISOString(),
       purchaseOrders: generation.purchaseOrders,
-      templateKey: generation.templateKey,
-    });
+    };
+    const output =
+      generation.templateKey === "internal-progress-v1" ||
+      generation.templateKey === "customer-progress-v1"
+        ? await generateProgressWorkbook({
+            ...common,
+            templateKey: generation.templateKey,
+          })
+        : await generateBusinessWorkbook({
+            ...common,
+            templateKey: generation.templateKey,
+          });
     const stored = await this.storage.storeGeneratedFile({
       batchId: id,
       buffer: output.buffer,
@@ -41,9 +57,9 @@ export class GenerateDocumentHandler implements JobHandler {
     try {
       await this.documents.markCompleted(id, {
         customerId:
-          generation.templateKey === "customer-progress-v1"
-            ? (generation.purchaseOrders[0]?.customerId ?? null)
-            : null,
+          generation.templateKey === "internal-progress-v1"
+            ? null
+            : (generation.purchaseOrders[0]?.customerId ?? null),
         filename: output.filename,
         mediaType: output.mediaType,
         ...stored,

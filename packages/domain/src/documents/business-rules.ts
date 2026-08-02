@@ -23,8 +23,11 @@ export interface BusinessYarnLine {
 
 export interface BusinessPurchaseOrderDocumentData {
   cartonCount?: number | null;
+  companyProfileId?: string | null;
+  consigneeProfileId?: string | null;
   countryOfOrigin?: string | null;
   currency?: string | null;
+  customerProfileId?: string | null;
   customsCurrency?: string | null;
   customsDescription?: string | null;
   customsUnitPrice?: string | null;
@@ -285,6 +288,8 @@ export function preflightBusinessDocument(
 
   if (templateKey === "commercial-invoice-v1") {
     addMissingIssues(issues, purchaseOrders, [
+      "companyProfileId",
+      "customerProfileId",
       "currency",
       "unitPrice",
       "incoterm",
@@ -295,6 +300,8 @@ export function preflightBusinessDocument(
   }
   if (templateKey === "packing-list-v1") {
     addMissingIssues(issues, purchaseOrders, [
+      "companyProfileId",
+      "customerProfileId",
       "cartonCount",
       "netWeightKg",
       "grossWeightKg",
@@ -304,6 +311,8 @@ export function preflightBusinessDocument(
   }
   if (templateKey === "customs-invoice-v1") {
     addMissingIssues(issues, purchaseOrders, [
+      "companyProfileId",
+      "customerProfileId",
       "customsCurrency",
       "customsDescription",
       "customsUnitPrice",

@@ -11,7 +11,10 @@ import {
   seedCustomers,
   seedDocumentTemplates,
 } from "@po-flow/database";
-import { generateProgressWorkbook } from "@po-flow/document-engine";
+import {
+  generateBusinessWorkbook,
+  generateProgressWorkbook,
+} from "@po-flow/document-engine";
 import { LocalFileStorage } from "@po-flow/file-storage";
 import ExcelJS from "exceljs";
 import type { FastifyInstance } from "fastify";
@@ -287,14 +290,47 @@ describeWithDatabase("document generation API", () => {
     expect(missing.statusCode).toBe(200);
     expect(missing.json()).toMatchObject({ ready: false });
 
+    const company = await app.inject({
+      method: "POST",
+      url: "/api/v1/trade-profiles",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        customerId: null,
+        data: {
+          address: "Dongguan, China",
+          countryCode: "CN",
+          legalName: "Factory Ltd",
+        },
+        kind: "company",
+      },
+    });
+    const customer = await app.inject({
+      method: "POST",
+      url: "/api/v1/trade-profiles",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        customerId: wallisId,
+        data: {
+          address: "London, United Kingdom",
+          countryCode: "GB",
+          legalName: "Wallis Retail Ltd",
+        },
+        kind: "customer",
+      },
+    });
+    expect(company.statusCode).toBe(201);
+    expect(customer.statusCode).toBe(201);
+
     const updated = await app.inject({
       method: "PUT",
       url: `/api/v1/purchase-orders/${purchaseOrderId}/document-data`,
       headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
       payload: {
         data: {
+          companyProfileId: company.json().id,
           countryOfOrigin: "CN",
           currency: "GBP",
+          customerProfileId: customer.json().id,
           hsCode: "61102000",
           incoterm: "FOB",
           unitPrice: "12.34",
@@ -319,6 +355,34 @@ describeWithDatabase("document generation API", () => {
     });
     expect(ready.statusCode).toBe(200);
     expect(ready.json()).toEqual({ issues: [], ready: true });
+
+    const queued = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        filters: { customerId: wallisId },
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "commercial-invoice-v1",
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    const repository = new DocumentRepository(connection.db);
+    const generation = await repository.loadGeneration(queued.json().id);
+    expect(generation.purchaseOrders[0]).toMatchObject({
+      documentDataVersion: 1,
+      tradeProfiles: expect.arrayContaining([
+        expect.objectContaining({ kind: "company" }),
+        expect.objectContaining({ kind: "customer" }),
+      ]),
+    });
+    const workbook = await generateBusinessWorkbook({
+      batchId: queued.json().id,
+      dataCutoffAt: generation.dataCutoffAt.toISOString(),
+      purchaseOrders: generation.purchaseOrders,
+      templateKey: "commercial-invoice-v1",
+    });
+    expect(workbook.buffer.subarray(0, 2).toString()).toBe("PK");
 
     const stale = await app.inject({
       method: "PUT",

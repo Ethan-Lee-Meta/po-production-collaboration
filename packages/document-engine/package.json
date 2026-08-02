@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@po-flow/contracts": "workspace:*",
+    "@po-flow/domain": "workspace:*",
     "exceljs": "catalog:"
   }
 }

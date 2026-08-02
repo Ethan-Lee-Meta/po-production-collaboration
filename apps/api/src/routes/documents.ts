@@ -4,6 +4,7 @@ import { createGenerationBatchSchema } from "@po-flow/contracts";
 import {
   CommentImportValidationError,
   DocumentMixedCustomerError,
+  DocumentPreflightError,
   DocumentPurchaseOrderNotFoundError,
   type DocumentRepository,
   DocumentTemplateNotFoundError,
@@ -115,7 +116,14 @@ function mapGenerationError(error: unknown): never {
   if (error instanceof DocumentMixedCustomerError) {
     throw applicationError(
       "VALIDATION_ERROR",
-      "客户进度表不能混合不同客户，请只选择一个客户。",
+      "该文件不能混合不同客户，请只选择一个客户。",
+      400,
+    );
+  }
+  if (error instanceof DocumentPreflightError) {
+    throw applicationError(
+      "DOCUMENT_SELECTION_INVALID",
+      error.message || "业务资料不完整，无法生成文件。",
       400,
     );
   }

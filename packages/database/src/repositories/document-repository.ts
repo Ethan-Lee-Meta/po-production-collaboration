@@ -1,4 +1,8 @@
-import type { CreateGenerationBatch } from "@po-flow/contracts";
+import {
+  type CreateGenerationBatch,
+  documentTemplateKeySchema,
+  purchaseOrderDocumentDataSchema,
+} from "@po-flow/contracts";
 import type {
   DocumentCommentSnapshot,
   DocumentFieldSnapshot,
@@ -7,10 +11,18 @@ import type {
   DocumentTemplateKey,
   ImportedCustomerComment,
 } from "@po-flow/document-engine";
+import {
+  type BusinessDocumentPreflightIssue,
+  preflightBusinessDocument,
+} from "@po-flow/domain";
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
+import {
+  purchaseOrderDocumentData,
+  tradeProfiles,
+} from "../schema/business-documents.js";
 import { customers } from "../schema/customers.js";
 import {
   commentImportBatches,
@@ -31,6 +43,11 @@ export class DocumentMixedCustomerError extends Error {}
 export class GenerationBatchNotFoundError extends Error {}
 export class GeneratedFileNotFoundError extends Error {}
 export class CommentImportValidationError extends Error {}
+export class DocumentPreflightError extends Error {
+  constructor(readonly issues: readonly BusinessDocumentPreflightIssue[]) {
+    super(issues.map(({ message }) => message).join("；"));
+  }
+}
 
 export interface DocumentActor {
   id: string;
@@ -85,6 +102,13 @@ export class DocumentRepository {
         .orderBy(desc(documentTemplates.version))
         .limit(1);
       if (!template) throw new DocumentTemplateNotFoundError();
+      const maxPurchaseOrders =
+        typeof template.rules.maxPurchaseOrders === "number"
+          ? template.rules.maxPurchaseOrders
+          : 500;
+      if (ids.length > maxPurchaseOrders) {
+        throw new DocumentPurchaseOrderNotFoundError();
+      }
 
       const poRows = await transaction
         .select({
@@ -100,6 +124,9 @@ export class DocumentRepository {
           colorOriginal: purchaseOrders.colorOriginal,
           colorZh: purchaseOrders.colorZh,
           destinationCountry: purchaseOrders.destinationCountry,
+          destinationAddress: purchaseOrders.destinationAddress,
+          currency: purchaseOrders.currency,
+          unitPrice: purchaseOrders.unitPrice,
           freightMethodOriginal: purchaseOrders.freightMethodOriginal,
           freightMethodZh: purchaseOrders.freightMethodZh,
           orderedQuantity: purchaseOrders.orderedQuantity,
@@ -119,10 +146,11 @@ export class DocumentRepository {
       const customerScope = [
         ...new Set(poRows.map(({ customerId }) => customerId)),
       ];
-      if (
-        input.templateKey === "customer-progress-v1" &&
-        customerScope.length !== 1
-      ) {
+      const singleCustomerTemplate = ![
+        "internal-progress-v1",
+        "source-archive-v1",
+      ].includes(input.templateKey);
+      if (singleCustomerTemplate && customerScope.length !== 1) {
         throw new DocumentMixedCustomerError();
       }
 
@@ -165,6 +193,37 @@ export class DocumentRepository {
         .from(comments)
         .where(inArray(comments.purchaseOrderId, ids))
         .orderBy(comments.createdAt);
+      const documentDataRows = await transaction
+        .select()
+        .from(purchaseOrderDocumentData)
+        .where(inArray(purchaseOrderDocumentData.purchaseOrderId, ids));
+      const documentDataByPo = new Map(
+        documentDataRows.map((row) => [row.purchaseOrderId, row]),
+      );
+      const profileIds = new Set<string>();
+      for (const row of poRows) {
+        const data =
+          documentDataByPo.get(row.id)?.data ??
+          purchaseOrderDocumentDataSchema.parse({
+            currency: row.currency,
+            unitPrice: row.unitPrice,
+          });
+        for (const id of [
+          data.companyProfileId,
+          data.customerProfileId,
+          data.consigneeProfileId,
+        ]) {
+          if (id) profileIds.add(id);
+        }
+      }
+      const profileRows =
+        profileIds.size > 0
+          ? await transaction
+              .select()
+              .from(tradeProfiles)
+              .where(inArray(tradeProfiles.id, [...profileIds]))
+          : [];
+      const profileById = new Map(profileRows.map((row) => [row.id, row]));
 
       const tasksByPo = new Map<string, DocumentTaskSnapshot[]>();
       for (const row of taskRows) {
@@ -212,23 +271,127 @@ export class DocumentRepository {
             numeric: true,
           }),
         )
-        .map((row) => ({
-          ...row,
-          comments: commentsByPo.get(row.id) ?? [],
-          fields: fieldsByPo.get(row.id) ?? [],
-          tasks: (tasksByPo.get(row.id) ?? []).sort(
-            (left, right) => left.sequence - right.sequence,
-          ),
-          updatedAt: row.updatedAt.toISOString(),
-        }));
+        .map((row) => {
+          const storedData = documentDataByPo.get(row.id);
+          const baseData =
+            storedData?.data ??
+            purchaseOrderDocumentDataSchema.parse({
+              currency: row.currency,
+              unitPrice: row.unitPrice,
+            });
+          const validProfile = (
+            id: string | null,
+            kind: "company" | "customer" | "consignee",
+          ) => {
+            if (!id) return null;
+            const candidate = profileById.get(id);
+            if (
+              !candidate ||
+              !candidate.active ||
+              candidate.kind !== kind ||
+              (kind === "company"
+                ? candidate.customerId !== null
+                : candidate.customerId !== row.customerId)
+            ) {
+              return null;
+            }
+            return candidate.id;
+          };
+          const documentData = purchaseOrderDocumentDataSchema.parse({
+            ...baseData,
+            companyProfileId: validProfile(
+              baseData.companyProfileId,
+              "company",
+            ),
+            consigneeProfileId: validProfile(
+              baseData.consigneeProfileId,
+              "consignee",
+            ),
+            customerProfileId: validProfile(
+              baseData.customerProfileId,
+              "customer",
+            ),
+          });
+          const referencedProfiles = [
+            documentData.companyProfileId,
+            documentData.customerProfileId,
+            documentData.consigneeProfileId,
+          ].flatMap((id) => {
+            const candidate = id ? profileById.get(id) : undefined;
+            return candidate
+              ? [
+                  {
+                    data: candidate.data,
+                    id: candidate.id,
+                    kind: candidate.kind as
+                      | "company"
+                      | "customer"
+                      | "consignee",
+                    version: candidate.version,
+                  },
+                ]
+              : [];
+          });
+          return {
+            batchNumber: row.batchNumber,
+            colorOriginal: row.colorOriginal,
+            colorZh: row.colorZh,
+            currentVersion: row.currentVersion,
+            customerCode: row.customerCode,
+            customerId: row.customerId,
+            customerName: row.customerName,
+            customerStyle: row.customerStyle,
+            descriptionOriginal: row.descriptionOriginal,
+            descriptionZh: row.descriptionZh,
+            destinationAddress: row.destinationAddress,
+            destinationCountry: row.destinationCountry,
+            documentData,
+            documentDataVersion: storedData?.version ?? 0,
+            exFactoryDate: row.exFactoryDate,
+            extraData: row.extraData,
+            freightMethodOriginal: row.freightMethodOriginal,
+            freightMethodZh: row.freightMethodZh,
+            id: row.id,
+            orderDate: row.orderDate,
+            orderedQuantity: row.orderedQuantity,
+            poNumber: row.poNumber,
+            state: row.state,
+            comments: commentsByPo.get(row.id) ?? [],
+            fields: fieldsByPo.get(row.id) ?? [],
+            tasks: (tasksByPo.get(row.id) ?? []).sort(
+              (left, right) => left.sequence - right.sequence,
+            ),
+            tradeProfiles: referencedProfiles,
+            updatedAt: row.updatedAt.toISOString(),
+          };
+        });
+
+      const businessTemplate = ![
+        "internal-progress-v1",
+        "customer-progress-v1",
+      ].includes(input.templateKey);
+      const preflight = businessTemplate
+        ? preflightBusinessDocument(
+            input.templateKey as Exclude<
+              DocumentTemplateKey,
+              "internal-progress-v1" | "customer-progress-v1"
+            >,
+            snapshots.map((purchaseOrder) => ({
+              customerId: purchaseOrder.customerId,
+              destinationCountry: purchaseOrder.destinationCountry,
+              documentData: purchaseOrder.documentData ?? {},
+              id: purchaseOrder.id,
+              orderedQuantity: purchaseOrder.orderedQuantity,
+              state: purchaseOrder.state,
+            })),
+          )
+        : { issues: [], ready: true };
+      if (!preflight.ready) throw new DocumentPreflightError(preflight.issues);
 
       const [batch] = await transaction
         .insert(generationBatches)
         .values({
-          customerId:
-            input.templateKey === "customer-progress-v1"
-              ? customerScope[0]
-              : null,
+          customerId: singleCustomerTemplate ? customerScope[0] : null,
           customerScope,
           dataCutoffAt: now,
           filterSnapshot: {
@@ -241,6 +404,7 @@ export class DocumentRepository {
           validationResult: {
             customerCount: customerScope.length,
             purchaseOrderCount: snapshots.length,
+            issues: preflight.issues,
             valid: true,
           },
         })
@@ -260,10 +424,7 @@ export class DocumentRepository {
       await transaction.insert(auditEvents).values({
         action: "document.generation_requested",
         actorId: actor.id,
-        customerId:
-          input.templateKey === "customer-progress-v1"
-            ? customerScope[0]
-            : null,
+        customerId: singleCustomerTemplate ? customerScope[0] : null,
         entityId: batch.id,
         entityType: "generation_batch",
         newValue: {
@@ -335,17 +496,13 @@ export class DocumentRepository {
     if (!Array.isArray(purchaseOrders)) {
       throw new Error("Generation batch has no frozen PO snapshot");
     }
-    if (
-      record.templateKey !== "internal-progress-v1" &&
-      record.templateKey !== "customer-progress-v1"
-    ) {
-      throw new DocumentTemplateNotFoundError();
-    }
+    const templateKey = documentTemplateKeySchema.safeParse(record.templateKey);
+    if (!templateKey.success) throw new DocumentTemplateNotFoundError();
     return {
       dataCutoffAt: record.dataCutoffAt,
       purchaseOrders:
         purchaseOrders as unknown as readonly DocumentPurchaseOrderSnapshot[],
-      templateKey: record.templateKey,
+      templateKey: templateKey.data,
     };
   }
 

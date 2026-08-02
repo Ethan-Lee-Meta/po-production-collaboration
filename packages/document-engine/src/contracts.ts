@@ -1,6 +1,17 @@
-export type DocumentTemplateKey =
-  | "internal-progress-v1"
-  | "customer-progress-v1";
+import type {
+  DocumentTemplateKey as ContractDocumentTemplateKey,
+  PurchaseOrderDocumentData,
+  TradeProfileData,
+} from "@po-flow/contracts";
+
+export type DocumentTemplateKey = ContractDocumentTemplateKey;
+
+export interface DocumentTradeProfileSnapshot {
+  data: TradeProfileData;
+  id: string;
+  kind: "company" | "customer" | "consignee";
+  version: number;
+}
 
 export interface DocumentTaskSnapshot {
   completedAt: string | null;
@@ -43,6 +54,9 @@ export interface DocumentPurchaseOrderSnapshot {
   descriptionOriginal: string | null;
   descriptionZh: string;
   destinationCountry: string;
+  destinationAddress?: string | null;
+  documentData?: PurchaseOrderDocumentData;
+  documentDataVersion?: number;
   exFactoryDate: string;
   extraData: Record<string, unknown>;
   fields: readonly DocumentFieldSnapshot[];
@@ -54,6 +68,7 @@ export interface DocumentPurchaseOrderSnapshot {
   poNumber: string;
   state: string;
   tasks: readonly DocumentTaskSnapshot[];
+  tradeProfiles?: readonly DocumentTradeProfileSnapshot[];
   updatedAt: string;
 }
 
@@ -61,7 +76,18 @@ export interface GenerateProgressWorkbookInput {
   batchId: string;
   dataCutoffAt: string;
   purchaseOrders: readonly DocumentPurchaseOrderSnapshot[];
-  templateKey: DocumentTemplateKey;
+  templateKey: "internal-progress-v1" | "customer-progress-v1";
+}
+
+export interface GenerateBusinessWorkbookInput {
+  batchId: string;
+  dataCutoffAt: string;
+  purchaseOrders: readonly DocumentPurchaseOrderSnapshot[];
+  templateKey:
+    | "commercial-invoice-v1"
+    | "packing-list-v1"
+    | "customs-invoice-v1"
+    | "yarn-calculation-v1";
 }
 
 export interface GeneratedWorkbook {

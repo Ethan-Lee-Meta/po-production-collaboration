@@ -17,11 +17,13 @@ function purchaseOrder(
     destinationCountry: "GB",
     documentData: {
       cartonCount: 10,
+      companyProfileId: "company-profile",
       countryOfOrigin: "CN",
       currency: "USD",
       grossWeightKg: "120",
       hsCode: "61102000",
       incoterm: "FOB",
+      customerProfileId: "customer-profile",
       netWeightKg: "110",
       packingLines: [{ cartonFrom: 1, cartonTo: 10, quantity: 100 }],
       unitPrice: "12.3456",
