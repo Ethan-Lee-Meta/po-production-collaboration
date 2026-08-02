@@ -1435,6 +1435,10 @@ svg {
   color: var(--muted);
   font-size: 8px;
 }
+.field-ledger .field-inactive {
+  opacity: 0.52;
+  background: #efede6;
+}
 
 .import-workspace {
   display: grid;

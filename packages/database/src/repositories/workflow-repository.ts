@@ -31,6 +31,7 @@ import { purchaseOrders } from "../schema/purchase-orders.js";
 import {
   purchaseOrderStageTasks,
   purchaseOrderWorkflowSnapshots,
+  specialProcessDecisions,
   statusValues,
   workflowResponsibilityAssignments,
   workflowTemplates,
@@ -419,6 +420,89 @@ export class WorkflowRepository {
 
   async listAllTasks(filters: WorkflowTaskFilters) {
     return this.listTasks(filters);
+  }
+
+  async findPurchaseOrderProgress(purchaseOrderId: string) {
+    const tasks = await this.database
+      .select(taskSelection)
+      .from(purchaseOrderStageTasks)
+      .innerJoin(
+        purchaseOrders,
+        eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrders.id),
+      )
+      .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+      .leftJoin(users, eq(purchaseOrderStageTasks.assigneeUserId, users.id))
+      .where(eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId))
+      .orderBy(asc(purchaseOrderStageTasks.sequence));
+    const firstTask = tasks[0];
+    if (!firstTask) {
+      return null;
+    }
+    const [snapshot] = await this.database
+      .select({ definition: purchaseOrderWorkflowSnapshots.definition })
+      .from(purchaseOrderWorkflowSnapshots)
+      .where(
+        eq(purchaseOrderWorkflowSnapshots.id, firstTask.workflowSnapshotId),
+      )
+      .limit(1);
+    if (!snapshot) {
+      throw new Error("Workflow tasks have no snapshot");
+    }
+    const definition = snapshot.definition as WorkflowSnapshotDefinition;
+    const values = await this.database
+      .select()
+      .from(statusValues)
+      .where(eq(statusValues.workflowSnapshotId, firstTask.workflowSnapshotId));
+    const valueByField = new Map(
+      values.map((value) => [`${value.stageKey}:${value.fieldKey}`, value]),
+    );
+    const [decision] = await this.database
+      .select({
+        frontRequired: specialProcessDecisions.frontRequired,
+        backRequired: specialProcessDecisions.backRequired,
+        reason: specialProcessDecisions.reason,
+        version: specialProcessDecisions.version,
+        decidedAt: specialProcessDecisions.decidedAt,
+      })
+      .from(specialProcessDecisions)
+      .where(
+        eq(
+          specialProcessDecisions.workflowSnapshotId,
+          firstTask.workflowSnapshotId,
+        ),
+      )
+      .limit(1);
+    return {
+      purchaseOrder: {
+        id: firstTask.purchaseOrderId,
+        customerId: firstTask.customerId,
+        customerCode: firstTask.customerCode,
+        customerName: firstTask.customerName,
+        poNumber: firstTask.poNumber,
+        batchNumber: firstTask.batchNumber,
+        customerStyle: firstTask.customerStyle,
+        descriptionZh: firstTask.descriptionZh,
+        colorZh: firstTask.colorZh,
+        destinationCountry: firstTask.destinationCountry,
+        orderedQuantity: firstTask.orderedQuantity,
+        exFactoryDate: firstTask.exFactoryDate,
+        state: firstTask.purchaseOrderState,
+      },
+      specialProcessDecision: decision ?? null,
+      tasks: tasks.map((task) => ({
+        ...task,
+        canEdit: false,
+        fields: definition.fields
+          .filter((field) => field.stageKey === task.stageKey)
+          .map((field) => ({
+            ...field,
+            applicable:
+              field.variant === "all" ||
+              field.variant === task.assignmentVariant,
+            status: valueByField.get(`${field.stageKey}:${field.key}`) ?? null,
+          })),
+      })),
+    };
   }
 
   private async listTasks(filters: WorkflowTaskFilters, scope?: SQL) {

@@ -121,12 +121,39 @@ export interface WorkflowField {
   type: "text" | "number" | "boolean" | "date" | "datetime" | "image";
   required: boolean;
   unit?: string;
+  applicable?: boolean;
   status: StatusValue | null;
 }
 
 export interface WorkflowTaskDetail extends WorkflowTask {
   canEdit: boolean;
   fields: WorkflowField[];
+}
+
+export interface PurchaseOrderProgress {
+  purchaseOrder: {
+    id: string;
+    customerId: string;
+    customerCode: string;
+    customerName: string;
+    poNumber: string;
+    batchNumber: string;
+    customerStyle: string;
+    descriptionZh: string;
+    colorZh: string;
+    destinationCountry: string;
+    orderedQuantity: number;
+    exFactoryDate: string;
+    state: PurchaseOrderState;
+  };
+  specialProcessDecision: {
+    frontRequired: boolean;
+    backRequired: boolean;
+    reason: string | null;
+    version: number;
+    decidedAt: string;
+  } | null;
+  tasks: WorkflowTaskDetail[];
 }
 
 export interface SourceFileRecord {

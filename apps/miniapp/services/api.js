@@ -52,4 +52,7 @@ module.exports = {
   post(path, data) {
     return request(path, { method: "POST", data });
   },
+  put(path, data) {
+    return request(path, { method: "PUT", data });
+  },
 };

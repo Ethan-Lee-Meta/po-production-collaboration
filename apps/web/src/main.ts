@@ -623,16 +623,12 @@ function bindProgressButtons(): void {
 }
 
 async function showProgressDetail(poId: string): Promise<void> {
-  const taskRows = state.tasks
-    .filter((task) => task.purchaseOrderId === poId)
-    .sort((a, b) => a.sequence - b.sequence);
   const root = modal(
     '<aside class="drawer progress-drawer"><div class="drawer-loading"><span></span>正在合并 53 个状态...</div></aside>',
   );
   try {
-    const details = await Promise.all(
-      taskRows.map((task) => api.task(task.id)),
-    );
+    const progress = await api.purchaseOrderProgress(poId);
+    const details = progress.tasks;
     const first = details[0];
     const drawer = root.querySelector<HTMLElement>(".drawer");
     if (!first || !drawer) return;
@@ -640,7 +636,7 @@ async function showProgressDetail(poId: string): Promise<void> {
       (total, task) => total + task.fields.length,
       0,
     );
-    drawer.innerHTML = `<header class="drawer-head progress-drawer-head"><div><p>${escapeHtml(first.customerCode)} · ${escapeHtml(first.customerName)}</p><h2>${escapeHtml(first.batchNumber)} · ${escapeHtml(first.poNumber)}</h2><span>${escapeHtml(first.customerStyle)} · ${formatQuantity(first.orderedQuantity)} 件 · ${formatDate(first.exFactoryDate)} 出货</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header><div class="progress-summary"><div><small>生产节点</small><strong>${details.length}</strong></div><div><small>状态字段</small><strong>${fieldCount}</strong></div><div><small>已完成节点</small><strong>${details.filter((task) => ["complete", "closed", "skipped"].includes(task.state)).length}</strong></div></div><div class="stage-sections">${details.map((task) => `<section class="stage-section"><header><span>${String(task.sequence).padStart(2, "0")}</span><div><h3>${escapeHtml(task.stageLabel)}</h3><p>${escapeHtml(task.assigneeName ?? "未分配")} · ${progressStateLabel[task.state]}</p></div><strong>${formatQuantity(task.releasedQuantity)} / ${formatQuantity(task.orderedQuantity)}</strong></header><div class="field-ledger">${task.fields.map((field) => `<div><span>${escapeHtml(field.column)}</span><b>${escapeHtml(field.label)}</b><strong>${fieldValue(field)}</strong><small>${formatDateTime(field.status?.updatedAt)}</small></div>`).join("")}</div></section>`).join("")}</div>`;
+    drawer.innerHTML = `<header class="drawer-head progress-drawer-head"><div><p>${escapeHtml(first.customerCode)} · ${escapeHtml(first.customerName)}</p><h2>${escapeHtml(first.batchNumber)} · ${escapeHtml(first.poNumber)}</h2><span>${escapeHtml(first.customerStyle)} · ${formatQuantity(first.orderedQuantity)} 件 · ${formatDate(first.exFactoryDate)} 出货</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header><div class="progress-summary"><div><small>生产节点</small><strong>${details.length}</strong></div><div><small>状态字段</small><strong>${fieldCount}</strong></div><div><small>已完成节点</small><strong>${details.filter((task) => ["complete", "closed", "skipped"].includes(task.state)).length}</strong></div></div><div class="stage-sections">${details.map((task) => `<section class="stage-section"><header><span>${String(task.sequence).padStart(2, "0")}</span><div><h3>${escapeHtml(task.stageLabel)}</h3><p>${escapeHtml(task.assigneeName ?? "未分配")} · ${progressStateLabel[task.state]}</p></div><strong>${formatQuantity(task.releasedQuantity)} / ${formatQuantity(task.orderedQuantity)}</strong></header><div class="field-ledger">${task.fields.map((field) => `<div class="${field.applicable === false ? "field-inactive" : ""}"><span>${escapeHtml(field.column)}</span><b>${escapeHtml(field.label)}</b><strong>${field.applicable === false ? "本批号不适用" : fieldValue(field)}</strong><small>${field.applicable === false ? "保留原表列" : formatDateTime(field.status?.updatedAt)}</small></div>`).join("")}</div></section>`).join("")}</div>`;
     drawer
       .querySelector("[data-action=close-overlay]")
       ?.addEventListener("click", closeModal);

@@ -57,6 +57,60 @@
   background: #173a40;
 }
 
+.filter-toggle {
+  margin: 18rpx 0 0;
+  padding: 0;
+  color: #75807d;
+  background: transparent;
+  font-size: 20rpx;
+  text-align: left;
+}
+
+.task-filters {
+  margin-top: 15rpx;
+  padding: 22rpx;
+  border: 2rpx solid #d8d3c6;
+  background: #fffdf8;
+}
+
+.task-filters picker view {
+  padding: 20rpx;
+  border: 2rpx solid #d8d3c6;
+  color: #536360;
+  font-size: 21rpx;
+}
+
+.task-filters > view {
+  display: flex;
+  gap: 12rpx;
+  margin-top: 14rpx;
+}
+
+.task-filters input {
+  flex: 1;
+  height: 70rpx;
+  padding: 0 16rpx;
+  background: #ebe8df;
+  font-size: 22rpx;
+}
+
+.task-filters > view button {
+  width: 110rpx;
+  margin: 0;
+  color: white;
+  background: #173a40;
+  font-size: 21rpx;
+}
+
+.task-filters .reset-filter {
+  width: auto;
+  margin: 14rpx 0 0 auto;
+  padding: 0;
+  color: #75807d;
+  background: transparent;
+  font-size: 19rpx;
+}
+
 .task-list {
   display: flex;
   flex-direction: column;

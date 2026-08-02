@@ -15,3 +15,7 @@ backups/
 # Editors
 .idea/
 .vscode/
+
+# WeChat developer-specific settings and production endpoint overrides
+apps/miniapp/config.local.js
+apps/miniapp/project.private.config.json

@@ -229,6 +229,20 @@ export async function progressRoutes(
     },
   );
 
+  app.get<{ Params: unknown }>(
+    "/purchase-orders/:id/progress",
+    { preHandler: readGuards },
+    async (request) => {
+      const params = parse(idParamsSchema, request.params);
+      const progress =
+        await options.workflowRepository.findPurchaseOrderProgress(params.id);
+      if (!progress) {
+        return mapProgressError(new ProgressTaskNotFoundError());
+      }
+      return progress;
+    },
+  );
+
   app.patch<{ Params: unknown; Body: unknown }>(
     "/workflow-tasks/:id/fields/:fieldKey",
     { preHandler: writeGuards },

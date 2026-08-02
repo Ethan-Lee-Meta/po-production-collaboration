@@ -2,6 +2,8 @@
   "pages": [
     "pages/tasks/index",
     "pages/task/index",
+    "pages/pos/index",
+    "pages/po/index",
     "pages/profile/index",
     "pages/login/index"
   ],
@@ -19,9 +21,15 @@
     "borderStyle": "white",
     "list": [
       { "pagePath": "pages/tasks/index", "text": "任务" },
+      { "pagePath": "pages/pos/index", "text": "PO 查询" },
       { "pagePath": "pages/profile/index", "text": "我的" }
     ]
   },
+  "networkTimeout": {
+    "request": 15000,
+    "uploadFile": 30000
+  },
+  "lazyCodeLoading": "requiredComponents",
   "style": "v2",
   "sitemapLocation": "sitemap.json"
 }

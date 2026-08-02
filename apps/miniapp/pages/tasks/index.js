@@ -1,6 +1,6 @@
 const api = require("../../services/api");
 const session = require("../../services/session");
-const { progressPercent } = require("../../services/task-domain");
+const { buildQuery, progressPercent } = require("../../services/task-domain");
 
 const buckets = [
   { key: "ready", label: "可处理" },
@@ -13,19 +13,26 @@ Page({
     buckets,
     activeBucket: "ready",
     user: null,
+    customers: [{ id: "", label: "全部客户" }],
+    customerIndex: 0,
+    keyword: "",
+    filtersOpen: false,
     tasks: [],
     loading: true,
     error: "",
   },
 
-  onShow() {
+  async onShow() {
     const user = session.getUser();
     if (!user) {
       wx.reLaunch({ url: "/pages/login/index" });
       return;
     }
     this.setData({ user });
-    this.loadTasks();
+    if (this.data.customers.length === 1) {
+      await this.loadCustomers();
+    }
+    await this.loadTasks();
   },
 
   onPullDownRefresh() {
@@ -39,13 +46,55 @@ Page({
     this.loadTasks();
   },
 
+  toggleFilters() {
+    this.setData({ filtersOpen: !this.data.filtersOpen });
+  },
+
+  bindKeyword(event) {
+    this.setData({ keyword: event.detail.value });
+  },
+
+  selectCustomer(event) {
+    this.setData({ customerIndex: Number(event.detail.value) });
+    this.loadTasks();
+  },
+
+  resetFilters() {
+    this.setData({ customerIndex: 0, keyword: "" });
+    this.loadTasks();
+  },
+
+  async loadCustomers() {
+    try {
+      const response = await api.get("/customers");
+      this.setData({
+        customers: [
+          { id: "", label: "全部客户" },
+          ...response.items.map((customer) => ({
+            id: customer.id,
+            label: `${customer.code} · ${customer.name}`,
+          })),
+        ],
+      });
+    } catch (error) {
+      this.setData({ error: error.message });
+    }
+  },
+
   async loadTasks() {
     this.setData({ loading: true, error: "" });
     try {
       const isAdmin = this.data.user?.roles?.includes("administrator");
       const scope = isAdmin ? "all" : "mine";
+      const customer = this.data.customers[this.data.customerIndex];
       const response = await api.get(
-        `/workflow-tasks?scope=${scope}&bucket=${this.data.activeBucket}&limit=100`,
+        `/workflow-tasks${buildQuery({
+          scope,
+          bucket: this.data.activeBucket,
+          customerId: customer?.id,
+          keyword: this.data.keyword.trim(),
+          limit: 100,
+        })}`,
       );
       const tasks = response.items.map((task) => ({
         ...task,

@@ -147,6 +147,17 @@
   font-size: 29rpx;
 }
 
+.field-input-line picker {
+  flex: 1;
+}
+
+.date-picker {
+  min-height: 70rpx;
+  border-bottom: 2rpx solid #b9b3a5;
+  font-size: 27rpx;
+  line-height: 70rpx;
+}
+
 .field-input-line > text {
   color: #75807d;
   font-size: 21rpx;

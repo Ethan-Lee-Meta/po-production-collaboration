@@ -1,0 +1,26 @@
+.pos-page { padding-top: 42rpx; }
+.pos-head { display: flex; align-items: flex-end; justify-content: space-between; }
+.pos-head > view { display: flex; flex-direction: column; }
+.pos-title { margin-top: 14rpx; font-size: 62rpx; line-height: 1.1; }
+.pos-count { color: #173a40; font-size: 68rpx; }
+.po-filters { margin-top: 40rpx; padding: 24rpx; border: 2rpx solid #d8d3c6; background: #fffdf8; }
+.search-line { display: flex; gap: 14rpx; }
+.search-line input { flex: 1; height: 72rpx; padding: 0 18rpx; background: #ebe8df; font-size: 24rpx; }
+.search-line button { width: 120rpx; margin: 0; color: white; background: #173a40; font-size: 23rpx; }
+.picker-line { display: grid; grid-template-columns: 1.3fr 1fr auto; gap: 12rpx; margin-top: 18rpx; }
+.picker-line picker view { overflow: hidden; padding: 20rpx; border: 2rpx solid #d8d3c6; color: #536360; font-size: 21rpx; text-overflow: ellipsis; white-space: nowrap; }
+.picker-line button { width: auto; margin: 0; padding: 0 16rpx; color: #75807d; background: transparent; font-size: 20rpx; }
+.po-list { display: flex; flex-direction: column; gap: 22rpx; margin-top: 26rpx; }
+.po-card { padding: 28rpx; border: 2rpx solid #d8d3c6; color: #18292c; background: #fffdf8; text-align: left; }
+.po-card-top, .po-card-foot { display: flex; align-items: center; justify-content: space-between; }
+.customer-code { padding: 7rpx 11rpx; color: white; background: #b47a27; font-size: 18rpx; }
+.po-state { padding: 7rpx 13rpx; background: #ebe8df; font-size: 19rpx; }
+.state-active { color: #205c50; background: #dce9df; }
+.state-cancelled { color: #9b3b31; background: #f2dcd8; }
+.state-review { color: #805118; background: #f3dfb8; }
+.po-number, .po-description, .po-style { display: block; }
+.po-number { margin-top: 24rpx; font-size: 33rpx; font-weight: 700; }
+.po-description { margin-top: 14rpx; font-size: 26rpx; }
+.po-style { margin-top: 10rpx; color: #75807d; font-size: 20rpx; }
+.po-card-foot { margin-top: 25rpx; padding-top: 20rpx; border-top: 2rpx solid #e5e1d6; color: #75807d; font-size: 20rpx; }
+.po-card-foot text:last-child { color: #173a40; font-weight: 700; }

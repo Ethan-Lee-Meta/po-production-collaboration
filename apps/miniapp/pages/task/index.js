@@ -41,6 +41,11 @@ Page({
     this.setData({ [`fields[${index}].draft`]: event.detail.value });
   },
 
+  bindDatePicker(event) {
+    const index = Number(event.currentTarget.dataset.index);
+    this.setData({ [`fields[${index}].draft`]: event.detail.value });
+  },
+
   bindNote(event) {
     this.setData({ note: event.detail.value });
   },

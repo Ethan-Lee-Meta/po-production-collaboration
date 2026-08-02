@@ -214,7 +214,24 @@ describeWithDatabase("progress API", () => {
   });
 
   it("limits ordinary accounts to their own tasks and advances the next role", async () => {
-    await createAndActivate();
+    const { purchaseOrder } = await createAndActivate();
+    const completeProgress = await app.inject({
+      method: "GET",
+      url: `/api/v1/purchase-orders/${purchaseOrder.id}/progress`,
+      headers: { cookie: liuAuth.cookie, "x-client-kind": "miniapp" },
+    });
+    expect(completeProgress.statusCode).toBe(200);
+    expect(completeProgress.json().tasks).toHaveLength(12);
+    expect(
+      completeProgress
+        .json()
+        .tasks.reduce(
+          (total: number, task: { fields: unknown[] }) =>
+            total + task.fields.length,
+          0,
+        ),
+    ).toBe(53);
+
     const mine = await app.inject({
       method: "GET",
       url: "/api/v1/workflow-tasks?bucket=ready",

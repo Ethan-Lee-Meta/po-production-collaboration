@@ -55,6 +55,24 @@
           <text>{{item.status.value || '图片由管理员在网页端维护'}}</text>
         </view>
 
+        <view wx:elif="{{item.type === 'date'}}" class="field-input-line">
+          <picker
+            mode="date"
+            value="{{item.draft}}"
+            disabled="{{!task.canEdit}}"
+            data-index="{{index}}"
+            bindchange="bindDatePicker"
+          >
+            <view class="date-picker">{{item.draft || '选择日期'}}</view>
+          </picker>
+          <button
+            disabled="{{!task.canEdit || item.updating || !item.draft}}"
+            loading="{{item.updating}}"
+            data-index="{{index}}"
+            bindtap="saveFromButton"
+          >保存</button>
+        </view>
+
         <view wx:else class="field-input-line">
           <input
             type="{{item.inputType}}"

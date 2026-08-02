@@ -3,6 +3,7 @@ import type {
   Customer,
   ListResponse,
   PurchaseOrder,
+  PurchaseOrderProgress,
   SourceFileRecord,
   WorkflowTask,
   WorkflowTaskDetail,
@@ -99,6 +100,8 @@ export const api = {
   tasks: (query: string) =>
     request<ListResponse<WorkflowTask>>(`/workflow-tasks${query}`),
   task: (id: string) => request<WorkflowTaskDetail>(`/workflow-tasks/${id}`),
+  purchaseOrderProgress: (id: string) =>
+    request<PurchaseOrderProgress>(`/purchase-orders/${id}/progress`),
   imports: (query = "") =>
     request<ListResponse<SourceFileRecord>>(`/imports${query}`),
   upload: (customerId: string, file: File) => {

@@ -1,0 +1,57 @@
+<view class="safe-page pos-page">
+  <view class="pos-head">
+    <view>
+      <text class="eyebrow">PURCHASE ORDERS</text>
+      <text class="pos-title">PO 查询</text>
+    </view>
+    <text class="pos-count">{{purchaseOrders.length}}</text>
+  </view>
+
+  <view class="po-filters">
+    <view class="search-line">
+      <input
+        value="{{keyword}}"
+        placeholder="PO / 批号 / 款号"
+        confirm-type="search"
+        bindinput="bindKeyword"
+        bindconfirm="search"
+      />
+      <button bindtap="search">搜索</button>
+    </view>
+    <view class="picker-line">
+      <picker range="{{customers}}" range-key="label" value="{{customerIndex}}" bindchange="selectCustomer">
+        <view>{{customers[customerIndex].label}}⌄</view>
+      </picker>
+      <picker range="{{stateOptions}}" range-key="label" value="{{stateIndex}}" bindchange="selectState">
+        <view>{{stateOptions[stateIndex].label}}⌄</view>
+      </picker>
+      <button bindtap="resetFilters">清除</button>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在读取 PO...</view>
+  <text wx:elif="{{error}}" class="error-line">{{error}}</text>
+  <view wx:else class="po-list">
+    <button
+      wx:for="{{purchaseOrders}}"
+      wx:key="id"
+      class="po-card"
+      data-id="{{item.id}}"
+      bindtap="openPurchaseOrder"
+    >
+      <view class="po-card-top">
+        <text class="customer-code">{{item.customerCode}}</text>
+        <text class="po-state state-{{item.state}}">{{item.stateLabel}}</text>
+      </view>
+      <text class="po-number">{{item.batchNumber}} · {{item.poNumber}}</text>
+      <text class="po-description">{{item.descriptionZh}}</text>
+      <text class="po-style">{{item.customerName}} · {{item.customerStyle}} · {{item.colorZh}}</text>
+      <view class="po-card-foot">
+        <text>{{item.orderedQuantity}} 件</text>
+        <text>{{item.shipDateLabel}} 出货</text>
+        <text>查看进度 →</text>
+      </view>
+    </button>
+    <view wx:if="{{!purchaseOrders.length}}" class="empty">没有符合条件的 PO。</view>
+  </view>
+</view>

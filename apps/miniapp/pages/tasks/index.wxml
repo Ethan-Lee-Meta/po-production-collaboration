@@ -20,6 +20,20 @@
     >{{item.label}}</button>
   </view>
 
+  <button class="filter-toggle" bindtap="toggleFilters">
+    筛选客户或 PO {{filtersOpen ? '收起 ↑' : '展开 ↓'}}
+  </button>
+  <view wx:if="{{filtersOpen}}" class="task-filters">
+    <picker range="{{customers}}" range-key="label" value="{{customerIndex}}" bindchange="selectCustomer">
+      <view>{{customers[customerIndex].label}}⌄</view>
+    </picker>
+    <view>
+      <input value="{{keyword}}" placeholder="PO / 批号 / 款号" confirm-type="search" bindinput="bindKeyword" bindconfirm="loadTasks" />
+      <button bindtap="loadTasks">查询</button>
+    </view>
+    <button class="reset-filter" bindtap="resetFilters">清除筛选</button>
+  </view>
+
   <view wx:if="{{loading}}" class="empty">正在读取任务...</view>
   <text wx:elif="{{error}}" class="error-line">{{error}}</text>
   <view wx:else class="task-list">
