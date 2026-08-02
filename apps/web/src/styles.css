@@ -1773,6 +1773,104 @@ svg {
   border: 1px solid var(--line);
   background: var(--card);
 }
+.generation-history {
+  margin-top: 25px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.generation-history > header {
+  display: flex;
+  padding: 22px 25px;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+  justify-content: space-between;
+}
+.generation-history h2 {
+  margin: 6px 0 0;
+  font: 24px var(--serif);
+}
+.comments-import {
+  display: grid;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  background: #f3f0e7;
+  grid-template-columns: 1fr 130px 130px;
+  align-items: center;
+  gap: 12px;
+}
+.comments-import > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.comments-import span {
+  color: var(--muted);
+  font-size: 9px;
+}
+.comments-import label {
+  position: relative;
+  display: grid;
+  min-height: 35px;
+  border: 1px dashed #aaa496;
+  cursor: pointer;
+  place-content: center;
+}
+.comments-import label input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.generation-list article {
+  display: grid;
+  min-height: 65px;
+  padding: 12px 20px;
+  border-bottom: 1px solid #ebe7dc;
+  grid-template-columns: 1fr 80px minmax(80px, 0.5fr) 110px;
+  align-items: center;
+  gap: 12px;
+}
+.generation-list article > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.generation-list small,
+.generation-list article > span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.generation-list button {
+  min-height: 33px;
+  color: white;
+  background: var(--green);
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 800;
+}
+.generation-list button:disabled {
+  color: var(--muted);
+  background: #e7e3d9;
+  cursor: default;
+}
+.generation-completed {
+  color: #205c50;
+  background: var(--mint);
+}
+.generation-failed {
+  color: var(--red);
+  background: #f2dcd8;
+}
+.generation-queued,
+.generation-processing,
+.generation-validating {
+  color: #496067;
+  background: #dde7e9;
+}
 .document-filter .form-grid {
   margin-top: 25px;
 }
@@ -2215,6 +2313,18 @@ svg {
   .document-filter,
   .document-types {
     padding: 22px;
+  }
+  .generation-list article {
+    grid-template-columns: 1fr 70px 90px;
+  }
+  .generation-list article > span {
+    display: none;
+  }
+  .comments-import {
+    grid-template-columns: 1fr 1fr;
+  }
+  .comments-import > div {
+    grid-column: span 2;
   }
   .document-types > button {
     grid-template-columns: 26px 1fr;

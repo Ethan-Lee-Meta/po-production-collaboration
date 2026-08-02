@@ -1,6 +1,7 @@
 import type {
   AuthSession,
   Customer,
+  GenerationBatch,
   ListResponse,
   PurchaseOrder,
   PurchaseOrderProgress,
@@ -110,6 +111,26 @@ export const api = {
       `/imports/${id}/accept`,
       json("POST", body),
     ),
+  documents: () => request<ListResponse<GenerationBatch>>("/documents"),
+  document: (id: string) => request<GenerationBatch>(`/documents/${id}`),
+  generateDocument: (
+    templateKey: "internal-progress-v1" | "customer-progress-v1",
+    purchaseOrderIds: string[],
+    filters: Record<string, unknown>,
+  ) =>
+    request<GenerationBatch>(
+      "/documents",
+      json("POST", { filters, purchaseOrderIds, templateKey }),
+    ),
+  importComments: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{
+      duplicate: boolean;
+      id: string;
+      importedCount: number;
+    }>("/documents/comments/import", { body: form, method: "POST" });
+  },
   upload: (customerId: string, file: File) => {
     const form = new FormData();
     form.append("customerId", customerId);

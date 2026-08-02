@@ -2,6 +2,7 @@ import {
   type Database,
   migrateDatabase,
   seedCustomers,
+  seedDocumentTemplates,
   seedWorkflowV3,
 } from "@po-flow/database";
 
@@ -12,6 +13,7 @@ export async function prepareApplicationDatabase(
 ): Promise<void> {
   await migrateDatabase(database);
   await seedCustomers(database);
+  await seedDocumentTemplates(database);
   await seedRoleMatrix(database);
   await seedWorkflowV3(database);
 }

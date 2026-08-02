@@ -1,6 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, type ReadStream } from "node:fs";
-import { link, mkdir, readdir, stat, unlink } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  readdir,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { Transform, type TransformCallback } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -12,7 +20,10 @@ import {
   SourceFileTooLargeError,
   StorageCollisionError,
   StorageKeyError,
+  type StoredCommentImportFile,
+  type StoredGeneratedFile,
   type StoredSourceFile,
+  type StoreGeneratedFileInput,
   type StoreSourceFileInput,
   UnsupportedSourceFileError,
 } from "./types.js";
@@ -144,17 +155,20 @@ function sourceTypeFor(
 export class LocalFileStorage implements SourceFileStorage {
   readonly root: string;
   private readonly sourceRoot: string;
+  private readonly generatedRoot: string;
   private readonly temporaryRoot: string;
 
   constructor(root: string) {
     this.root = path.resolve(root);
     this.sourceRoot = path.join(this.root, "source-files");
+    this.generatedRoot = path.join(this.root, "generated-files");
     this.temporaryRoot = path.join(this.root, ".tmp");
   }
 
   async initialize(): Promise<void> {
     await Promise.all([
       mkdir(this.sourceRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.generatedRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),
     ]);
   }
@@ -291,6 +305,74 @@ export class LocalFileStorage implements SourceFileStorage {
       }
     }
     return removed;
+  }
+
+  async storeGeneratedFile(
+    input: StoreGeneratedFileInput,
+  ): Promise<StoredGeneratedFile> {
+    if (!/^[0-9a-f-]{36}$/i.test(input.batchId) || input.buffer.length === 0) {
+      throw new StorageKeyError();
+    }
+    await this.initialize();
+    const filename = `${randomUUID()}${input.extension}`;
+    const directoryKey = `generated-files/${input.batchId}`;
+    const storageKey = `${directoryKey}/${filename}`;
+    const destinationDirectory = this.resolveStorageKey(directoryKey);
+    const destinationPath = this.resolveStorageKey(storageKey);
+    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    await mkdir(destinationDirectory, { recursive: true, mode: 0o750 });
+    try {
+      await writeFile(temporaryPath, input.buffer, { flag: "wx", mode: 0o640 });
+      await rename(temporaryPath, destinationPath);
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
+    }
+    return {
+      sha256: createHash("sha256").update(input.buffer).digest("hex"),
+      sizeBytes: input.buffer.length,
+      storageKey,
+    };
+  }
+
+  async storeCommentImportFile(
+    buffer: Buffer,
+  ): Promise<StoredCommentImportFile> {
+    const signature = buffer.subarray(0, 4);
+    if (
+      buffer.length === 0 ||
+      (!signature.equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) &&
+        !signature.equals(Buffer.from([0x50, 0x4b, 0x05, 0x06])) &&
+        !signature.equals(Buffer.from([0x50, 0x4b, 0x07, 0x08])))
+    ) {
+      throw new UnsupportedSourceFileError();
+    }
+    await this.initialize();
+    const sha256 = createHash("sha256").update(buffer).digest("hex");
+    const directoryKey = `comment-imports/${sha256.slice(0, 2)}`;
+    const storageKey = `${directoryKey}/${sha256}.xlsx`;
+    const destinationDirectory = this.resolveStorageKey(directoryKey);
+    const destinationPath = this.resolveStorageKey(storageKey);
+    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    await mkdir(destinationDirectory, { recursive: true, mode: 0o750 });
+    await writeFile(temporaryPath, buffer, { flag: "wx", mode: 0o640 });
+    let created = true;
+    try {
+      await link(temporaryPath, destinationPath);
+    } catch (error) {
+      if (!isAlreadyExistsError(error)) {
+        await unlink(temporaryPath).catch(() => undefined);
+        throw error;
+      }
+      created = false;
+      const existing = await stat(destinationPath);
+      if (existing.size !== buffer.length) {
+        await unlink(temporaryPath).catch(() => undefined);
+        throw new StorageCollisionError();
+      }
+    }
+    await unlink(temporaryPath);
+    return { created, sha256, sizeBytes: buffer.length, storageKey };
   }
 
   private resolveStorageKey(storageKey: string): string {

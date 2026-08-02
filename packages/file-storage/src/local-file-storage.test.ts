@@ -75,6 +75,19 @@ describe("LocalFileStorage", () => {
     });
   });
 
+  it("stores comment workbooks idempotently outside source-file cleanup", async () => {
+    const first = await storage.storeCommentImportFile(xlsx);
+    const repeated = await storage.storeCommentImportFile(xlsx);
+
+    expect(first).toMatchObject({ created: true, sizeBytes: xlsx.length });
+    expect(repeated).toMatchObject({
+      created: false,
+      sha256: first.sha256,
+      storageKey: first.storageKey,
+    });
+    expect(first.storageKey).toContain("comment-imports/");
+  });
+
   it("rejects traversal and unsafe original filenames", async () => {
     await expect(
       storage.storeSourceFile({

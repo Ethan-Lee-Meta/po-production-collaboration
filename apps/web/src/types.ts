@@ -219,3 +219,33 @@ export interface ListResponse<T> {
   items: T[];
   nextCursor?: string | null;
 }
+
+export interface GenerationBatch {
+  id: string;
+  templateKey: "internal-progress-v1" | "customer-progress-v1";
+  templateTitle: string;
+  templateVersion: number;
+  customerId: string | null;
+  customerScope: string[];
+  validationResult: {
+    customerCount?: number;
+    purchaseOrderCount?: number;
+    valid?: boolean;
+  };
+  dataCutoffAt: string;
+  state:
+    | "validating"
+    | "queued"
+    | "processing"
+    | "completed"
+    | "failed"
+    | "cancelled";
+  failureMessage: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  fileId: string | null;
+  filename: string | null;
+  mediaType: string | null;
+  sizeBytes: number | null;
+  filters: Record<string, unknown>;
+}

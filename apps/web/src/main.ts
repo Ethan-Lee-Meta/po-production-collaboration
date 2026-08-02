@@ -15,6 +15,7 @@ import {
 import type {
   AuthSession,
   Customer,
+  GenerationBatch,
   ImportReviewIssue,
   ParsedImportDraft,
   PurchaseOrder,
@@ -34,12 +35,14 @@ const state: {
   route: RouteKey;
   tasks: WorkflowTask[];
   purchaseOrders: PurchaseOrder[];
+  documentFilters: Record<string, unknown>;
 } = {
   session: null,
   customers: [],
   route: routeFromHash(window.location.hash),
   tasks: [],
   purchaseOrders: [],
+  documentFilters: {},
 };
 
 function errorMessage(error: unknown): string {
@@ -870,7 +873,9 @@ async function showImportReview(id: string): Promise<void> {
     </form></div>`;
     loading
       .querySelectorAll("[data-action=close-overlay]")
-      .forEach((element) => element.addEventListener("click", closeModal));
+      .forEach((element) => {
+        element.addEventListener("click", closeModal);
+      });
     const form = loading.querySelector<HTMLFormElement>("#import-review-form");
     form
       ?.querySelector("[data-action=apply-order-date]")
@@ -1029,20 +1034,25 @@ async function renderImports(): Promise<void> {
 }
 
 async function renderDocuments(): Promise<void> {
+  renderLoading("文件中心");
+  const generationResponse = await api.documents();
+  state.purchaseOrders = [];
+  state.documentFilters = {};
   workspace().innerHTML = `
     ${pageHeading("05", "DOCUMENT STUDIO · 文件生成", "文件中心", "先筛选 PO，再选择需要生成的文件；不可用功能会明确标注。")}
     <section class="document-layout">
       <form class="document-filter" id="document-filter"><p class="section-code">STEP 01 · SELECT PO</p><h2>选择 PO 范围</h2><div class="form-grid"><label><span>客户</span><select name="customerId">${customerOptions()}</select></label><label><span>PO 状态</span><select name="state"><option value="">全部状态</option><option value="active">生产中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label><label><span>日期类型</span><select name="dateType"><option value="exFactoryDate">出货日期</option><option value="orderDate">订单日期</option></select></label><label><span>日期从</span><input type="date" name="from" /></label><label><span>日期到</span><input type="date" name="to" /></label><label><span>关键词</span><input name="keyword" placeholder="PO / 批号 / 款号" /></label></div><button class="button button-primary" type="submit">应用筛选</button><div id="selection-summary" class="selection-summary"><b>尚未筛选</b><span>将根据当前条件列出可用于生成文件的 PO。</span></div></form>
       <div class="document-types"><p class="section-code">STEP 02 · DOCUMENT</p><h2>选择文件类型</h2>
-        <button data-action="document-progress"><span>01</span><div><b>内部生产进度</b><small>12 节点与 53 字段完整 CSV</small></div><i class="available">可用</i></button>
-        <button disabled><span>02</span><div><b>客户进度表</b><small>含 Current Progress 与 Comments 轮次</small></div><i>生成器待接入</i></button>
+        <button data-action="document-progress" data-template="internal-progress-v1"><span>01</span><div><b>内部生产进度</b><small>完整进度 + 53 个状态 + 状态明细 XLSX</small></div><i class="available">可用</i></button>
+        <button data-action="document-progress" data-template="customer-progress-v1"><span>02</span><div><b>客户进度表</b><small>单客户导出，含 Current Progress 与 Comments</small></div><i class="available">可用</i></button>
         <button disabled><span>03</span><div><b>商业发票</b><small>支持单 PO 或多个已选 PO</small></div><i>已预留</i></button>
         <button disabled><span>04</span><div><b>装箱单</b><small>需要尺寸、箱规和实际装箱数据</small></div><i>已预留</i></button>
         <button disabled><span>05</span><div><b>清关发票</b><small>从 PO 与后续清关资料组合</small></div><i>已预留</i></button>
         <button disabled><span>06</span><div><b>毛料计算表</b><small>需要用量和纱线资料</small></div><i>已预留</i></button>
         <button disabled><span>07</span><div><b>原始 PO 打包</b><small>按筛选结果生成 ZIP</small></div><i>已预留</i></button>
       </div>
-    </section>`;
+    </section>
+    <section class="generation-history"><header><div><p class="section-code">GENERATED FILES</p><h2>生成记录</h2></div><button class="button button-secondary" data-action="refresh-generations">刷新状态</button></header><form class="comments-import" id="comments-import-form"><div><b>回导客户 Comments</b><span>上传填写过 New Comments 的客户进度 XLSX，历史内容只追加、不覆盖。</span></div><label><input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span>选择 XLSX</span></label><button class="button button-secondary" type="submit">导入 Comments</button></form><div id="generation-results">${generationRows(generationResponse.items)}</div></section>`;
   document
     .querySelector<HTMLFormElement>("#document-filter")
     ?.addEventListener("submit", async (event) => {
@@ -1061,6 +1071,14 @@ async function renderDocuments(): Promise<void> {
           }),
         );
         state.purchaseOrders = response.items;
+        state.documentFilters = {
+          customerId: String(data.get("customerId") ?? ""),
+          state: String(data.get("state") ?? ""),
+          dateType,
+          from: String(data.get("from") ?? ""),
+          to: String(data.get("to") ?? ""),
+          keyword: String(data.get("keyword") ?? ""),
+        };
         const quantity = response.items.reduce(
           (sum, po) => sum + po.orderedQuantity,
           0,
@@ -1074,22 +1092,153 @@ async function renderDocuments(): Promise<void> {
       }
     });
   document
-    .querySelector("[data-action=document-progress]")
-    ?.addEventListener("click", async () => {
+    .querySelectorAll<HTMLElement>("[data-action=document-progress]")
+    .forEach((button) => {
+      button.addEventListener("click", () => {
+        const template = button.dataset.template;
+        if (
+          template === "internal-progress-v1" ||
+          template === "customer-progress-v1"
+        ) {
+          void generateSelectedProgress(template);
+        }
+      });
+    });
+  document
+    .querySelector("[data-action=refresh-generations]")
+    ?.addEventListener("click", () => void refreshGenerationHistory());
+  document
+    .querySelector<HTMLFormElement>("#comments-import-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const file = new FormData(form).get("file");
+      if (!(file instanceof File) || file.size === 0) {
+        toast("请选择填写过 Comments 的 XLSX。", "error");
+        return;
+      }
+      const button = form.querySelector<HTMLButtonElement>("button");
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在导入...";
+      }
       try {
-        const response = await api.tasks(
-          buildQuery({ scope: taskScope(), bucket: "all", limit: 200 }),
+        const result = await api.importComments(file);
+        toast(
+          result.duplicate
+            ? "该文件已经导入过，本次未重复写入。"
+            : `已为 ${result.importedCount} 张 PO 追加 Comments。`,
         );
-        state.tasks = response.items.filter(
-          (task) =>
-            !state.purchaseOrders.length ||
-            state.purchaseOrders.some((po) => po.id === task.purchaseOrderId),
-        );
-        await exportCurrentProgressCsv();
+        form.reset();
       } catch (error) {
         toast(errorMessage(error), "error");
+      } finally {
+        if (button) {
+          button.disabled = false;
+          button.textContent = "导入 Comments";
+        }
       }
     });
+  bindGenerationDownloads();
+}
+
+function generationRows(items: readonly GenerationBatch[]): string {
+  if (items.length === 0) {
+    return '<div class="empty-state"><b>暂无生成记录</b><span>先筛选 PO，再选择文件类型。</span></div>';
+  }
+  const labels: Record<GenerationBatch["state"], string> = {
+    validating: "校验中",
+    queued: "排队中",
+    processing: "生成中",
+    completed: "已完成",
+    failed: "失败",
+    cancelled: "已取消",
+  };
+  return `<div class="generation-list">${items
+    .map(
+      (batch) =>
+        `<article><div><b>${escapeHtml(batch.templateTitle)}</b><small>${batch.validationResult.purchaseOrderCount ?? 0} 张 PO · ${batch.customerScope.length} 个客户 · ${formatDateTime(batch.createdAt)}</small></div><i class="status generation-${batch.state}">${labels[batch.state]}</i>${batch.failureMessage ? `<span title="${escapeHtml(batch.failureMessage)}">${escapeHtml(batch.failureMessage)}</span>` : "<span></span>"}${batch.state === "completed" && batch.fileId ? `<button data-action="download-generation" data-batch-id="${batch.id}" data-file-id="${batch.fileId}">下载 XLSX ↓</button>` : "<button disabled>等待文件</button>"}</article>`,
+    )
+    .join("")}</div>`;
+}
+
+function downloadGeneration(batchId: string, fileId: string): void {
+  const link = document.createElement("a");
+  link.href = `/api/v1/documents/${batchId}/files/${fileId}/download`;
+  link.click();
+}
+
+function bindGenerationDownloads(): void {
+  document
+    .querySelectorAll<HTMLElement>("[data-action=download-generation]")
+    .forEach((button) => {
+      button.addEventListener("click", () =>
+        downloadGeneration(
+          button.dataset.batchId ?? "",
+          button.dataset.fileId ?? "",
+        ),
+      );
+    });
+}
+
+async function refreshGenerationHistory(): Promise<void> {
+  try {
+    const response = await api.documents();
+    const target = document.querySelector<HTMLElement>("#generation-results");
+    if (target) target.innerHTML = generationRows(response.items);
+    bindGenerationDownloads();
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  }
+}
+
+async function waitForGeneration(batch: GenerationBatch): Promise<void> {
+  let current = batch;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (current.state === "completed" && current.fileId) {
+      await refreshGenerationHistory();
+      toast("XLSX 已生成，开始下载。");
+      downloadGeneration(current.id, current.fileId);
+      return;
+    }
+    if (current.state === "failed") {
+      await refreshGenerationHistory();
+      toast(current.failureMessage ?? "文件生成失败。", "error");
+      return;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 750));
+    current = await api.document(current.id);
+  }
+  await refreshGenerationHistory();
+  toast("文件仍在后台生成，可稍后在生成记录中下载。");
+}
+
+async function generateSelectedProgress(
+  template: "internal-progress-v1" | "customer-progress-v1",
+): Promise<void> {
+  if (state.purchaseOrders.length === 0) {
+    toast("请先应用筛选，确认要导出的 PO。", "error");
+    return;
+  }
+  if (
+    template === "customer-progress-v1" &&
+    new Set(state.purchaseOrders.map(({ customerId }) => customerId)).size !== 1
+  ) {
+    toast("客户进度表只能选择一个客户。", "error");
+    return;
+  }
+  try {
+    const batch = await api.generateDocument(
+      template,
+      state.purchaseOrders.map(({ id }) => id),
+      state.documentFilters,
+    );
+    toast("已进入后台生成队列。");
+    await refreshGenerationHistory();
+    await waitForGeneration(batch);
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  }
 }
 
 async function renderRoute(): Promise<void> {

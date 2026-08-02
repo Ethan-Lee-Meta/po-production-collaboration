@@ -1,0 +1,264 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import {
+  createDatabase,
+  type DatabaseConnection,
+  DocumentRepository,
+  migrateDatabase,
+  schema,
+  seedCustomers,
+  seedDocumentTemplates,
+} from "@po-flow/database";
+import { generateProgressWorkbook } from "@po-flow/document-engine";
+import { LocalFileStorage } from "@po-flow/file-storage";
+import ExcelJS from "exceljs";
+import type { FastifyInstance } from "fastify";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { buildApp } from "./app.js";
+import { hashPassword } from "./auth/password.js";
+import { ROLE_MATRIX, seedRoleMatrix } from "./auth/role-matrix.js";
+import type { AppConfig } from "./config.js";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+const wallisId = "10000000-0000-4000-8000-000000000001";
+
+function authCookies(setCookie: string | string[] | undefined) {
+  const pairs = (Array.isArray(setCookie) ? setCookie : [setCookie]).flatMap(
+    (value) => value?.split(";", 1)[0] ?? [],
+  );
+  const csrf = pairs
+    .find((pair) => pair.startsWith("po_csrf="))
+    ?.slice("po_csrf=".length);
+  if (!csrf) throw new Error("Expected authentication cookies");
+  return { cookie: pairs.join("; "), csrf };
+}
+
+function multipartWorkbook(buffer: Buffer) {
+  const boundary = `po-flow-${crypto.randomUUID()}`;
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    payload: Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="customer-progress.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`,
+      ),
+      buffer,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]),
+  };
+}
+
+describeWithDatabase("document generation API", () => {
+  let app: FastifyInstance;
+  let auth: { cookie: string; csrf: string };
+  let connection: DatabaseConnection;
+  let storage: LocalFileStorage;
+  let storageRoot: string;
+
+  beforeAll(async () => {
+    storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-documents-api-"));
+    connection = createDatabase(testDatabaseUrl as string, 4);
+    await migrateDatabase(connection.db);
+    const config: AppConfig = {
+      nodeEnv: "test",
+      logLevel: "silent",
+      host: "127.0.0.1",
+      port: 8080,
+      databaseUrl: testDatabaseUrl ?? "postgresql://unused",
+      storageRoot,
+      publicOrigin: "http://127.0.0.1:4173",
+      sessionCookieSecure: false,
+      sessionTtlHours: 8,
+      uploadMaxBytes: 25 * 1024 * 1024,
+    };
+    storage = new LocalFileStorage(storageRoot);
+    await storage.initialize();
+    app = await buildApp({
+      config,
+      databaseConnection: connection,
+      fileStorage: storage,
+    });
+  });
+
+  beforeEach(async () => {
+    await connection.client.unsafe(
+      'TRUNCATE TABLE "users", "roles", "customers", "audit_events", "jobs", "purchase_orders", "document_templates" CASCADE',
+    );
+    await seedRoleMatrix(connection.db);
+    await seedCustomers(connection.db);
+    await seedDocumentTemplates(connection.db);
+    const [user] = await connection.db
+      .insert(schema.users)
+      .values({
+        username: "admin",
+        displayName: "管理员",
+        passwordHash: await hashPassword("correct-password"),
+      })
+      .returning({ id: schema.users.id });
+    const role = ROLE_MATRIX.find(({ key }) => key === "administrator");
+    if (!user || !role) throw new Error("Administrator setup failed");
+    await connection.db.insert(schema.userRoles).values({
+      roleId: role.id,
+      userId: user.id,
+    });
+    const login = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: `127.0.4.${Math.floor(Math.random() * 200) + 1}`,
+      payload: { password: "correct-password", username: "admin" },
+    });
+    auth = authCookies(login.headers["set-cookie"]);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await rm(storageRoot, { force: true, recursive: true });
+  });
+
+  async function createPurchaseOrder() {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/purchase-orders",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        customerId: wallisId,
+        poNumber: "PO-100",
+        customerStyle: "BYY15526",
+        descriptionZh: "长款开衫",
+        colorZh: "藏青色",
+        destinationCountry: "GB",
+        freightMethodZh: "海运",
+        orderedQuantity: 251,
+        orderDate: "2026-07-01",
+        exFactoryDate: "2026-09-01",
+      },
+    });
+    expect(response.statusCode).toBe(201);
+    return response.json().id as string;
+  }
+
+  it("freezes PO data, generates XLSX, and downloads the completed file", async () => {
+    const purchaseOrderId = await createPurchaseOrder();
+    const queued = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        filters: { customerId: wallisId },
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "internal-progress-v1",
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    expect(queued.json()).toMatchObject({
+      state: "queued",
+      templateKey: "internal-progress-v1",
+      validationResult: { purchaseOrderCount: 1 },
+    });
+
+    const repository = new DocumentRepository(connection.db);
+    const batchId = queued.json().id as string;
+    const generation = await repository.loadGeneration(batchId);
+    const output = await generateProgressWorkbook({
+      batchId,
+      dataCutoffAt: generation.dataCutoffAt.toISOString(),
+      purchaseOrders: generation.purchaseOrders,
+      templateKey: generation.templateKey,
+    });
+    const stored = await storage.storeGeneratedFile({
+      batchId,
+      buffer: output.buffer,
+      extension: ".xlsx",
+    });
+    await repository.markCompleted(batchId, {
+      customerId: null,
+      filename: output.filename,
+      mediaType: output.mediaType,
+      ...stored,
+    });
+    const completed = await repository.findById(batchId);
+    if (!completed?.fileId) throw new Error("Expected generated file");
+
+    const download = await app.inject({
+      method: "GET",
+      url: `/api/v1/documents/${batchId}/files/${completed.fileId}/download`,
+      headers: { cookie: auth.cookie },
+    });
+    expect(download.statusCode).toBe(200);
+    expect(download.headers["content-type"]).toContain(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    expect(download.rawPayload.subarray(0, 2).toString()).toBe("PK");
+  });
+
+  it("imports customer comments once using hidden workbook identities", async () => {
+    const purchaseOrderId = await createPurchaseOrder();
+    const queued = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        filters: { customerId: wallisId },
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "customer-progress-v1",
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    const batchId = queued.json().id as string;
+    const repository = new DocumentRepository(connection.db);
+    const generation = await repository.loadGeneration(batchId);
+    const output = await generateProgressWorkbook({
+      batchId,
+      dataCutoffAt: generation.dataCutoffAt.toISOString(),
+      purchaseOrders: generation.purchaseOrders,
+      templateKey: generation.templateKey,
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Uint8Array.from(output.buffer).buffer);
+    const sheet = workbook.getWorksheet("客户进度");
+    if (!sheet) throw new Error("Expected customer progress worksheet");
+    sheet.getCell("O2").value = "客户要求更新交期";
+    const body = multipartWorkbook(
+      Buffer.from(await workbook.xlsx.writeBuffer()),
+    );
+
+    const first = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/comments/import",
+      headers: {
+        cookie: auth.cookie,
+        "content-type": body.contentType,
+        "x-csrf-token": auth.csrf,
+      },
+      payload: body.payload,
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.json()).toMatchObject({ duplicate: false, importedCount: 1 });
+    const repeated = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/comments/import",
+      headers: {
+        cookie: auth.cookie,
+        "content-type": body.contentType,
+        "x-csrf-token": auth.csrf,
+      },
+      payload: body.payload,
+    });
+    expect(repeated.statusCode).toBe(200);
+    expect(repeated.json()).toMatchObject({
+      duplicate: true,
+      importedCount: 1,
+    });
+    const saved = await connection.db.select().from(schema.comments);
+    expect(saved).toMatchObject([
+      {
+        content: "客户要求更新交期",
+        purchaseOrderId,
+        round: 1,
+      },
+    ]);
+  });
+});

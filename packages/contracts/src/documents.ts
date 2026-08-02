@@ -21,3 +21,27 @@ export const documentTemplateSchema = z.object({
 });
 
 export type DocumentTemplate = z.infer<typeof documentTemplateSchema>;
+
+export const progressDocumentTemplateKeySchema = z.enum([
+  "internal-progress-v1",
+  "customer-progress-v1",
+]);
+
+export const createGenerationBatchSchema = z.object({
+  templateKey: progressDocumentTemplateKeySchema,
+  purchaseOrderIds: z.array(z.uuid()).min(1).max(500),
+  filters: z.record(z.string(), z.unknown()).default({}),
+});
+
+export type CreateGenerationBatch = z.infer<typeof createGenerationBatchSchema>;
+
+export const generationStateSchema = z.enum([
+  "validating",
+  "queued",
+  "processing",
+  "completed",
+  "failed",
+  "cancelled",
+]);
+
+export type GenerationState = z.infer<typeof generationStateSchema>;

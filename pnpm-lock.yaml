@@ -101,6 +101,9 @@ importers:
       '@po-flow/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@po-flow/document-engine':
+        specifier: workspace:*
+        version: link:../../packages/document-engine
       '@po-flow/file-storage':
         specifier: workspace:*
         version: link:../../packages/file-storage
@@ -110,6 +113,9 @@ importers:
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.2(postgres@3.4.9)
+      exceljs:
+        specifier: 'catalog:'
+        version: 4.4.0
       fastify:
         specifier: 'catalog:'
         version: 5.11.0
@@ -136,6 +142,9 @@ importers:
       '@po-flow/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@po-flow/document-engine':
+        specifier: workspace:*
+        version: link:../../packages/document-engine
       '@po-flow/file-storage':
         specifier: workspace:*
         version: link:../../packages/file-storage
@@ -154,6 +163,9 @@ importers:
       '@po-flow/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@po-flow/document-engine':
+        specifier: workspace:*
+        version: link:../document-engine
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.2(postgres@3.4.9)
@@ -164,6 +176,15 @@ importers:
       drizzle-kit:
         specifier: 'catalog:'
         version: 0.31.10
+
+  packages/document-engine:
+    dependencies:
+      '@po-flow/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      exceljs:
+        specifier: 'catalog:'
+        version: 4.4.0
 
   packages/domain: {}
 

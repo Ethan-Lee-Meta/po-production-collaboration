@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "generated_files_batch_unique" ON "generated_files" USING btree ("generation_batch_id");

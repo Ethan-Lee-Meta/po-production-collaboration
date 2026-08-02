@@ -1,6 +1,7 @@
 import { API_VERSION } from "@po-flow/contracts";
 import {
   createDatabase,
+  DocumentRepository,
   ImportRepository,
   JobRepository,
 } from "@po-flow/database";
@@ -15,8 +16,13 @@ import {
 } from "@po-flow/po-parsers";
 
 import { loadWorkerConfig } from "./config.js";
+import { GenerateDocumentHandler } from "./handlers/generate-document.js";
 import { ParseSourceFileHandler } from "./handlers/parse-source-file.js";
-import { DurableWorker, type WorkerLogger } from "./queue/worker.js";
+import {
+  DurableWorker,
+  type JobHandler,
+  type WorkerLogger,
+} from "./queue/worker.js";
 
 export function runtimeLabel(): string {
   return `po-flow-worker:${API_VERSION}`;
@@ -28,6 +34,7 @@ if (process.env.NODE_ENV !== "test") {
   const storage = new LocalFileStorage(config.storageRoot);
   await storage.initialize();
   const imports = new ImportRepository(database.db);
+  const documents = new DocumentRepository(database.db);
   const now = Date.now();
   const temporaryFilesRemoved = await storage.cleanupTemporaryFiles(
     new Date(now - 60 * 60 * 1_000),
@@ -45,11 +52,12 @@ if (process.env.NODE_ENV !== "test") {
     ],
     new ManualReviewParser(),
   );
-  const handlers = new Map([
+  const handlers = new Map<string, JobHandler>([
     [
       "parse_source_file",
       new ParseSourceFileHandler(imports, storage, parsers),
     ],
+    ["generate_document", new GenerateDocumentHandler(documents, storage)],
   ]);
   const logger: WorkerLogger = {
     info: (record, message) =>

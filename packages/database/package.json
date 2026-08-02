@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@po-flow/contracts": "workspace:*",
+    "@po-flow/document-engine": "workspace:*",
     "drizzle-orm": "catalog:",
     "postgres": "catalog:"
   },

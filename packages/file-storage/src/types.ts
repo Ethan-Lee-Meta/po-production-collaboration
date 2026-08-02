@@ -29,6 +29,26 @@ export interface SourceFileStorage {
     knownStorageKeys: ReadonlySet<string>,
     olderThan: Date,
   ): Promise<number>;
+  storeGeneratedFile(
+    input: StoreGeneratedFileInput,
+  ): Promise<StoredGeneratedFile>;
+  storeCommentImportFile(buffer: Buffer): Promise<StoredCommentImportFile>;
+}
+
+export interface StoreGeneratedFileInput {
+  batchId: string;
+  buffer: Buffer;
+  extension: ".xlsx" | ".zip";
+}
+
+export interface StoredGeneratedFile {
+  sha256: string;
+  sizeBytes: number;
+  storageKey: string;
+}
+
+export interface StoredCommentImportFile extends StoredGeneratedFile {
+  created: boolean;
 }
 
 export class InvalidSourceFilenameError extends Error {

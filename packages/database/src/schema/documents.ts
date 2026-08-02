@@ -130,8 +130,44 @@ export const generatedFiles = pgTable(
   },
   (table) => [
     uniqueIndex("generated_files_storage_key_unique").on(table.storageKey),
+    uniqueIndex("generated_files_batch_unique").on(table.generationBatchId),
     index("generated_files_batch_index").on(table.generationBatchId),
     check("generated_files_size_nonnegative", sql`${table.sizeBytes} >= 0`),
+  ],
+);
+
+export const commentImportBatches = pgTable(
+  "comment_import_batches",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    generationBatchId: uuid("generation_batch_id")
+      .notNull()
+      .references(() => generationBatches.id, { onDelete: "restrict" }),
+    sha256: varchar("sha256", { length: 64 }).notNull(),
+    originalName: text("original_name").notNull(),
+    storageKey: text("storage_key").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    result: jsonb("result")
+      .$type<Record<string, unknown>>()
+      .default(sql`'{}'::jsonb`)
+      .notNull(),
+    importedBy: uuid("imported_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("comment_import_batches_sha256_unique").on(table.sha256),
+    uniqueIndex("comment_import_batches_storage_key_unique").on(
+      table.storageKey,
+    ),
+    index("comment_import_batches_generation_index").on(
+      table.generationBatchId,
+      table.createdAt,
+    ),
+    check("comment_import_batches_size_positive", sql`${table.sizeBytes} > 0`),
   ],
 );
 
@@ -153,6 +189,10 @@ export const comments = pgTable(
     sourceFileId: uuid("source_file_id").references(() => sourceFiles.id, {
       onDelete: "restrict",
     }),
+    commentImportBatchId: uuid("comment_import_batch_id").references(
+      () => commentImportBatches.id,
+      { onDelete: "restrict" },
+    ),
     importedBy: uuid("imported_by").references(() => users.id, {
       onDelete: "restrict",
     }),
