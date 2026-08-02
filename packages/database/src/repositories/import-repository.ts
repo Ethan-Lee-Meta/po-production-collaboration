@@ -276,22 +276,50 @@ export class ImportRepository {
       parserKey: string;
       parserVersion: string;
       metadata: Record<string, unknown>;
+      customerCode?: string | undefined;
     },
   ): Promise<void> {
-    const [record] = await this.database
-      .update(sourceFiles)
-      .set({
-        state: "review",
-        parserKey: result.parserKey,
-        parserVersion: result.parserVersion,
-        metadata: result.metadata,
-        updatedAt: new Date(),
-      })
-      .where(eq(sourceFiles.id, id))
-      .returning({ id: sourceFiles.id });
-    if (!record) {
-      throw new SourceFileNotFoundError();
-    }
+    await this.database.transaction(async (transaction) => {
+      const [sourceFile] = await transaction
+        .select({ customerId: sourceFiles.customerId })
+        .from(sourceFiles)
+        .where(eq(sourceFiles.id, id))
+        .limit(1);
+      if (!sourceFile) {
+        throw new SourceFileNotFoundError();
+      }
+
+      let customerId = sourceFile.customerId;
+      if (!customerId && result.customerCode) {
+        const [customer] = await transaction
+          .select({ id: customers.id })
+          .from(customers)
+          .where(
+            and(
+              eq(customers.code, result.customerCode),
+              eq(customers.active, true),
+            ),
+          )
+          .limit(1);
+        customerId = customer?.id ?? null;
+      }
+
+      const [record] = await transaction
+        .update(sourceFiles)
+        .set({
+          customerId,
+          state: "review",
+          parserKey: result.parserKey,
+          parserVersion: result.parserVersion,
+          metadata: result.metadata,
+          updatedAt: new Date(),
+        })
+        .where(eq(sourceFiles.id, id))
+        .returning({ id: sourceFiles.id });
+      if (!record) {
+        throw new SourceFileNotFoundError();
+      }
+    });
   }
 
   async markRejected(id: string, message: string): Promise<void> {

@@ -33,9 +33,15 @@ export class ParseSourceFileHandler implements JobHandler {
       sizeBytes: sourceFile.sizeBytes,
       open: () => this.storage.open(sourceFile.storageKey),
     });
+    const customerCodes = [
+      ...new Set(result.drafts.map((draft) => draft.customerCode)),
+    ];
+    const customerCode =
+      customerCodes.length === 1 ? customerCodes[0] : undefined;
     await this.imports.markReview(id, {
       parserKey: result.parserKey,
       parserVersion: result.parserVersion,
+      customerCode,
       metadata: {
         detection: result.detection,
         fields: result.fields,

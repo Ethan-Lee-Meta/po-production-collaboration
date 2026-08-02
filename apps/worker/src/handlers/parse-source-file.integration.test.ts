@@ -10,9 +10,14 @@ import {
   JobRepository,
   migrateDatabase,
   schema,
+  seedCustomers,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
-import { ManualReviewParser, ParserRegistry } from "@po-flow/po-parsers";
+import {
+  ManualReviewParser,
+  ParserRegistry,
+  type PurchaseOrderParser,
+} from "@po-flow/po-parsers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { DurableWorker, type WorkerLogger } from "../queue/worker.js";
@@ -36,8 +41,9 @@ describeWithDatabase("parse-source-file worker journey", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "audit_events", "source_files", "jobs" CASCADE',
+      'TRUNCATE TABLE "users", "customers", "audit_events", "source_files", "jobs" CASCADE',
     );
+    await seedCustomers(connection.db);
   });
 
   afterAll(async () => {
@@ -116,5 +122,77 @@ describeWithDatabase("parse-source-file worker journey", () => {
       state: "completed",
       result: { sourceFileId: queued.sourceFile.id, state: "review" },
     });
+  });
+
+  it("assigns the customer detected by the parser", async () => {
+    const [user] = await connection.db
+      .insert(schema.users)
+      .values({
+        username: "worker-customer-test-admin",
+        displayName: "Worker Customer Test",
+        passwordHash: "not-used-by-this-test",
+      })
+      .returning({ id: schema.users.id });
+    if (!user) {
+      throw new Error("Expected a user");
+    }
+    const stored = await storage.storeSourceFile({
+      stream: Readable.from(Buffer.from("%PDF-1.7\nWallis customer")),
+      originalName: "wallis.pdf",
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+    });
+    const imports = new ImportRepository(connection.db);
+    const queued = await imports.queue(
+      {
+        sha256: stored.sha256,
+        originalName: stored.originalName,
+        storedName: stored.storedName,
+        storageKey: stored.storageKey,
+        mediaType: stored.mediaType,
+        sizeBytes: stored.sizeBytes,
+      },
+      { id: user.id, requestId: "worker-customer-test", sourceClient: "web" },
+    );
+    const wallisParser: PurchaseOrderParser = {
+      key: "wallis-test",
+      version: "1.0.0",
+      detect: async () => ({
+        confidence: 1,
+        customerCode: "WALLIS",
+        reasons: ["test fixture"],
+      }),
+      extract: async () => [],
+      normalize: async () => [{ customerCode: "WALLIS", extraData: {} }],
+      validate: () => [],
+    };
+    const worker = new DurableWorker({
+      handlers: new Map([
+        [
+          "parse_source_file",
+          new ParseSourceFileHandler(
+            imports,
+            storage,
+            new ParserRegistry([wallisParser], new ManualReviewParser()),
+          ),
+        ],
+      ]),
+      leaseSeconds: 30,
+      logger: { info: () => undefined, error: () => undefined },
+      pollMilliseconds: 100,
+      queue: new JobRepository(connection.db),
+      workerId: "worker-customer-test",
+    });
+
+    await expect(worker.runOnce()).resolves.toBe(true);
+    await expect(imports.findById(queued.sourceFile.id)).resolves.toMatchObject(
+      {
+        customerCode: "WALLIS",
+        customerId: expect.any(String),
+        customerName: "Wallis",
+        parserKey: "wallis-test",
+        state: "review",
+      },
+    );
   });
 });

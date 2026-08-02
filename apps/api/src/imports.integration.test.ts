@@ -147,7 +147,7 @@ describeWithDatabase("source-file import API", () => {
   ) {
     const body = multipartBody({
       content: options.content ?? Buffer.from("%PDF-1.7\nPO fixture"),
-      customerId: options.customerId ?? wallisId,
+      customerId: options.customerId,
       filename: options.filename ?? "wallis.pdf",
       mediaType: options.mediaType ?? "application/pdf",
     });
@@ -215,16 +215,16 @@ describeWithDatabase("source-file import API", () => {
     });
   }
 
-  it("streams a source file and creates its parse job transactionally", async () => {
+  it("queues a source file without requiring a customer selection", async () => {
     const response = await upload();
 
     expect(response.statusCode).toBe(202);
     expect(response.json()).toMatchObject({
       jobId: expect.any(String),
       sourceFile: {
-        customerCode: "WALLIS",
-        customerId: wallisId,
-        customerName: "Wallis",
+        customerCode: null,
+        customerId: null,
+        customerName: null,
         originalName: "wallis.pdf",
         state: "queued",
       },
@@ -266,7 +266,7 @@ describeWithDatabase("source-file import API", () => {
   });
 
   it("lists imports with explicit customer isolation", async () => {
-    const uploaded = await upload();
+    const uploaded = await upload({ customerId: wallisId });
     const sourceFileId = uploaded.json().sourceFile.id as string;
     const list = await app.inject({
       method: "GET",

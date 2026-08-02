@@ -181,9 +181,8 @@ export const api = {
       importedCount: number;
     }>("/documents/comments/import", { body: form, method: "POST" });
   },
-  upload: (customerId: string, file: File) => {
+  upload: (file: File) => {
     const form = new FormData();
-    form.append("customerId", customerId);
     form.append("file", file);
     return request<{ jobId: string; sourceFile: SourceFileRecord }>(
       "/imports",

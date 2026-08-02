@@ -165,7 +165,7 @@ function mapUploadError(error: unknown): never {
   ) {
     throw applicationError(
       "VALIDATION_ERROR",
-      "每次只能上传一个文件和一个客户字段。",
+      "每次只能上传一个文件，不能附带多余字段。",
       400,
     );
   }

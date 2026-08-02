@@ -211,6 +211,20 @@ function bindGlobalActions(): void {
         }
       });
     });
+  document
+    .querySelector<HTMLElement>("#workspace")
+    ?.addEventListener("click", (event) => {
+      const target = event.target as HTMLElement;
+      const button = target.closest<HTMLButtonElement>(
+        "[data-action=import-po]",
+      );
+      if (!button) return;
+      if (!state.session?.user.permissions.includes("import.write")) {
+        toast("当前账号没有导入 PO 的权限。", "error");
+        return;
+      }
+      showImportPo();
+    });
 }
 
 function updateActiveNavigation(): void {
@@ -255,7 +269,10 @@ function pageHeading(
   copy: string,
   action = "",
 ): string {
-  return `<header class="page-heading"><div><p><span>${index}</span>${escapeHtml(eyebrow)}</p><h1>${escapeHtml(title)}</h1><div class="heading-rule"></div><small>${escapeHtml(copy)}</small></div>${action}</header>`;
+  const canImport =
+    state.session?.user.permissions.includes("import.write") ?? false;
+  const importAction = `<button class="button button-primary heading-action" data-action="import-po" type="button" ${canImport ? "" : 'disabled aria-disabled="true" title="当前账号没有导入 PO 权限"'}>+ 导入 PO</button>`;
+  return `<header class="page-heading"><div><p><span>${index}</span>${escapeHtml(eyebrow)}</p><h1>${escapeHtml(title)}</h1><div class="heading-rule"></div><small>${escapeHtml(copy)}</small></div><div class="heading-actions">${action}${importAction}</div></header>`;
 }
 
 function toast(message: string, kind: "success" | "error" = "success"): void {
@@ -794,8 +811,52 @@ function importRows(items: SourceFileRecord[]): string {
     rejected: "失败",
   };
   if (!items.length)
-    return '<div class="empty-state table-empty"><b>暂无导入记录</b><span>先选择客户，再上传 PDF 或 XLSX。</span></div>';
+    return '<div class="empty-state table-empty"><b>暂无导入记录</b><span>上传 PDF 或 XLSX 后，系统会自动识别客户。</span></div>';
   return `<div class="import-list">${items.map((item) => `<article><span class="file-type">${item.originalName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(item.originalName)}</b><small>${escapeHtml(item.customerCode ?? "未识别客户")} · ${escapeHtml(item.customerName ?? "")}</small></div><span>${(item.sizeBytes / 1024 / 1024).toFixed(2)} MB</span><span>${formatDateTime(item.createdAt)}</span><i class="status import-${item.state}">${labels[item.state]}</i>${item.state === "review" ? `<button class="import-review-link" data-action="review-import" data-id="${item.id}">核对 →</button>` : "<span></span>"}</article>`).join("")}</div>`;
+}
+
+function importUploadFields(): string {
+  return `<div><p class="section-code">NEW IMPORT</p><h2>导入原始 PO</h2><p>无需选择客户，系统会读取文件内容并自动识别。</p></div><label class="drop-zone"><input type="file" name="file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span class="drop-icon">↓</span><b>选择 PDF 或 XLSX</b><small>单个文件最大 25 MB · 解析后自动归属客户</small></label><button class="button button-primary" type="submit">上传并自动识别客户</button>`;
+}
+
+function bindImportUploadForm(
+  form: HTMLFormElement,
+  closeAfterUpload = false,
+): void {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const file = data.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      toast("请选择有效文件。", "error");
+      return;
+    }
+    const button = form.querySelector<HTMLButtonElement>("button[type=submit]");
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在上传...";
+    }
+    try {
+      await api.upload(file);
+      if (closeAfterUpload) closeModal();
+      toast("文件已进入解析队列，系统正在自动识别客户。");
+      if (state.route === "imports") await renderImports();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "上传并自动识别客户";
+      }
+    }
+  });
+}
+
+function showImportPo(): void {
+  const root = modal(
+    `<form class="wide-modal upload-panel import-upload-modal" data-import-upload-form><button class="modal-close" type="button" data-action="close-overlay">×</button>${importUploadFields()}</form>`,
+  );
+  const form = root.querySelector<HTMLFormElement>("[data-import-upload-form]");
+  if (form) bindImportUploadForm(form, true);
 }
 
 function safeValue(value: unknown): string {
@@ -985,43 +1046,17 @@ async function renderImports(): Promise<void> {
   renderLoading("导入记录");
   const response = await api.imports(buildQuery({ limit: 50 }));
   workspace().innerHTML = `
-    ${pageHeading("04", "SOURCE FILES · 原始 PO", "PO 导入", "先确认客户，再上传原始 PDF 或 XLSX；完全相同文件不能重复导入。")}
+    ${pageHeading("04", "SOURCE FILES · 原始 PO", "PO 导入", "上传 PDF 或 XLSX 后自动识别客户；完全相同文件不能重复导入。")}
     <section class="import-workspace">
-      <form id="upload-form" class="upload-panel"><div><p class="section-code">NEW IMPORT</p><h2>导入原始 PO</h2><p>文件会安全保存并进入后台解析队列。</p></div><label><span>所属客户 *</span><select name="customerId" required>${customerOptions("", "请选择客户")}</select></label><label class="drop-zone"><input type="file" name="file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span class="drop-icon">↓</span><b>选择 PDF 或 XLSX</b><small>单个文件最大 25 MB</small></label><button class="button button-primary" type="submit">上传并开始解析</button></form>
-      <aside class="import-rules"><p class="section-code">IMPORT RULES</p><h3>系统会自动处理</h3><ol><li><span>01</span>计算 SHA-256，拒绝完全相同文件</li><li><span>02</span>按客户选择正确解析器</li><li><span>03</span>识别失败时转入人工核对</li><li><span>04</span>保留原始文件与每次操作日志</li></ol></aside>
+      <form class="upload-panel" data-import-upload-form>${importUploadFields()}</form>
+      <aside class="import-rules"><p class="section-code">IMPORT RULES</p><h3>系统会自动处理</h3><ol><li><span>01</span>计算 SHA-256，拒绝完全相同文件</li><li><span>02</span>读取内容，自动识别客户和解析器</li><li><span>03</span>识别失败时转入人工核对</li><li><span>04</span>保留原始文件与每次操作日志</li></ol></aside>
     </section>
     <section class="import-history"><header><div><p class="section-code">HISTORY</p><h2>导入记录</h2></div></header>${filterForm("imports")}<div id="import-results">${importRows(response.items)}</div></section>`;
   bindImportButtons();
-  document
-    .querySelector<HTMLFormElement>("#upload-form")
-    ?.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const form = event.currentTarget as HTMLFormElement;
-      const data = new FormData(form);
-      const file = data.get("file");
-      if (!(file instanceof File) || file.size === 0) {
-        toast("请选择有效文件。", "error");
-        return;
-      }
-      const button = form.querySelector<HTMLButtonElement>(
-        "button[type=submit]",
-      );
-      if (button) {
-        button.disabled = true;
-        button.textContent = "正在上传...";
-      }
-      try {
-        await api.upload(String(data.get("customerId") ?? ""), file);
-        toast("文件已进入解析队列。");
-        await renderImports();
-      } catch (error) {
-        toast(errorMessage(error), "error");
-        if (button) {
-          button.disabled = false;
-          button.textContent = "上传并开始解析";
-        }
-      }
-    });
+  const uploadForm = workspace().querySelector<HTMLFormElement>(
+    "[data-import-upload-form]",
+  );
+  if (uploadForm) bindImportUploadForm(uploadForm);
   bindFilterForm(async (form) => {
     const data = new FormData(form);
     try {

@@ -546,6 +546,17 @@ svg {
 .heading-action {
   margin-bottom: 5px;
 }
+.heading-actions {
+  display: flex;
+  margin-bottom: 5px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.heading-actions .heading-action {
+  margin-bottom: 0;
+}
 .page-loading {
   display: grid;
   min-height: 65vh;
@@ -2465,6 +2476,9 @@ svg {
   .page-heading small,
   .heading-rule {
     display: none;
+  }
+  .heading-actions {
+    gap: 6px;
   }
   .heading-action {
     min-height: 38px;
