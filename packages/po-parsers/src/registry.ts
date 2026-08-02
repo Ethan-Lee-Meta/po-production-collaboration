@@ -81,14 +81,14 @@ export class ParserRegistry {
   async parse(file: ParserFile): Promise<ParserRunResult> {
     const selected = await this.select(file);
     const fields = await selected.parser.extract(file);
-    const normalized = await selected.parser.normalize(fields);
-    const issues = selected.parser.validate(normalized);
+    const drafts = await selected.parser.normalize(fields);
+    const issues = selected.parser.validate(drafts);
     return {
       parserKey: selected.parser.key,
       parserVersion: selected.parser.version,
       detection: selected.detection,
       fields,
-      normalized,
+      drafts,
       issues,
     };
   }

@@ -5,7 +5,14 @@ import {
   JobRepository,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
-import { ManualReviewParser, ParserRegistry } from "@po-flow/po-parsers";
+import {
+  BoohooPurchaseOrderParser,
+  JadedLondonPurchaseOrderParser,
+  ManualReviewParser,
+  NextPurchaseOrderParser,
+  ParserRegistry,
+  UrbanOutfittersPurchaseOrderParser,
+} from "@po-flow/po-parsers";
 
 import { loadWorkerConfig } from "./config.js";
 import { ParseSourceFileHandler } from "./handlers/parse-source-file.js";
@@ -29,7 +36,15 @@ if (process.env.NODE_ENV !== "test") {
     await imports.listStorageKeys(),
     new Date(now - 24 * 60 * 60 * 1_000),
   );
-  const parsers = new ParserRegistry([], new ManualReviewParser());
+  const parsers = new ParserRegistry(
+    [
+      new BoohooPurchaseOrderParser(),
+      new JadedLondonPurchaseOrderParser(),
+      new UrbanOutfittersPurchaseOrderParser(),
+      new NextPurchaseOrderParser(),
+    ],
+    new ManualReviewParser(),
+  );
   const handlers = new Map([
     [
       "parse_source_file",

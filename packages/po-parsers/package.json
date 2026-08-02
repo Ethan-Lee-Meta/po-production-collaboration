@@ -13,6 +13,10 @@
   "files": [
     "dist"
   ],
+  "dependencies": {
+    "exceljs": "catalog:",
+    "pdfjs-dist": "catalog:"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist coverage",

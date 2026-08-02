@@ -23,6 +23,7 @@ export interface FieldProvenance {
 
 export interface ExtractedField {
   key: string;
+  groupKey?: string | undefined;
   originalValue: unknown;
   normalizedValue?: unknown;
   translatedValue?: string | undefined;
@@ -31,6 +32,7 @@ export interface ExtractedField {
 }
 
 export interface NormalizedPurchaseOrderDraft {
+  draftKey?: string | undefined;
   customerCode?: string | undefined;
   poNumber?: string | undefined;
   customerStyle?: string | undefined;
@@ -52,6 +54,7 @@ export interface NormalizedPurchaseOrderDraft {
 
 export interface ParserValidationIssue {
   code: string;
+  draftKey?: string | undefined;
   fieldKey?: string | undefined;
   message: string;
   severity: "error" | "warning" | "review";
@@ -65,9 +68,9 @@ export interface PurchaseOrderParser {
   extract(file: ParserFile): Promise<readonly ExtractedField[]>;
   normalize(
     fields: readonly ExtractedField[],
-  ): Promise<NormalizedPurchaseOrderDraft>;
+  ): Promise<readonly NormalizedPurchaseOrderDraft[]>;
   validate(
-    purchaseOrder: NormalizedPurchaseOrderDraft,
+    purchaseOrders: readonly NormalizedPurchaseOrderDraft[],
   ): readonly ParserValidationIssue[];
 }
 
@@ -76,6 +79,6 @@ export interface ParserRunResult {
   parserVersion: string;
   detection: DetectionResult;
   fields: readonly ExtractedField[];
-  normalized: NormalizedPurchaseOrderDraft;
+  drafts: readonly NormalizedPurchaseOrderDraft[];
   issues: readonly ParserValidationIssue[];
 }

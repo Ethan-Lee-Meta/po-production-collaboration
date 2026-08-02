@@ -37,10 +37,12 @@ function parser(options: {
       return { confidence: options.confidence, reasons: [options.key] };
     },
     extract: async (): Promise<readonly ExtractedField[]> => [],
-    normalize: async (): Promise<NormalizedPurchaseOrderDraft> => ({
-      customerCode: options.key,
-      extraData: {},
-    }),
+    normalize: async (): Promise<readonly NormalizedPurchaseOrderDraft[]> => [
+      {
+        customerCode: options.key,
+        extraData: {},
+      },
+    ],
     validate: () => [],
   };
 }
@@ -96,6 +98,7 @@ describe("ParserRegistry", () => {
 
     await expect(registry.parse(file)).resolves.toMatchObject({
       parserKey: "manual_review",
+      drafts: [{ extraData: {} }],
       issues: [{ code: "MANUAL_REVIEW_REQUIRED", severity: "review" }],
     });
   });

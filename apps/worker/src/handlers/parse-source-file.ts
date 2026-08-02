@@ -40,11 +40,12 @@ export class ParseSourceFileHandler implements JobHandler {
         detection: result.detection,
         fields: result.fields,
         issues: result.issues,
-        normalized: result.normalized,
+        drafts: result.drafts,
       },
     });
     return {
       issueCount: result.issues.length,
+      purchaseOrderCount: result.drafts.length,
       parserKey: result.parserKey,
       parserVersion: result.parserVersion,
       sourceFileId: id,
