@@ -104,6 +104,9 @@ importers:
       '@po-flow/document-engine':
         specifier: workspace:*
         version: link:../../packages/document-engine
+      '@po-flow/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@po-flow/file-storage':
         specifier: workspace:*
         version: link:../../packages/file-storage

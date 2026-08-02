@@ -261,4 +261,140 @@ describeWithDatabase("document generation API", () => {
       },
     ]);
   });
+
+  it("updates versioned PO document data and preflights invoices", async () => {
+    const purchaseOrderId = await createPurchaseOrder();
+    const initial = await app.inject({
+      method: "GET",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/document-data`,
+      headers: { cookie: auth.cookie },
+    });
+    expect(initial.statusCode).toBe(200);
+    expect(initial.json()).toMatchObject({
+      purchaseOrderId,
+      version: 0,
+    });
+
+    const missing = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/preflight",
+      headers: { cookie: auth.cookie },
+      payload: {
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "commercial-invoice-v1",
+      },
+    });
+    expect(missing.statusCode).toBe(200);
+    expect(missing.json()).toMatchObject({ ready: false });
+
+    const updated = await app.inject({
+      method: "PUT",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/document-data`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        data: {
+          countryOfOrigin: "CN",
+          currency: "GBP",
+          hsCode: "61102000",
+          incoterm: "FOB",
+          unitPrice: "12.34",
+        },
+        expectedVersion: 0,
+        reason: "补充发票资料",
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({
+      data: { currency: "GBP", unitPrice: "12.34" },
+      version: 1,
+    });
+    const ready = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/preflight",
+      headers: { cookie: auth.cookie },
+      payload: {
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "commercial-invoice-v1",
+      },
+    });
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json()).toEqual({ issues: [], ready: true });
+
+    const stale = await app.inject({
+      method: "PUT",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/document-data`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        data: updated.json().data,
+        expectedVersion: 0,
+        reason: "使用过期版本更新",
+      },
+    });
+    expect(stale.statusCode).toBe(409);
+  });
+
+  it("requires CSRF for document data writes and applies bulk defaults", async () => {
+    const purchaseOrderId = await createPurchaseOrder();
+    const rejected = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/data/bulk",
+      headers: { cookie: auth.cookie },
+      payload: {
+        defaults: { countryOfOrigin: "CN", currency: "GBP" },
+        purchaseOrderIds: [purchaseOrderId],
+        reason: "批量补充资料",
+      },
+    });
+    expect(rejected.statusCode).toBe(403);
+
+    const applied = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/data/bulk",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        defaults: { countryOfOrigin: "CN", currency: "GBP" },
+        purchaseOrderIds: [purchaseOrderId],
+        reason: "批量补充资料",
+      },
+    });
+    expect(applied.statusCode).toBe(200);
+    expect(applied.json().items).toMatchObject([
+      { data: { countryOfOrigin: "CN", currency: "GBP" }, version: 1 },
+    ]);
+  });
+
+  it("creates trade profiles with customer scope validation", async () => {
+    const invalid = await app.inject({
+      method: "POST",
+      url: "/api/v1/trade-profiles",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        customerId: wallisId,
+        data: {
+          address: "Dongguan, China",
+          countryCode: "CN",
+          legalName: "Factory Ltd",
+        },
+        kind: "company",
+      },
+    });
+    expect(invalid.statusCode).toBe(400);
+
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/trade-profiles",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        customerId: null,
+        data: {
+          address: "Dongguan, China",
+          countryCode: "CN",
+          legalName: "Factory Ltd",
+        },
+        kind: "company",
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ kind: "company", version: 1 });
+  });
 });

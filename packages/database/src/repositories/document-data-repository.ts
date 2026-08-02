@@ -36,6 +36,12 @@ export interface PurchaseOrderDocumentDataRecord {
   version: number;
 }
 
+type DocumentDataDefaults = {
+  [Key in keyof PurchaseOrderDocumentData]?:
+    | PurchaseOrderDocumentData[Key]
+    | undefined;
+};
+
 const EMPTY_DOCUMENT_DATA = purchaseOrderDocumentDataSchema.parse({});
 
 function redactProfileData(data: TradeProfileData): Record<string, unknown> {
@@ -120,6 +126,32 @@ export class DocumentDataRepository {
     }));
   }
 
+  async loadBusinessPurchaseOrders(ids: readonly string[]) {
+    if (ids.length === 0) return [];
+    const rows = await this.database
+      .select({
+        customerId: purchaseOrders.customerId,
+        destinationCountry: purchaseOrders.destinationCountry,
+        currency: purchaseOrders.currency,
+        documentData: purchaseOrderDocumentData.data,
+        id: purchaseOrders.id,
+        orderedQuantity: purchaseOrders.orderedQuantity,
+        state: purchaseOrders.state,
+        unitPrice: purchaseOrders.unitPrice,
+      })
+      .from(purchaseOrders)
+      .leftJoin(
+        purchaseOrderDocumentData,
+        eq(purchaseOrderDocumentData.purchaseOrderId, purchaseOrders.id),
+      )
+      .where(inArray(purchaseOrders.id, [...ids]));
+    return rows.map(({ currency, documentData, unitPrice, ...row }) => ({
+      ...row,
+      documentData:
+        documentData ?? defaultsFromPurchaseOrder({ currency, unitPrice }),
+    }));
+  }
+
   async updatePurchaseOrderData(
     purchaseOrderId: string,
     input: {
@@ -196,7 +228,7 @@ export class DocumentDataRepository {
 
   async applyBulkDefaults(
     input: {
-      defaults: Partial<PurchaseOrderDocumentData>;
+      defaults: DocumentDataDefaults;
       purchaseOrderIds: readonly string[];
       reason: string;
     },
@@ -206,6 +238,9 @@ export class DocumentDataRepository {
     if (ids.length !== input.purchaseOrderIds.length) {
       throw new DocumentDataPurchaseOrderNotFoundError();
     }
+    const definedDefaults = Object.fromEntries(
+      Object.entries(input.defaults).filter(([, value]) => value !== undefined),
+    );
     await this.database.transaction(async (transaction) => {
       const purchaseOrderRows = await transaction
         .select({
@@ -234,7 +269,7 @@ export class DocumentDataRepository {
           current?.data ?? defaultsFromPurchaseOrder(purchaseOrder);
         const data = purchaseOrderDocumentDataSchema.parse({
           ...oldData,
-          ...input.defaults,
+          ...definedDefaults,
         });
         const nextVersion = (current?.version ?? 0) + 1;
         if (current) {

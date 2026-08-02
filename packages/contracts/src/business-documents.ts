@@ -45,6 +45,24 @@ export const tradeProfileSchema = z.object({
   updatedAt: z.iso.datetime({ offset: true }),
 });
 
+export const createTradeProfileSchema = z
+  .object({
+    kind: tradeProfileKindSchema,
+    customerId: z.uuid().nullable(),
+    data: tradeProfileDataSchema,
+  })
+  .refine(
+    ({ customerId, kind }) =>
+      kind === "company" ? customerId === null : customerId !== null,
+    { message: "主体资料与客户范围不匹配", path: ["customerId"] },
+  );
+
+export const updateTradeProfileSchema = z.object({
+  expectedVersion: z.int().positive(),
+  reason: z.string().trim().min(2).max(1_000),
+  data: tradeProfileDataSchema,
+});
+
 export const sizeLineSchema = z.object({
   size: z.string().trim().min(1).max(60),
   quantity: z.int().nonnegative(),
@@ -157,6 +175,7 @@ export type BusinessDocumentTemplateKey = z.infer<
   typeof businessDocumentTemplateKeySchema
 >;
 export type BulkDocumentData = z.infer<typeof bulkDocumentDataSchema>;
+export type CreateTradeProfile = z.infer<typeof createTradeProfileSchema>;
 export type DocumentPreflight = z.infer<typeof documentPreflightSchema>;
 export type PackingLine = z.infer<typeof packingLineSchema>;
 export type PurchaseOrderDocumentData = z.infer<
@@ -164,6 +183,7 @@ export type PurchaseOrderDocumentData = z.infer<
 >;
 export type TradeProfile = z.infer<typeof tradeProfileSchema>;
 export type TradeProfileData = z.infer<typeof tradeProfileDataSchema>;
+export type UpdateTradeProfile = z.infer<typeof updateTradeProfileSchema>;
 export type UpdatePurchaseOrderDocumentData = z.infer<
   typeof updatePurchaseOrderDocumentDataSchema
 >;

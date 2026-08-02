@@ -21,6 +21,7 @@
     "@po-flow/contracts": "workspace:*",
     "@po-flow/database": "workspace:*",
     "@po-flow/document-engine": "workspace:*",
+    "@po-flow/domain": "workspace:*",
     "@po-flow/file-storage": "workspace:*",
     "@po-flow/observability": "workspace:*",
     "drizzle-orm": "catalog:",

@@ -6,6 +6,7 @@ import swagger from "@fastify/swagger";
 import {
   CustomerRepository,
   type DatabaseConnection,
+  DocumentDataRepository,
   DocumentRepository,
   IdentityRepository,
   ImportRepository,
@@ -28,6 +29,7 @@ import { registerRequestContext } from "./plugins/request-context.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { authCookieNames, authRoutes } from "./routes/auth.js";
 import { customerRoutes } from "./routes/customers.js";
+import { documentDataRoutes } from "./routes/document-data.js";
 import { documentRoutes } from "./routes/documents.js";
 import { healthRoutes } from "./routes/health.js";
 import { importRoutes } from "./routes/imports.js";
@@ -142,6 +144,11 @@ export async function buildApp(
       guards: authGuards,
       progressRepository: new ProgressRepository(options.databaseConnection.db),
       workflowRepository: new WorkflowRepository(options.databaseConnection.db),
+    });
+    await app.register(documentDataRoutes, {
+      prefix: "/api/v1",
+      guards: authGuards,
+      repository: new DocumentDataRepository(options.databaseConnection.db),
     });
     if (options.fileStorage) {
       await app.register(importRoutes, {
