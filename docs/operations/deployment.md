@@ -69,4 +69,4 @@ Customer-specific PDF/XLSX extraction still requires redacted real PO fixtures b
 
 ## Current Verified Release
 
-Release `77b26ba2ff8c` was deployed on 2026-08-02 with all seven document templates active. It includes the four customer parser families, PO review and versioning, V3 workflow updates, internal/customer progress workbooks, Comments round-trip, commercial invoice, packing list, customs invoice, yarn calculation workbook and deduplicated source PO archive. The detailed evidence and remaining external prerequisites are recorded in [the business document deployment verification](./2026-08-02-business-documents-deployment-verification.md).
+Release `69a632499c99` was deployed on 2026-08-02 with global PO import and automatic customer identification active. It retains the seven document templates, four customer parser families, PO review and versioning, V3 workflow updates and permission-aligned web actions. The detailed evidence and remaining external prerequisites are recorded in [the global PO import deployment verification](./2026-08-02-global-po-import-deployment-verification.md).
