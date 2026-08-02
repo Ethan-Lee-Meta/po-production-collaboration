@@ -1,7 +1,10 @@
-FROM node:22-bookworm-slim@sha256:f32b81066cde10a75dbac96646099533316d94bac4150c55da1636e1f0ffdc46 AS build
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:f32b81066cde10a75dbac96646099533316d94bac4150c55da1636e1f0ffdc46
+
+FROM ${NODE_IMAGE} AS build
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
+USER root
 WORKDIR /workspace
 
 RUN corepack enable && corepack prepare pnpm@11.18.0 --activate
@@ -35,9 +38,11 @@ RUN pnpm --filter @po-flow/worker... build
 RUN pnpm --filter @po-flow/api deploy --prod --legacy /opt/po-flow-api
 RUN pnpm --filter @po-flow/worker deploy --prod --legacy /opt/po-flow-worker
 
-FROM node:22-bookworm-slim@sha256:f32b81066cde10a75dbac96646099533316d94bac4150c55da1636e1f0ffdc46 AS runtime
+FROM ${NODE_IMAGE} AS runtime
 
 ENV NODE_ENV=production
+USER root
+RUN rm -rf /opt/po-flow-api /opt/po-flow-worker /opt/po-flow-web
 WORKDIR /opt/po-flow-api
 
 COPY --from=build --chown=node:node /opt/po-flow-api ./
