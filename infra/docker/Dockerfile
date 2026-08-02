@@ -21,7 +21,8 @@ COPY packages/domain/package.json packages/domain/tsconfig.json packages/domain/
 COPY packages/file-storage/package.json packages/file-storage/tsconfig.json packages/file-storage/tsconfig.build.json ./packages/file-storage/
 COPY packages/observability/package.json packages/observability/tsconfig.json packages/observability/tsconfig.build.json ./packages/observability/
 COPY packages/po-parsers/package.json packages/po-parsers/tsconfig.json packages/po-parsers/tsconfig.build.json ./packages/po-parsers/
-RUN pnpm install --frozen-lockfile
+ARG NPM_REGISTRY=https://registry.npmjs.org
+RUN pnpm install --frozen-lockfile --registry="$NPM_REGISTRY"
 
 COPY apps/api/src ./apps/api/src
 COPY apps/web/index.html apps/web/build.mjs ./apps/web/
