@@ -1,8 +1,18 @@
-import { sourceFileStateSchema } from "@po-flow/contracts";
+import {
+  acceptImportReviewSchema,
+  sourceFileStateSchema,
+} from "@po-flow/contracts";
 import {
   DuplicateSourceFileError,
+  ImportCancelledPurchaseOrderError,
+  ImportCustomerMismatchError,
   ImportCustomerNotFoundError,
+  ImportMixedCustomerError,
+  ImportPurchaseOrderConflictError,
   type ImportRepository,
+  ImportReviewMismatchError,
+  ImportReviewStateError,
+  SourceFileNotFoundError,
 } from "@po-flow/database";
 import {
   EmptySourceFileError,
@@ -162,6 +172,58 @@ function mapUploadError(error: unknown): never {
   throw error;
 }
 
+function mapReviewError(error: unknown): never {
+  if (error instanceof SourceFileNotFoundError) {
+    throw applicationError("NOT_FOUND", "导入文件不存在。", 404);
+  }
+  if (error instanceof ImportReviewStateError) {
+    throw applicationError(
+      "CONFLICT",
+      "该文件当前不处于待核对状态，请刷新后重试。",
+      409,
+    );
+  }
+  if (error instanceof ImportReviewMismatchError) {
+    throw applicationError(
+      "CONFLICT",
+      "提交的 PO 条目与最新解析结果不一致，请刷新后重新核对。",
+      409,
+    );
+  }
+  if (error instanceof ImportMixedCustomerError) {
+    throw applicationError(
+      "VALIDATION_ERROR",
+      "同一来源文件中的 PO 必须属于同一个客户。",
+      400,
+    );
+  }
+  if (error instanceof ImportCustomerMismatchError) {
+    throw applicationError(
+      "CONFLICT",
+      "解析客户与上传时选择的客户不一致，请检查后重新导入。",
+      409,
+    );
+  }
+  if (error instanceof ImportCustomerNotFoundError) {
+    throw applicationError("NOT_FOUND", "解析结果中的客户不存在。", 404);
+  }
+  if (error instanceof ImportCancelledPurchaseOrderError) {
+    throw applicationError(
+      "CONFLICT",
+      "已有同号 PO 已取消，不能通过导入自动恢复。",
+      409,
+    );
+  }
+  if (error instanceof ImportPurchaseOrderConflictError) {
+    throw applicationError(
+      "CONFLICT",
+      "PO 已被其他操作更新，请刷新后重试。",
+      409,
+    );
+  }
+  throw error;
+}
+
 export async function importRoutes(
   app: FastifyInstance,
   options: ImportRoutesOptions,
@@ -206,6 +268,26 @@ export async function importRoutes(
         throw applicationError("NOT_FOUND", "导入文件不存在。", 404);
       }
       return publicSourceFile(sourceFile);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    "/:id/accept",
+    { preHandler: writeGuards, schema: { params: idParamsSchema } },
+    async (request) => {
+      try {
+        const accepted = await options.repository.acceptReview(
+          request.params.id,
+          parse(acceptImportReviewSchema, request.body),
+          actor(request),
+        );
+        return {
+          purchaseOrderIds: accepted.purchaseOrderIds,
+          sourceFile: publicSourceFile(accepted.sourceFile),
+        };
+      } catch (error) {
+        mapReviewError(error);
+      }
     },
   );
 

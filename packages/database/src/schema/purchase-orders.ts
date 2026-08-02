@@ -177,9 +177,7 @@ export const purchaseOrderVersions = pgTable(
       table.purchaseOrderId,
       table.version,
     ),
-    uniqueIndex("purchase_order_versions_source_file_unique").on(
-      table.sourceFileId,
-    ),
+    index("purchase_order_versions_source_file_index").on(table.sourceFileId),
     index("purchase_order_versions_fingerprint_index").on(
       table.semanticFingerprint,
     ),

@@ -73,6 +73,7 @@ describeWithDatabase("source-file import API", () => {
   let auth: { cookie: string; csrf: string };
   let connection: DatabaseConnection;
   let storageRoot: string;
+  let userId: string;
 
   beforeAll(async () => {
     storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-import-api-"));
@@ -117,6 +118,7 @@ describeWithDatabase("source-file import API", () => {
     if (!user || !adminRole) {
       throw new Error("Test administrator setup failed");
     }
+    userId = user.id;
     await connection.db.insert(schema.userRoles).values({
       userId: user.id,
       roleId: adminRole.id,
@@ -158,6 +160,58 @@ describeWithDatabase("source-file import API", () => {
         "x-csrf-token": auth.csrf,
       },
       payload: body.payload,
+    });
+  }
+
+  const reviewedDraft = {
+    draftKey: "0003446123",
+    customerCode: "WALLIS",
+    poNumber: "0003446123",
+    customerStyle: "BYY15526",
+    descriptionOriginal: "Longline Seam Cardigan navy",
+    descriptionZh: "长款接缝开衫",
+    colorOriginal: "navy",
+    colorZh: "藏青色",
+    destinationCountry: "GB",
+    freightMethodOriginal: "Sea",
+    freightMethodZh: "海运",
+    currency: "USD",
+    unitPrice: 11,
+    orderedQuantity: 251,
+    orderDate: "2026-03-19",
+    exFactoryDate: "2026-06-15",
+    extraData: {},
+  };
+
+  async function markReadyForReview(sourceFileId: string) {
+    await connection.db
+      .update(schema.sourceFiles)
+      .set({
+        metadata: {
+          drafts: [{ draftKey: reviewedDraft.draftKey, extraData: {} }],
+          fields: [],
+          issues: [],
+        },
+        parserKey: "arcadia-po-pdf",
+        parserVersion: "1.0.0",
+        state: "review",
+        uploadedBy: userId,
+      })
+      .where(eq(schema.sourceFiles.id, sourceFileId));
+  }
+
+  async function accept(sourceFileId: string, draft = reviewedDraft) {
+    return app.inject({
+      method: "POST",
+      url: `/api/v1/imports/${sourceFileId}/accept`,
+      headers: {
+        cookie: auth.cookie,
+        "x-csrf-token": auth.csrf,
+      },
+      payload: {
+        drafts: [draft],
+        reason: "已对照原始 PO 核对",
+      },
     });
   }
 
@@ -235,5 +289,74 @@ describeWithDatabase("source-file import API", () => {
       id: sourceFileId,
       customerId: wallisId,
     });
+  });
+
+  it("atomically accepts a reviewed import as an inactive PO", async () => {
+    const uploaded = await upload();
+    const sourceFileId = uploaded.json().sourceFile.id as string;
+    await markReadyForReview(sourceFileId);
+
+    const response = await accept(sourceFileId);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      purchaseOrderIds: [expect.any(String)],
+      sourceFile: { id: sourceFileId, state: "accepted" },
+    });
+    const [purchaseOrder] = await connection.db
+      .select()
+      .from(schema.purchaseOrders);
+    expect(purchaseOrder).toMatchObject({
+      batchNumber: "K1",
+      currentVersion: 1,
+      customerId: wallisId,
+      orderedQuantity: 251,
+      poNumber: "0003446123",
+      state: "review",
+    });
+    const [version] = await connection.db
+      .select()
+      .from(schema.purchaseOrderVersions);
+    expect(version).toMatchObject({
+      sourceFileId,
+      version: 1,
+    });
+  });
+
+  it("imports a changed source file as a new version of the same PO", async () => {
+    const firstUpload = await upload();
+    const firstSourceId = firstUpload.json().sourceFile.id as string;
+    await markReadyForReview(firstSourceId);
+    expect((await accept(firstSourceId)).statusCode).toBe(200);
+
+    const revisionUpload = await upload({
+      content: Buffer.from("%PDF-1.7\nchanged PO fixture"),
+      filename: "wallis-v2.pdf",
+    });
+    const revisionSourceId = revisionUpload.json().sourceFile.id as string;
+    await markReadyForReview(revisionSourceId);
+    const revision = await accept(revisionSourceId, {
+      ...reviewedDraft,
+      orderedQuantity: 300,
+    });
+
+    expect(revision.statusCode).toBe(200);
+    const [purchaseOrder] = await connection.db
+      .select()
+      .from(schema.purchaseOrders);
+    expect(purchaseOrder).toMatchObject({
+      batchNumber: "K1",
+      currentVersion: 2,
+      orderedQuantity: 300,
+      rowVersion: 2,
+    });
+    const versions = await connection.db
+      .select()
+      .from(schema.purchaseOrderVersions);
+    expect(versions).toHaveLength(2);
+    expect(versions.map(({ sourceFileId }) => sourceFileId)).toEqual([
+      firstSourceId,
+      revisionSourceId,
+    ]);
   });
 });

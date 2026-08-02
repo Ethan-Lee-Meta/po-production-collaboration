@@ -1,13 +1,11 @@
-import { createHash } from "node:crypto";
-
 import {
   and,
   desc,
   eq,
   gte,
   ilike,
-  lte,
   lt,
+  lte,
   or,
   type SQL,
   sql,
@@ -20,6 +18,10 @@ import {
   purchaseOrders,
   purchaseOrderVersions,
 } from "../schema/purchase-orders.js";
+import {
+  purchaseOrderFingerprint,
+  purchaseOrderSnapshot,
+} from "./purchase-order-versioning.js";
 
 export class PurchaseOrderNotFoundError extends Error {}
 export class PurchaseOrderConflictError extends Error {}
@@ -114,36 +116,6 @@ const detailSelection = {
   createdAt: purchaseOrders.createdAt,
   updatedAt: purchaseOrders.updatedAt,
 };
-
-type PurchaseOrderRow = typeof purchaseOrders.$inferSelect;
-
-function snapshot(row: PurchaseOrderRow): Record<string, unknown> {
-  return {
-    customerId: row.customerId,
-    poNumber: row.poNumber,
-    batchNumber: row.batchNumber,
-    customerStyle: row.customerStyle,
-    descriptionOriginal: row.descriptionOriginal,
-    descriptionZh: row.descriptionZh,
-    colorOriginal: row.colorOriginal,
-    colorZh: row.colorZh,
-    destinationCountry: row.destinationCountry,
-    destinationAddress: row.destinationAddress,
-    freightMethodOriginal: row.freightMethodOriginal,
-    freightMethodZh: row.freightMethodZh,
-    currency: row.currency,
-    unitPrice: row.unitPrice,
-    orderedQuantity: row.orderedQuantity,
-    orderDate: row.orderDate,
-    exFactoryDate: row.exFactoryDate,
-    state: row.state,
-    extraData: row.extraData,
-  };
-}
-
-function fingerprint(value: Record<string, unknown>): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
 
 function postgresErrorCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null) {
@@ -282,11 +254,11 @@ export class PurchaseOrderRepository {
         if (!record) {
           throw new Error("PO insert did not return a record");
         }
-        const initialSnapshot = snapshot(record);
+        const initialSnapshot = purchaseOrderSnapshot(record);
         await transaction.insert(purchaseOrderVersions).values({
           purchaseOrderId: record.id,
           version: 1,
-          semanticFingerprint: fingerprint(initialSnapshot),
+          semanticFingerprint: purchaseOrderFingerprint(initialSnapshot),
           snapshot: initialSnapshot,
           changeReason: "manual creation",
           createdBy: actor.id,
@@ -352,12 +324,12 @@ export class PurchaseOrderRepository {
       if (!updated) {
         throw new Error("PO update did not return a record");
       }
-      const oldSnapshot = snapshot(current);
-      const nextSnapshot = snapshot(updated);
+      const oldSnapshot = purchaseOrderSnapshot(current);
+      const nextSnapshot = purchaseOrderSnapshot(updated);
       await transaction.insert(purchaseOrderVersions).values({
         purchaseOrderId: id,
         version: nextVersion,
-        semanticFingerprint: fingerprint(nextSnapshot),
+        semanticFingerprint: purchaseOrderFingerprint(nextSnapshot),
         snapshot: nextSnapshot,
         changeReason: reason,
         createdBy: actor.id,
@@ -418,12 +390,12 @@ export class PurchaseOrderRepository {
       if (!updated) {
         throw new Error("PO cancellation did not return a record");
       }
-      const oldSnapshot = snapshot(current);
-      const nextSnapshot = snapshot(updated);
+      const oldSnapshot = purchaseOrderSnapshot(current);
+      const nextSnapshot = purchaseOrderSnapshot(updated);
       await transaction.insert(purchaseOrderVersions).values({
         purchaseOrderId: id,
         version: nextVersion,
-        semanticFingerprint: fingerprint(nextSnapshot),
+        semanticFingerprint: purchaseOrderFingerprint(nextSnapshot),
         snapshot: nextSnapshot,
         changeReason: input.reason,
         createdBy: actor.id,

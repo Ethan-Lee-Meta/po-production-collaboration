@@ -15,6 +15,8 @@ import {
 import type {
   AuthSession,
   Customer,
+  ImportReviewIssue,
+  ParsedImportDraft,
   PurchaseOrder,
   RouteKey,
   SourceFileRecord,
@@ -782,7 +784,188 @@ function importRows(items: SourceFileRecord[]): string {
   };
   if (!items.length)
     return '<div class="empty-state table-empty"><b>暂无导入记录</b><span>先选择客户，再上传 PDF 或 XLSX。</span></div>';
-  return `<div class="import-list">${items.map((item) => `<article><span class="file-type">${item.originalName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(item.originalName)}</b><small>${escapeHtml(item.customerCode ?? "未识别客户")} · ${escapeHtml(item.customerName ?? "")}</small></div><span>${(item.sizeBytes / 1024 / 1024).toFixed(2)} MB</span><span>${formatDateTime(item.createdAt)}</span><i class="status import-${item.state}">${labels[item.state]}</i></article>`).join("")}</div>`;
+  return `<div class="import-list">${items.map((item) => `<article><span class="file-type">${item.originalName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(item.originalName)}</b><small>${escapeHtml(item.customerCode ?? "未识别客户")} · ${escapeHtml(item.customerName ?? "")}</small></div><span>${(item.sizeBytes / 1024 / 1024).toFixed(2)} MB</span><span>${formatDateTime(item.createdAt)}</span><i class="status import-${item.state}">${labels[item.state]}</i>${item.state === "review" ? `<button class="import-review-link" data-action="review-import" data-id="${item.id}">核对 →</button>` : "<span></span>"}</article>`).join("")}</div>`;
+}
+
+function safeValue(value: unknown): string {
+  return escapeHtml(value === null || value === undefined ? "" : String(value));
+}
+
+function draftIssues(
+  issues: readonly ImportReviewIssue[],
+  draftKey: string,
+): readonly ImportReviewIssue[] {
+  return issues.filter(
+    (issue) => !issue.draftKey || issue.draftKey === draftKey,
+  );
+}
+
+function reviewDraftCard(
+  draft: ParsedImportDraft,
+  issues: readonly ImportReviewIssue[],
+  index: number,
+): string {
+  const draftKey = draft.draftKey ?? `manual-${index + 1}`;
+  const currentIssues = draftIssues(issues, draftKey);
+  const partialDate = safeValue(draft.extraData?.exFactoryDatePartial);
+  return `<details class="review-draft" data-review-draft data-index="${index}" data-partial-date="${partialDate}" ${index === 0 ? "open" : ""}>
+    <summary><span>${String(index + 1).padStart(2, "0")}</span><div><b>${safeValue(draft.poNumber ?? "待填写 PO 号")}</b><small>${safeValue(draft.customerStyle ?? draftKey)} · ${currentIssues.length} 项待确认</small></div><i>${currentIssues.some((issue) => issue.severity === "error") ? "缺必填项" : "可核对"}</i></summary>
+    <input type="hidden" name="draftKey" value="${safeValue(draftKey)}" />
+    <input type="hidden" name="customerCode" value="${safeValue(draft.customerCode)}" />
+    ${currentIssues.length ? `<div class="review-issues">${currentIssues.map((issue) => `<p><b>${issue.severity === "error" ? "必填" : "确认"}</b>${escapeHtml(issue.message)}</p>`).join("")}</div>` : ""}
+    <div class="review-grid">
+      <label><span>PO 号 *</span><input name="poNumber" value="${safeValue(draft.poNumber)}" required maxlength="100" /></label>
+      <label><span>客款号 *</span><input name="customerStyle" value="${safeValue(draft.customerStyle)}" required maxlength="120" /></label>
+      <label class="span-2"><span>英文/原始款式</span><input name="descriptionOriginal" value="${safeValue(draft.descriptionOriginal)}" maxlength="2000" /></label>
+      <label class="span-2 important-field"><span>中文款式描述 *</span><input name="descriptionZh" value="${safeValue(draft.descriptionZh)}" required maxlength="2000" placeholder="请核对后填写中文描述" /></label>
+      <label><span>原始颜色</span><input name="colorOriginal" value="${safeValue(draft.colorOriginal)}" maxlength="120" /></label>
+      <label class="important-field"><span>中文颜色 *</span><input name="colorZh" value="${safeValue(draft.colorZh)}" required maxlength="120" /></label>
+      <label><span>订单数量 *</span><input name="orderedQuantity" type="number" min="1" step="1" value="${safeValue(draft.orderedQuantity)}" required /></label>
+      <label><span>目的国家 *</span><input name="destinationCountry" minlength="2" maxlength="2" value="${safeValue(draft.destinationCountry)}" required /></label>
+      <label><span>订单日期 *</span><input name="orderDate" type="date" value="${safeValue(draft.orderDate)}" required /></label>
+      <label class="important-field"><span>出厂日期 *${partialDate ? `（原文 ${partialDate}）` : ""}</span><input name="exFactoryDate" type="date" value="${safeValue(draft.exFactoryDate)}" required /></label>
+      <label><span>原始出货方式</span><input name="freightMethodOriginal" value="${safeValue(draft.freightMethodOriginal)}" maxlength="120" /></label>
+      <label><span>中文出货方式</span><input name="freightMethodZh" value="${safeValue(draft.freightMethodZh)}" maxlength="120" /></label>
+      <label><span>币种</span><input name="currency" value="${safeValue(draft.currency)}" maxlength="3" /></label>
+      <label><span>单价</span><input name="unitPrice" type="number" min="0" step="0.0001" value="${safeValue(draft.unitPrice)}" /></label>
+      <label class="span-2"><span>出货地址</span><input name="destinationAddress" value="${safeValue(draft.destinationAddress)}" maxlength="2000" /></label>
+    </div>
+  </details>`;
+}
+
+function bindImportButtons(): void {
+  document
+    .querySelectorAll<HTMLElement>("[data-action=review-import]")
+    .forEach((button) => {
+      button.addEventListener(
+        "click",
+        () => void showImportReview(button.dataset.id ?? ""),
+      );
+    });
+}
+
+async function showImportReview(id: string): Promise<void> {
+  const loading = modal(
+    '<aside class="drawer"><div class="drawer-loading"><span></span>正在读取解析结果...</div></aside>',
+  );
+  try {
+    const sourceFile = await api.import(id);
+    const drafts = Array.isArray(sourceFile.metadata.drafts)
+      ? sourceFile.metadata.drafts
+      : [];
+    const issues = Array.isArray(sourceFile.metadata.issues)
+      ? sourceFile.metadata.issues
+      : [];
+    if (sourceFile.state !== "review" || drafts.length === 0) {
+      closeModal();
+      toast("该文件暂无可提交的复核草稿。", "error");
+      return;
+    }
+    const parserLabel = `${sourceFile.parserKey ?? "manual"} · V${sourceFile.parserVersion ?? "--"}`;
+    loading.innerHTML = `<div class="overlay"><button class="overlay-backdrop" data-action="close-overlay" aria-label="关闭"></button><form class="import-review-modal" id="import-review-form">
+      <header><div><p>IMPORT REVIEW · PO 导入核对</p><h2>${escapeHtml(sourceFile.originalName)}</h2><span>${escapeHtml(parserLabel)} · 共 ${drafts.length} 张 PO</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
+      ${drafts.length > 1 ? `<div class="review-bulk"><b>批量补充</b><label><span>订单日期</span><input type="date" name="bulkOrderDate" /></label><button type="button" data-action="apply-order-date">应用到全部</button><label><span>出厂年份</span><input type="number" name="bulkYear" min="2000" max="2100" placeholder="2026" /></label><button type="button" data-action="apply-date-year">按原文日期补全年份</button></div>` : ""}
+      <div class="review-drafts">${drafts.map((draft, index) => reviewDraftCard(draft, issues, index)).join("")}</div>
+      <footer><label><span>复核说明 *</span><input name="reason" required minlength="2" maxlength="1000" value="已对照原始 PO 核对并提交" /></label><div><small>提交后新 PO 进入待激活；同号 PO 会创建新版本。</small><button class="button button-primary" type="submit">确认全部 PO 并入库</button></div></footer>
+    </form></div>`;
+    loading
+      .querySelectorAll("[data-action=close-overlay]")
+      .forEach((element) => element.addEventListener("click", closeModal));
+    const form = loading.querySelector<HTMLFormElement>("#import-review-form");
+    form
+      ?.querySelector("[data-action=apply-order-date]")
+      ?.addEventListener("click", () => {
+        const value = form.querySelector<HTMLInputElement>(
+          "[name=bulkOrderDate]",
+        )?.value;
+        if (!value) return;
+        form
+          .querySelectorAll<HTMLInputElement>("[name=orderDate]")
+          .forEach((input) => {
+            input.value = value;
+          });
+      });
+    form
+      ?.querySelector("[data-action=apply-date-year]")
+      ?.addEventListener("click", () => {
+        const year =
+          form.querySelector<HTMLInputElement>("[name=bulkYear]")?.value;
+        if (!year) return;
+        form
+          .querySelectorAll<HTMLElement>("[data-review-draft]")
+          .forEach((card) => {
+            const [day, month] = (card.dataset.partialDate ?? "").split("/");
+            const input = card.querySelector<HTMLInputElement>(
+              "[name=exFactoryDate]",
+            );
+            if (input && day && month)
+              input.value = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+          });
+      });
+    form?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const cards = [
+        ...form.querySelectorAll<HTMLElement>("[data-review-draft]"),
+      ];
+      const text = (card: HTMLElement, name: string) =>
+        card.querySelector<HTMLInputElement>(`[name=${name}]`)?.value.trim() ??
+        "";
+      const optional = (card: HTMLElement, name: string) =>
+        text(card, name) || null;
+      const reviewedDrafts = cards.map((card, index) => {
+        const unitPrice = text(card, "unitPrice");
+        return {
+          draftKey: text(card, "draftKey"),
+          customerCode: text(card, "customerCode"),
+          poNumber: text(card, "poNumber"),
+          customerStyle: text(card, "customerStyle"),
+          descriptionOriginal: optional(card, "descriptionOriginal"),
+          descriptionZh: text(card, "descriptionZh"),
+          colorOriginal: optional(card, "colorOriginal"),
+          colorZh: text(card, "colorZh"),
+          destinationCountry: text(card, "destinationCountry").toUpperCase(),
+          destinationAddress: optional(card, "destinationAddress"),
+          freightMethodOriginal: optional(card, "freightMethodOriginal"),
+          freightMethodZh: optional(card, "freightMethodZh"),
+          currency: text(card, "currency").toUpperCase() || null,
+          unitPrice: unitPrice ? Number(unitPrice) : null,
+          orderedQuantity: Number(text(card, "orderedQuantity")),
+          orderDate: text(card, "orderDate"),
+          exFactoryDate: text(card, "exFactoryDate"),
+          extraData: drafts[index]?.extraData ?? {},
+        };
+      });
+      const button = form.querySelector<HTMLButtonElement>(
+        "button[type=submit]",
+      );
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在提交...";
+      }
+      try {
+        const accepted = await api.acceptImport(sourceFile.id, {
+          drafts: reviewedDrafts,
+          reason:
+            form.querySelector<HTMLInputElement>("[name=reason]")?.value ??
+            "核对后提交",
+        });
+        closeModal();
+        toast(
+          `已入库 ${accepted.purchaseOrderIds.length} 张 PO，请确认后激活流程。`,
+        );
+        await renderImports();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+        if (button) {
+          button.disabled = false;
+          button.textContent = "确认全部 PO 并入库";
+        }
+      }
+    });
+  } catch (error) {
+    closeModal();
+    toast(errorMessage(error), "error");
+  }
 }
 
 async function renderImports(): Promise<void> {
@@ -795,6 +978,7 @@ async function renderImports(): Promise<void> {
       <aside class="import-rules"><p class="section-code">IMPORT RULES</p><h3>系统会自动处理</h3><ol><li><span>01</span>计算 SHA-256，拒绝完全相同文件</li><li><span>02</span>按客户选择正确解析器</li><li><span>03</span>识别失败时转入人工核对</li><li><span>04</span>保留原始文件与每次操作日志</li></ol></aside>
     </section>
     <section class="import-history"><header><div><p class="section-code">HISTORY</p><h2>导入记录</h2></div></header>${filterForm("imports")}<div id="import-results">${importRows(response.items)}</div></section>`;
+  bindImportButtons();
   document
     .querySelector<HTMLFormElement>("#upload-form")
     ?.addEventListener("submit", async (event) => {
@@ -837,6 +1021,7 @@ async function renderImports(): Promise<void> {
       );
       const result = document.querySelector<HTMLElement>("#import-results");
       if (result) result.innerHTML = importRows(filtered.items);
+      bindImportButtons();
     } catch (error) {
       toast(errorMessage(error), "error");
     }

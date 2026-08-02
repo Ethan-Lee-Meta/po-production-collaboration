@@ -175,9 +175,44 @@ export interface SourceFileRecord {
     | "rejected";
   parserKey: string | null;
   parserVersion: string | null;
-  metadata: Record<string, unknown>;
+  metadata: ImportReviewMetadata;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ParsedImportDraft {
+  draftKey?: string;
+  customerCode?: string;
+  poNumber?: string;
+  customerStyle?: string;
+  descriptionOriginal?: string;
+  descriptionZh?: string;
+  colorOriginal?: string;
+  colorZh?: string;
+  destinationCountry?: string;
+  destinationAddress?: string;
+  freightMethodOriginal?: string;
+  freightMethodZh?: string;
+  currency?: string;
+  unitPrice?: number;
+  orderedQuantity?: number;
+  orderDate?: string;
+  exFactoryDate?: string;
+  extraData: Record<string, unknown>;
+}
+
+export interface ImportReviewIssue {
+  code: string;
+  draftKey?: string;
+  fieldKey?: string;
+  message: string;
+  severity: "error" | "warning" | "review";
+}
+
+export interface ImportReviewMetadata extends Record<string, unknown> {
+  drafts?: ParsedImportDraft[];
+  fields?: Array<Record<string, unknown>>;
+  issues?: ImportReviewIssue[];
 }
 
 export interface ListResponse<T> {

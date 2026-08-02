@@ -1553,8 +1553,185 @@ svg {
   padding: 12px 20px;
   border-bottom: 1px solid #ebe7dc;
   align-items: center;
-  grid-template-columns: 49px 1fr 80px 100px 70px;
+  grid-template-columns: 49px 1fr 80px 100px 70px 65px;
   gap: 12px;
+}
+.import-review-link {
+  min-height: 31px;
+  color: white;
+  background: var(--green);
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 800;
+}
+.import-review-modal {
+  position: relative;
+  z-index: 1;
+  width: min(1060px, 96vw);
+  max-height: 96vh;
+  margin: auto;
+  overflow: auto;
+  background: #f3f0e7;
+  animation: rise 0.25s both;
+}
+.import-review-modal > header {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  padding: 28px 36px;
+  color: white;
+  background: var(--green);
+}
+.import-review-modal > header p,
+.import-review-modal > header h2,
+.import-review-modal > header span {
+  margin: 0;
+}
+.import-review-modal > header p {
+  color: #e7bd71;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.import-review-modal > header h2 {
+  max-width: 90%;
+  margin-top: 8px;
+  overflow: hidden;
+  font: 25px var(--serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-review-modal > header span {
+  display: block;
+  margin-top: 7px;
+  color: rgba(255, 255, 255, 0.58);
+  font-size: 9px;
+}
+.import-review-modal > header .modal-close {
+  color: white;
+}
+.review-bulk {
+  display: grid;
+  padding: 15px 36px;
+  border-bottom: 1px solid var(--line);
+  background: #e9e4d8;
+  grid-template-columns: auto 160px auto 110px auto;
+  align-items: end;
+  gap: 10px;
+}
+.review-bulk label,
+.import-review-modal > footer label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.review-bulk span,
+.import-review-modal > footer label span,
+.review-grid label span {
+  color: var(--muted);
+  font-size: 8px;
+  font-weight: 800;
+}
+.review-bulk input,
+.review-bulk button,
+.import-review-modal > footer input,
+.review-grid input {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid #c9c4b6;
+  background: var(--card);
+}
+.review-bulk button {
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 800;
+}
+.review-drafts {
+  padding: 22px 36px;
+}
+.review-draft {
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.review-draft summary {
+  display: grid;
+  min-height: 61px;
+  padding: 10px 16px;
+  cursor: pointer;
+  align-items: center;
+  grid-template-columns: 35px 1fr auto;
+  gap: 10px;
+}
+.review-draft summary > span {
+  color: var(--amber);
+  font: 18px var(--serif);
+}
+.review-draft summary div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.review-draft summary small,
+.review-draft summary i {
+  color: var(--muted);
+  font-size: 8px;
+  font-style: normal;
+}
+.review-issues {
+  padding: 10px 16px;
+  border-top: 1px solid #ead9b7;
+  background: #fbf3e3;
+}
+.review-issues p {
+  margin: 3px 0;
+  color: #72521e;
+  font-size: 9px;
+}
+.review-issues b {
+  margin-right: 7px;
+}
+.review-grid {
+  display: grid;
+  padding: 18px 16px 22px;
+  border-top: 1px solid var(--line);
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+.review-grid label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.review-grid .span-2 {
+  grid-column: span 2;
+}
+.review-grid .important-field input {
+  border-color: var(--amber);
+  background: #fffaf0;
+}
+.import-review-modal > footer {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  display: grid;
+  padding: 18px 36px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 18px;
+}
+.import-review-modal > footer > div {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.import-review-modal > footer small {
+  max-width: 220px;
+  color: var(--muted);
+  font-size: 8px;
 }
 .file-type {
   display: grid;
@@ -2010,11 +2187,30 @@ svg {
     grid-column: auto;
   }
   .import-list article {
-    grid-template-columns: 46px 1fr 65px;
+    grid-template-columns: 46px 1fr 65px 60px;
   }
   .import-list article > span:nth-of-type(2),
   .import-list article > span:nth-of-type(3) {
     display: none;
+  }
+  .import-review-modal > header,
+  .review-drafts,
+  .import-review-modal > footer {
+    padding-right: 18px;
+    padding-left: 18px;
+  }
+  .review-bulk {
+    padding: 14px 18px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .review-bulk > b {
+    grid-column: span 2;
+  }
+  .review-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .import-review-modal > footer {
+    grid-template-columns: 1fr;
   }
   .document-filter,
   .document-types {

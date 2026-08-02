@@ -26,7 +26,7 @@ export class ManualReviewParser implements PurchaseOrderParser {
   async normalize(
     _fields: readonly ExtractedField[],
   ): Promise<readonly NormalizedPurchaseOrderDraft[]> {
-    return [{ extraData: {} }];
+    return [{ draftKey: "manual-1", extraData: {} }];
   }
 
   validate(

@@ -1,10 +1,19 @@
-import { and, desc, eq, lt, or } from "drizzle-orm";
+import type { ImportReviewDraft } from "@po-flow/contracts";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
 import { customers } from "../schema/customers.js";
 import { jobs } from "../schema/jobs.js";
-import { sourceFiles } from "../schema/purchase-orders.js";
+import {
+  purchaseOrders,
+  purchaseOrderVersions,
+  sourceFiles,
+} from "../schema/purchase-orders.js";
+import {
+  purchaseOrderFingerprint,
+  purchaseOrderSnapshot,
+} from "./purchase-order-versioning.js";
 
 export class DuplicateSourceFileError extends Error {
   constructor(readonly sourceFileId: string | null) {
@@ -15,6 +24,12 @@ export class DuplicateSourceFileError extends Error {
 
 export class ImportCustomerNotFoundError extends Error {}
 export class SourceFileNotFoundError extends Error {}
+export class ImportReviewStateError extends Error {}
+export class ImportReviewMismatchError extends Error {}
+export class ImportMixedCustomerError extends Error {}
+export class ImportCustomerMismatchError extends Error {}
+export class ImportCancelledPurchaseOrderError extends Error {}
+export class ImportPurchaseOrderConflictError extends Error {}
 
 export interface QueueSourceFileInput {
   customerId?: string | undefined;
@@ -30,6 +45,11 @@ export interface ImportActor {
   id: string;
   requestId: string;
   sourceClient: string;
+}
+
+export interface AcceptImportReviewInput {
+  drafts: readonly ImportReviewDraft[];
+  reason: string;
 }
 
 const sourceFileSelection = {
@@ -61,6 +81,42 @@ function postgresErrorCode(error: unknown): string | undefined {
     return error.code;
   }
   return "cause" in error ? postgresErrorCode(error.cause) : undefined;
+}
+
+function parsedDraftKeys(metadata: Record<string, unknown>): readonly string[] {
+  if (!Array.isArray(metadata.drafts)) {
+    return [];
+  }
+  return metadata.drafts.flatMap((draft) => {
+    if (
+      typeof draft === "object" &&
+      draft !== null &&
+      "draftKey" in draft &&
+      typeof draft.draftKey === "string"
+    ) {
+      return [draft.draftKey];
+    }
+    return [];
+  });
+}
+
+function fieldSources(
+  sourceFile: typeof sourceFiles.$inferSelect,
+  draftKey: string,
+): Record<string, unknown> {
+  const fields = Array.isArray(sourceFile.metadata.fields)
+    ? sourceFile.metadata.fields.filter((field) => {
+        if (typeof field !== "object" || field === null) return false;
+        if (!("groupKey" in field)) return true;
+        return field.groupKey === draftKey;
+      })
+    : [];
+  return {
+    fields,
+    parserKey: sourceFile.parserKey,
+    parserVersion: sourceFile.parserVersion,
+    sourceFileId: sourceFile.id,
+  };
 }
 
 export class ImportRepository {
@@ -251,5 +307,238 @@ export class ImportRepository {
         updatedAt: new Date(),
       })
       .where(eq(sourceFiles.id, id));
+  }
+
+  async acceptReview(
+    id: string,
+    input: AcceptImportReviewInput,
+    actor: ImportActor,
+  ) {
+    let purchaseOrderIds: string[];
+    try {
+      purchaseOrderIds = await this.database.transaction(
+        async (transaction) => {
+          const [sourceFile] = await transaction
+            .select()
+            .from(sourceFiles)
+            .where(eq(sourceFiles.id, id))
+            .for("update")
+            .limit(1);
+          if (!sourceFile) {
+            throw new SourceFileNotFoundError();
+          }
+          if (sourceFile.state !== "review") {
+            throw new ImportReviewStateError();
+          }
+
+          const expectedKeys = [...parsedDraftKeys(sourceFile.metadata)].sort();
+          const submittedKeys = input.drafts.map(({ draftKey }) => draftKey);
+          if (
+            expectedKeys.length !== submittedKeys.length ||
+            new Set(submittedKeys).size !== submittedKeys.length ||
+            [...submittedKeys]
+              .sort()
+              .some((key, index) => key !== expectedKeys[index])
+          ) {
+            throw new ImportReviewMismatchError();
+          }
+
+          const customerCodes = [
+            ...new Set(input.drafts.map(({ customerCode }) => customerCode)),
+          ];
+          if (customerCodes.length !== 1) {
+            throw new ImportMixedCustomerError();
+          }
+          const customerRows = await transaction
+            .select({ code: customers.code, id: customers.id })
+            .from(customers)
+            .where(inArray(customers.code, customerCodes));
+          const customer = customerRows[0];
+          if (!customer) {
+            throw new ImportCustomerNotFoundError();
+          }
+          if (sourceFile.customerId && sourceFile.customerId !== customer.id) {
+            throw new ImportCustomerMismatchError();
+          }
+
+          const identities = input.drafts.map(
+            ({ poNumber }) => `${customer.id}:${poNumber}`,
+          );
+          if (new Set(identities).size !== identities.length) {
+            throw new ImportReviewMismatchError();
+          }
+
+          await transaction.execute(
+            sql`select pg_advisory_xact_lock(hashtext('po-flow-batch-number'))`,
+          );
+          const nextBatchResult = await transaction.execute<{ next: string }>(
+            sql`select (coalesce(max(substring(${purchaseOrders.batchNumber} from 2)::bigint), 0) + 1)::text as next from ${purchaseOrders}`,
+          );
+          let nextBatch = BigInt(nextBatchResult[0]?.next ?? "1");
+          const acceptedIds: string[] = [];
+
+          for (const draft of input.drafts) {
+            const [current] = await transaction
+              .select()
+              .from(purchaseOrders)
+              .where(
+                and(
+                  eq(purchaseOrders.customerId, customer.id),
+                  eq(purchaseOrders.poNumber, draft.poNumber),
+                ),
+              )
+              .for("update")
+              .limit(1);
+            if (current?.state === "cancelled") {
+              throw new ImportCancelledPurchaseOrderError();
+            }
+            const values = {
+              colorOriginal: draft.colorOriginal ?? null,
+              colorZh: draft.colorZh,
+              currency: draft.currency ?? null,
+              customerStyle: draft.customerStyle,
+              descriptionOriginal: draft.descriptionOriginal ?? null,
+              descriptionZh: draft.descriptionZh,
+              destinationAddress: draft.destinationAddress ?? null,
+              destinationCountry: draft.destinationCountry,
+              exFactoryDate: draft.exFactoryDate,
+              extraData: draft.extraData ?? {},
+              freightMethodOriginal: draft.freightMethodOriginal ?? null,
+              freightMethodZh: draft.freightMethodZh ?? null,
+              orderDate: draft.orderDate,
+              orderedQuantity: draft.orderedQuantity,
+              unitPrice:
+                draft.unitPrice === null || draft.unitPrice === undefined
+                  ? null
+                  : String(draft.unitPrice),
+            };
+
+            if (current) {
+              const [updated] = await transaction
+                .update(purchaseOrders)
+                .set({
+                  ...values,
+                  currentVersion: current.currentVersion + 1,
+                  rowVersion: current.rowVersion + 1,
+                  updatedAt: new Date(),
+                })
+                .where(eq(purchaseOrders.id, current.id))
+                .returning();
+              if (!updated) {
+                throw new Error("Imported PO update did not return a record");
+              }
+              const oldSnapshot = purchaseOrderSnapshot(current);
+              const nextSnapshot = purchaseOrderSnapshot(updated);
+              await transaction.insert(purchaseOrderVersions).values({
+                changeReason: input.reason,
+                createdBy: actor.id,
+                fieldSources: fieldSources(sourceFile, draft.draftKey),
+                purchaseOrderId: current.id,
+                semanticFingerprint: purchaseOrderFingerprint(nextSnapshot),
+                snapshot: nextSnapshot,
+                sourceFileId: sourceFile.id,
+                version: updated.currentVersion,
+              });
+              await transaction.insert(auditEvents).values({
+                action: "purchase_order.import_revision",
+                actorId: actor.id,
+                customerId: customer.id,
+                entityId: current.id,
+                entityType: "purchase_order",
+                newValue: nextSnapshot,
+                oldValue: oldSnapshot,
+                purchaseOrderId: current.id,
+                reason: input.reason,
+                requestId: actor.requestId,
+                sourceClient: actor.sourceClient,
+              });
+              acceptedIds.push(current.id);
+              continue;
+            }
+
+            const batchNumber = `K${nextBatch}`;
+            nextBatch += 1n;
+            const [created] = await transaction
+              .insert(purchaseOrders)
+              .values({
+                ...values,
+                batchNumber,
+                createdBy: actor.id,
+                customerId: customer.id,
+                poNumber: draft.poNumber,
+                state: "review",
+              })
+              .returning();
+            if (!created) {
+              throw new Error("Imported PO insert did not return a record");
+            }
+            const createdSnapshot = purchaseOrderSnapshot(created);
+            await transaction.insert(purchaseOrderVersions).values({
+              changeReason: input.reason,
+              createdBy: actor.id,
+              fieldSources: fieldSources(sourceFile, draft.draftKey),
+              purchaseOrderId: created.id,
+              semanticFingerprint: purchaseOrderFingerprint(createdSnapshot),
+              snapshot: createdSnapshot,
+              sourceFileId: sourceFile.id,
+              version: 1,
+            });
+            await transaction.insert(auditEvents).values({
+              action: "purchase_order.import_created",
+              actorId: actor.id,
+              customerId: customer.id,
+              entityId: created.id,
+              entityType: "purchase_order",
+              newValue: createdSnapshot,
+              purchaseOrderId: created.id,
+              reason: input.reason,
+              requestId: actor.requestId,
+              sourceClient: actor.sourceClient,
+            });
+            acceptedIds.push(created.id);
+          }
+
+          const acceptedAt = new Date();
+          await transaction
+            .update(sourceFiles)
+            .set({
+              customerId: customer.id,
+              metadata: {
+                ...sourceFile.metadata,
+                acceptedAt: acceptedAt.toISOString(),
+                acceptedDrafts: input.drafts,
+                purchaseOrderIds: acceptedIds,
+              },
+              purchaseOrderId: acceptedIds.length === 1 ? acceptedIds[0] : null,
+              state: "accepted",
+              updatedAt: acceptedAt,
+            })
+            .where(eq(sourceFiles.id, sourceFile.id));
+          await transaction.insert(auditEvents).values({
+            action: "source_file.accepted",
+            actorId: actor.id,
+            customerId: customer.id,
+            entityId: sourceFile.id,
+            entityType: "source_file",
+            newValue: { purchaseOrderIds: acceptedIds },
+            reason: input.reason,
+            requestId: actor.requestId,
+            sourceClient: actor.sourceClient,
+          });
+          return acceptedIds;
+        },
+      );
+    } catch (error) {
+      if (postgresErrorCode(error) === "23505") {
+        throw new ImportPurchaseOrderConflictError();
+      }
+      throw error;
+    }
+
+    const sourceFile = await this.findById(id);
+    if (!sourceFile) {
+      throw new SourceFileNotFoundError();
+    }
+    return { purchaseOrderIds, sourceFile };
   }
 }

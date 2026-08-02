@@ -98,7 +98,7 @@ describe("ParserRegistry", () => {
 
     await expect(registry.parse(file)).resolves.toMatchObject({
       parserKey: "manual_review",
-      drafts: [{ extraData: {} }],
+      drafts: [{ draftKey: "manual-1", extraData: {} }],
       issues: [{ code: "MANUAL_REVIEW_REQUIRED", severity: "review" }],
     });
   });

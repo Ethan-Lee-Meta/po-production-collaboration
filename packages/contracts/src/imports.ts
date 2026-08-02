@@ -11,6 +11,36 @@ export const sourceFileStateSchema = z.enum([
 
 export type SourceFileState = z.infer<typeof sourceFileStateSchema>;
 
+export const importReviewDraftSchema = z.object({
+  draftKey: z.string().trim().min(1).max(150),
+  customerCode: z.string().trim().min(1).max(30).toUpperCase(),
+  poNumber: z.string().trim().min(1).max(100),
+  customerStyle: z.string().trim().min(1).max(120),
+  descriptionOriginal: z.string().trim().max(2_000).nullable().optional(),
+  descriptionZh: z.string().trim().min(1).max(2_000),
+  colorOriginal: z.string().trim().max(120).nullable().optional(),
+  colorZh: z.string().trim().min(1).max(120),
+  destinationCountry: z.string().trim().length(2).toUpperCase(),
+  destinationAddress: z.string().trim().max(2_000).nullable().optional(),
+  freightMethodOriginal: z.string().trim().max(120).nullable().optional(),
+  freightMethodZh: z.string().trim().max(120).nullable().optional(),
+  currency: z.string().trim().length(3).toUpperCase().nullable().optional(),
+  unitPrice: z.number().nonnegative().nullable().optional(),
+  orderedQuantity: z.int().positive(),
+  orderDate: z.iso.date(),
+  exFactoryDate: z.iso.date(),
+  extraData: z.record(z.string(), z.unknown()).optional(),
+});
+
+export type ImportReviewDraft = z.infer<typeof importReviewDraftSchema>;
+
+export const acceptImportReviewSchema = z.object({
+  reason: z.string().trim().min(2).max(1_000),
+  drafts: z.array(importReviewDraftSchema).min(1).max(200),
+});
+
+export type AcceptImportReview = z.infer<typeof acceptImportReviewSchema>;
+
 export const sourceFileSummarySchema = z.object({
   id: z.uuid(),
   customerId: z.uuid().nullable(),

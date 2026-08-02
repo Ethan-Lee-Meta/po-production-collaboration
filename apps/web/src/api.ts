@@ -104,6 +104,12 @@ export const api = {
     request<PurchaseOrderProgress>(`/purchase-orders/${id}/progress`),
   imports: (query = "") =>
     request<ListResponse<SourceFileRecord>>(`/imports${query}`),
+  import: (id: string) => request<SourceFileRecord>(`/imports/${id}`),
+  acceptImport: (id: string, body: Record<string, unknown>) =>
+    request<{ purchaseOrderIds: string[]; sourceFile: SourceFileRecord }>(
+      `/imports/${id}/accept`,
+      json("POST", body),
+    ),
   upload: (customerId: string, file: File) => {
     const form = new FormData();
     form.append("customerId", customerId);
