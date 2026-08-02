@@ -2,7 +2,7 @@
 
 ## Current Staging Shape
 
-- Host Nginx serves the committed prototype and proxies `/api/`.
+- Host Nginx serves the production web build extracted from the application image and proxies `/api/`.
 - Docker Compose runs PostgreSQL 17, the Fastify API and a single durable Worker on internal networks.
 - API port 8080 is bound only to `127.0.0.1`; PostgreSQL has no host port.
 - The Worker has no host port and starts only after API migrations and readiness checks succeed.
@@ -23,7 +23,7 @@ ADMIN_PASSWORD='<bootstrap-secret>' \
 
 The administrator password is read only from the process environment by the one-time provisioning command. It is not stored in Compose files or Git.
 
-The deploy script keeps the release directory traversable by Nginx, installs the committed site configuration, validates it with `nginx -t`, and reloads Nginx only after the API and Worker checks pass. A failed Nginx syntax check restores the previous site configuration.
+The deploy script extracts `/opt/po-flow-web` from the exact application image into the release, keeps the release directory traversable by Nginx, installs the committed site configuration, validates it with `nginx -t`, and reloads Nginx only after the API and Worker checks pass. A missing web build or failed Nginx syntax check aborts deployment; the previous site configuration is restored when validation fails.
 
 ## Verify
 
@@ -50,7 +50,7 @@ The staging deployment on `47.120.61.170` was verified on 2026-08-01 against app
 - Backup `20260801T125757Z` completed with verified SHA-256 checksums for the database dump and storage archive.
 - GitHub CI completed successfully for the deployed commit.
 
-This is a staging foundation, not the completed production product. The browser prototype still uses fixture data and is not connected to the API. Customer-specific PO extraction, workflow status persistence, spreadsheet export and the remaining document generators must be completed before operational use. HTTPS and off-host encrypted backups are also required before real customer data is introduced.
+The production web client now reads the API and database. Customer-specific PO extraction, complete spreadsheet/PDF/ZIP generators, HTTPS and off-host encrypted backups remain required before all planned business workflows are complete.
 
 ## Verified Import Pipeline
 

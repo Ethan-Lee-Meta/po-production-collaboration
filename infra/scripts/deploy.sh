@@ -12,6 +12,7 @@ compose_file="$release_directory/infra/docker/compose.prod.yml"
 environment_file=/etc/po-flow/compose.env
 nginx_config_source="$release_directory/infra/nginx/po-flow.conf"
 nginx_config_target=/etc/nginx/sites-available/po-flow
+web_directory="$release_directory/apps/web/dist"
 
 if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$nginx_config_source" ]]; then
   echo "Release or environment configuration is missing." >&2
@@ -45,10 +46,29 @@ install_nginx_config() {
   systemctl reload nginx
 }
 
+extract_web_client() {
+  local container_id
+  container_id=$(docker create "$image_tag")
+  rm -rf "$web_directory"
+  mkdir -p "$web_directory"
+  if ! docker cp "$container_id:/opt/po-flow-web/." "$web_directory/"; then
+    docker rm -f "$container_id" >/dev/null 2>&1 || true
+    return 1
+  fi
+  docker rm -f "$container_id" >/dev/null
+  if [[ ! -f "$web_directory/index.html" || ! -f "$web_directory/assets/main.js" ]]; then
+    echo "Deployment image does not contain the production web client." >&2
+    return 1
+  fi
+  find "$web_directory" -type d -exec chmod 0755 {} +
+  find "$web_directory" -type f -exec chmod 0644 {} +
+}
+
 export APP_IMAGE="$image_tag"
 if ! docker image inspect "$image_tag" >/dev/null 2>&1; then
   docker compose --env-file "$environment_file" -f "$compose_file" build api
 fi
+extract_web_client
 docker compose --env-file "$environment_file" -f "$compose_file" up -d postgres
 if [[ -n "${ADMIN_PASSWORD:-}" ]]; then
   docker compose --env-file "$environment_file" -f "$compose_file" run --rm \

@@ -608,7 +608,7 @@ async function renderProgress(): Promise<void> {
   });
   document
     .querySelector("[data-action=export-filtered]")
-    ?.addEventListener("click", exportCurrentProgressCsv);
+    ?.addEventListener("click", () => void exportCurrentProgressCsv());
 }
 
 function bindProgressButtons(): void {
@@ -657,58 +657,118 @@ function fieldValue(field: WorkflowTaskDetail["fields"][number]): string {
   return escapeHtml(field.status.value ?? "未填写");
 }
 
-function exportCurrentProgressCsv(): void {
+function fieldValueForExport(
+  field: WorkflowTaskDetail["fields"][number],
+): string {
+  if (field.applicable === false) return "不适用";
+  if (!field.status) return "";
+  if (field.type === "number") {
+    return field.status.numericValue === null
+      ? ""
+      : String(field.status.numericValue);
+  }
+  if (field.type === "boolean") {
+    return field.status.value === true ? "完成" : "未完成";
+  }
+  if (field.status.value === null || field.status.value === undefined)
+    return "";
+  return typeof field.status.value === "object"
+    ? JSON.stringify(field.status.value)
+    : String(field.status.value);
+}
+
+async function exportCurrentProgressCsv(): Promise<void> {
   if (!state.tasks.length) {
     toast("当前没有可导出的进度。", "error");
     return;
   }
-  const rows = [
-    [
-      "客户代码",
-      "客户名称",
-      "批号",
-      "PO号",
-      "款号",
-      "颜色",
-      "目的地",
-      "出货日期",
-      "订单数量",
-      "节点序号",
-      "节点",
-      "负责人",
-      "节点状态",
-      "已放行数量",
-      "最后更新",
-    ],
-  ];
-  for (const task of state.tasks)
-    rows.push([
-      task.customerCode,
-      task.customerName,
-      task.batchNumber,
-      task.poNumber,
-      task.customerStyle,
-      task.colorZh,
-      task.destinationCountry,
-      task.exFactoryDate,
-      String(task.orderedQuantity),
-      String(task.sequence),
-      task.stageLabel,
-      task.assigneeName ?? "未分配",
-      progressStateLabel[task.state],
-      String(task.releasedQuantity),
-      task.updatedAt,
+  try {
+    const progressItems = await Promise.all(
+      groupTasks(state.tasks).map(({ po }) =>
+        api.purchaseOrderProgress(po.purchaseOrderId),
+      ),
+    );
+    const first = progressItems[0];
+    if (!first) return;
+    const stageHeaders = first.tasks.flatMap((task) => [
+      `${String(task.sequence).padStart(2, "0")} ${task.stageLabel} · 状态`,
+      `${String(task.sequence).padStart(2, "0")} ${task.stageLabel} · 放行数量`,
     ]);
-  const csv = `\uFEFF${rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n")}`;
-  const url = URL.createObjectURL(
-    new Blob([csv], { type: "text/csv;charset=utf-8" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `内部进度-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-  toast("当前筛选结果已导出。53 字段 Excel 将在文件生成器阶段提供。");
+    const fieldHeaders = first.tasks.flatMap((task) =>
+      task.fields.map(
+        (field) => `${field.column} · ${task.stageLabel} · ${field.label}`,
+      ),
+    );
+    const rows = [
+      [
+        "客户代码",
+        "客户名称",
+        "批号",
+        "PO号",
+        "款号",
+        "款式描述",
+        "颜色",
+        "目的地",
+        "出货日期",
+        "订单数量",
+        "PO状态",
+        "当前节点",
+        "当前负责人",
+        "特殊工序决定",
+        ...stageHeaders,
+        ...fieldHeaders,
+      ],
+    ];
+    for (const progress of progressItems) {
+      const current =
+        progress.tasks.find((task) =>
+          ["ready", "partial"].includes(task.state),
+        ) ??
+        progress.tasks.find((task) => task.state === "locked") ??
+        progress.tasks.at(-1);
+      const stageValues = progress.tasks.flatMap((task) => [
+        progressStateLabel[task.state],
+        String(task.releasedQuantity),
+      ]);
+      const fieldValues = progress.tasks.flatMap((task) =>
+        task.fields.map(fieldValueForExport),
+      );
+      rows.push([
+        progress.purchaseOrder.customerCode,
+        progress.purchaseOrder.customerName,
+        progress.purchaseOrder.batchNumber,
+        progress.purchaseOrder.poNumber,
+        progress.purchaseOrder.customerStyle,
+        progress.purchaseOrder.descriptionZh,
+        progress.purchaseOrder.colorZh,
+        progress.purchaseOrder.destinationCountry,
+        progress.purchaseOrder.exFactoryDate,
+        String(progress.purchaseOrder.orderedQuantity),
+        poStateLabel[progress.purchaseOrder.state],
+        current?.stageLabel ?? "--",
+        current?.assigneeName ?? "未分配",
+        progress.specialProcessDecision
+          ? `前整${progress.specialProcessDecision.frontRequired ? "需要" : "不需要"}；后整${progress.specialProcessDecision.backRequired ? "需要" : "不需要"}`
+          : "未决定",
+        ...stageValues,
+        ...fieldValues,
+      ]);
+    }
+    const csv = `\uFEFF${rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n")}`;
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `内部完整进度-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast(
+      `已导出 ${progressItems.length} 张 PO，包含 12 个节点和 ${fieldHeaders.length} 个明细状态。`,
+    );
+  } catch (error) {
+    toast(errorMessage(error), "error");
+  }
 }
 
 function importRows(items: SourceFileRecord[]): string {
@@ -840,7 +900,7 @@ async function renderDocuments(): Promise<void> {
             !state.purchaseOrders.length ||
             state.purchaseOrders.some((po) => po.id === task.purchaseOrderId),
         );
-        exportCurrentProgressCsv();
+        await exportCurrentProgressCsv();
       } catch (error) {
         toast(errorMessage(error), "error");
       }

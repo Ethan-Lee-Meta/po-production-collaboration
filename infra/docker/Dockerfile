@@ -8,6 +8,7 @@ RUN corepack enable && corepack prepare pnpm@11.18.0 --activate
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/api/package.json apps/api/tsconfig.json apps/api/tsconfig.build.json ./apps/api/
+COPY apps/web/package.json apps/web/tsconfig.json apps/web/tsconfig.build.json ./apps/web/
 COPY apps/worker/package.json apps/worker/tsconfig.json apps/worker/tsconfig.build.json ./apps/worker/
 COPY packages/contracts/package.json packages/contracts/tsconfig.json packages/contracts/tsconfig.build.json ./packages/contracts/
 COPY packages/database/package.json packages/database/tsconfig.json packages/database/tsconfig.build.json ./packages/database/
@@ -17,6 +18,8 @@ COPY packages/po-parsers/package.json packages/po-parsers/tsconfig.json packages
 RUN pnpm install --frozen-lockfile
 
 COPY apps/api/src ./apps/api/src
+COPY apps/web/index.html apps/web/build.mjs ./apps/web/
+COPY apps/web/src ./apps/web/src
 COPY apps/worker/src ./apps/worker/src
 COPY packages/contracts/src ./packages/contracts/src
 COPY packages/database/src ./packages/database/src
@@ -25,6 +28,7 @@ COPY packages/file-storage/src ./packages/file-storage/src
 COPY packages/observability/src ./packages/observability/src
 COPY packages/po-parsers/src ./packages/po-parsers/src
 RUN pnpm --filter @po-flow/api... build
+RUN pnpm --filter @po-flow/web... build
 RUN pnpm --filter @po-flow/worker... build
 RUN pnpm --filter @po-flow/api deploy --prod --legacy /opt/po-flow-api
 RUN pnpm --filter @po-flow/worker deploy --prod --legacy /opt/po-flow-worker
@@ -36,6 +40,7 @@ WORKDIR /opt/po-flow-api
 
 COPY --from=build --chown=node:node /opt/po-flow-api ./
 COPY --from=build --chown=node:node /opt/po-flow-worker /opt/po-flow-worker
+COPY --from=build --chown=node:node /workspace/apps/web/dist /opt/po-flow-web
 
 USER node
 EXPOSE 8080
