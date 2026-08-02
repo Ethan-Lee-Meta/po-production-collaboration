@@ -70,6 +70,7 @@ V3 的 53 个字段、PO 激活快照、责任人任务、单双号分配、严�
 
 ## 文档
 
+- `HANDOFF.md`：新电脑、新维护人员和新 Codex 账号的完整交接入口。
 - `docs/plans/2026-08-01-po-production-management-design.md`
 - `docs/plans/2026-08-01-po-status-and-document-generation-design.md`
 - `docs/plans/2026-08-01-po-status-and-document-generation-implementation.md`
