@@ -16,6 +16,10 @@
 - 文件生成支持客户、日期类型/范围、PO 状态、节点、负责人等筛选。
 - 已预留商业发票、装箱单、清关发票、毛料计算表和原始 PO 打包入口。
 - API 流式接收 PDF/XLSX，按 SHA-256 拒绝完全相同文件并创建解析任务。
+- 已支持 Boohoo 集团、Jaded London、Urban Outfitters 和 NEXT 的真实 PDF/XLSX 解析与多 PO 复核入库。
+- 管理员可在导入复核中修正字段、补充中文描述/颜色；同合同号再次导入会生成新版本并保留 K 批号和生产进度。
+- 文件中心可按客户、日期、PO 状态、节点和负责人筛选，生成包含全部 53 个小状态的内部进度 XLSX 或单客户进度 XLSX。
+- 客户进度表支持按导出批次回导 Comments、追加轮次、版本校验和完全重复文件拦截。
 - 独立 Worker 使用 PostgreSQL 租约队列处理任务，未知格式安全进入人工核对。
 
 ## 本地运行
@@ -58,7 +62,9 @@ TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow pnpm check
 
 V3 的 53 个字段、PO 激活快照、责任人任务、单双号分配、严格顺序、部分数量放行、超量确认、手动完成、特殊工序分支和状态事件已经接入数据库与 API。正式网页使用真实数据库；原生微信小程序包含登录、任务更新、PO 查询、完整进度和特殊工序决定。
 
-流式文件存储、完全重复拦截、持久化解析队列、租约恢复以及版本化解析器注册表已经接入。后续仍需用真实客户 PO 样本启用客户专用解析器，并实现完整 Excel/PDF/ZIP 文件生成；微信公开发布还需要正式 AppID、HTTPS 域名和开发者权限。
+流式文件存储、完全重复拦截、持久化解析队列、租约恢复以及版本化解析器注册表已经接入。四类客户专用解析器已用真实样本验证；导入复核、PO 版本更新、内部/客户进度 XLSX 和 Comments 轮次回导已经完成并部署。
+
+商业发票、装箱单、清关发票、毛料计算表和原始 PO ZIP 目前保留扩展入口，尚未实现正式生成模板。中文描述和颜色当前由导入复核人员确认，不调用外部翻译服务；微信公开发布还需要正式 AppID、已备案 HTTPS 域名和开发者权限。
 
 ## 文档
 
@@ -66,5 +72,7 @@ V3 的 53 个字段、PO 激活快照、责任人任务、单双号分配、严�
 - `docs/plans/2026-08-01-po-status-and-document-generation-design.md`
 - `docs/plans/2026-08-01-po-status-and-document-generation-implementation.md`
 - `docs/plans/2026-08-01-workflow-v3-role-client-design.md`
+- `docs/plans/2026-08-02-po-import-and-progress-workbooks-design.md`
 - `docs/operations/2026-08-01-v3-deployment-verification.md`
+- `docs/operations/2026-08-02-po-import-workbooks-deployment-verification.md`
 - `prototype/verification.md`
