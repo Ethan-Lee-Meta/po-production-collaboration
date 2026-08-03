@@ -214,6 +214,91 @@
   font-size: 11px;
 }
 
+/* Persistent horizontal control for the wide complete-progress matrix. */
+.progress-floating-scroll {
+  position: fixed;
+  z-index: 45;
+  right: clamp(24px, 4vw, 64px);
+  bottom: 14px;
+  left: calc(var(--sidebar) + clamp(24px, 4vw, 64px));
+  display: grid;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid rgba(23, 58, 64, 0.28);
+  border-radius: 8px;
+  opacity: 0;
+  background: rgba(255, 253, 248, 0.97);
+  box-shadow: 0 10px 30px rgba(24, 41, 44, 0.16);
+  pointer-events: none;
+  transform: translateY(calc(100% + 24px));
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+  grid-template-columns: 38px auto minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 10px;
+  backdrop-filter: blur(10px);
+}
+.progress-floating-scroll.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+.progress-floating-scroll__hint {
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.progress-floating-scroll__button {
+  display: grid;
+  width: 36px;
+  height: 34px;
+  color: white;
+  background: var(--green);
+  cursor: pointer;
+  place-content: center;
+  font: 24px / 1 var(--serif);
+}
+.progress-floating-scroll__button:hover:not(:disabled) {
+  background: #0e2b30;
+}
+.progress-floating-scroll__button:disabled {
+  color: #969b96;
+  background: #e5e2d8;
+  cursor: default;
+}
+.progress-floating-scroll__viewport {
+  min-width: 0;
+  height: 25px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  outline: 0;
+  scrollbar-color: var(--green-2) var(--paper-deep);
+  scrollbar-width: auto;
+}
+.progress-floating-scroll__viewport:focus-visible {
+  box-shadow: 0 0 0 2px var(--amber);
+}
+.progress-floating-scroll__viewport::-webkit-scrollbar {
+  height: 15px;
+}
+.progress-floating-scroll__viewport::-webkit-scrollbar-track {
+  border: 1px solid #d5d0c4;
+  background: var(--paper-deep);
+}
+.progress-floating-scroll__viewport::-webkit-scrollbar-thumb {
+  min-width: 70px;
+  border: 3px solid var(--paper-deep);
+  background: var(--green-2);
+}
+.progress-floating-scroll__viewport::-webkit-scrollbar-thumb:hover {
+  background: var(--green);
+}
+.progress-floating-scroll__spacer {
+  height: 1px;
+}
+
 /* Alternate progress cards. */
 .progress-row {
   min-height: 104px;
@@ -337,6 +422,18 @@
   }
 }
 
+@media (max-width: 860px) {
+  .progress-floating-scroll {
+    right: 14px;
+    bottom: 10px;
+    left: 14px;
+    grid-template-columns: 36px minmax(0, 1fr) 36px;
+  }
+  .progress-floating-scroll__hint {
+    display: none;
+  }
+}
+
 @media (max-width: 560px) {
   .urgent-row {
     grid-template-columns: 42px 66px minmax(0, 1fr);
@@ -354,5 +451,15 @@
   }
   .table-row small {
     font-size: 10px;
+  }
+  .progress-floating-scroll {
+    min-height: 46px;
+    padding: 6px 8px;
+    grid-template-columns: 34px minmax(0, 1fr) 34px;
+    gap: 7px;
+  }
+  .progress-floating-scroll__button {
+    width: 32px;
+    height: 31px;
   }
 }
