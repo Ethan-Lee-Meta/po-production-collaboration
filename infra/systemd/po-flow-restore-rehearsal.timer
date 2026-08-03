@@ -1,0 +1,11 @@
+[Unit]
+Description=Run a monthly PO Flow backup restore rehearsal
+
+[Timer]
+OnCalendar=Sun *-*-01..07 04:30:00 UTC
+Persistent=true
+RandomizedDelaySec=20m
+Unit=po-flow-restore-rehearsal.service
+
+[Install]
+WantedBy=timers.target
