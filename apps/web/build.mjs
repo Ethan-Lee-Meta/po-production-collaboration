@@ -9,4 +9,8 @@ await Promise.all([
     new URL("src/styles.css", import.meta.url),
     new URL("dist/assets/styles.css", import.meta.url),
   ),
+  copyFile(
+    new URL("src/readability.css", import.meta.url),
+    new URL("dist/assets/readability.css", import.meta.url),
+  ),
 ]);
