@@ -1,0 +1,12 @@
+[Unit]
+Description=PO Flow verified local and offsite backup
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/srv/po-flow/current/infra/scripts/backup.sh
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/po-flow/operations.env
+ExecStart=/usr/bin/bash /srv/po-flow/current/infra/scripts/backup.sh
