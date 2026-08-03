@@ -1489,7 +1489,8 @@ svg {
   place-content: center;
   text-align: center;
 }
-.drop-zone:hover {
+.drop-zone:hover,
+.drop-zone.is-dragging {
   background: #f6f3eb;
 }
 .drop-zone input {
@@ -1771,6 +1772,216 @@ svg {
   margin-top: 4px;
   color: var(--muted);
   font-size: 9px;
+}
+
+.import-batch-modal {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: min(1320px, 97vw);
+  max-height: 96vh;
+  overflow: hidden;
+  background: #f3f0e7;
+  animation: rise 0.25s both;
+  grid-template-rows: auto minmax(160px, 1fr) auto;
+}
+.import-batch-modal > header {
+  position: relative;
+  display: flex;
+  min-height: 104px;
+  padding: 24px 34px;
+  color: white;
+  background: var(--green);
+  align-items: center;
+}
+.import-batch-modal > header p,
+.import-batch-modal > header h2,
+.import-batch-modal > header span {
+  margin: 0;
+}
+.import-batch-modal > header p {
+  color: #e7bd71;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.import-batch-modal > header h2 {
+  margin-top: 7px;
+  font: 28px var(--serif);
+}
+.import-batch-modal > header span {
+  display: block;
+  margin-top: 7px;
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 9px;
+}
+.import-batch-modal > header .modal-close {
+  color: white;
+}
+.import-batch-files {
+  overflow: auto;
+  padding: 22px 28px;
+}
+.import-batch-file {
+  margin-bottom: 17px;
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.import-batch-file > header {
+  display: grid;
+  min-height: 66px;
+  padding: 12px 17px;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+  grid-template-columns: 50px minmax(180px, 1fr) auto auto;
+  gap: 12px;
+}
+.import-batch-file > header > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.import-batch-file > header b,
+.import-batch-file > header small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.import-batch-file > header b {
+  font-size: 11px;
+}
+.import-batch-file > header small {
+  color: var(--muted);
+  font-size: 8px;
+}
+.import-batch-file > header > i {
+  display: flex;
+  min-width: 70px;
+  color: var(--muted);
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 800;
+}
+.import-batch-file > header .button {
+  min-height: 34px;
+  padding: 0 15px;
+  font-size: 9px;
+}
+.mini-spinner,
+.import-batch-waiting > span {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #c7d0cd;
+  border-top-color: var(--green-2);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.import-batch-waiting {
+  display: flex;
+  min-height: 82px;
+  color: var(--muted);
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 9px;
+}
+.import-batch-error,
+.import-batch-warning {
+  margin: 0;
+  padding: 10px 17px;
+  font-size: 9px;
+  line-height: 1.6;
+}
+.import-batch-error {
+  color: #8d3227;
+  background: #f6e2de;
+}
+.import-batch-warning {
+  color: #72521e;
+  background: #fbf3e3;
+}
+.import-batch-issues {
+  display: flex;
+  padding: 8px 17px;
+  border-top: 1px solid #eee8db;
+  background: #faf7ef;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.import-batch-issues span {
+  padding: 5px 7px;
+  color: #72521e;
+  background: #f2e5ca;
+  font-size: 8px;
+}
+.import-batch-issues .issue-warning,
+.import-batch-issues .issue-review {
+  color: #5e605d;
+  background: #e8e5dc;
+}
+.import-preview-table {
+  overflow-x: auto;
+}
+.import-preview-table table {
+  width: 100%;
+  min-width: 1050px;
+  border-collapse: collapse;
+  text-align: left;
+}
+.import-preview-table th {
+  padding: 9px 12px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  background: #f1eee5;
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.import-preview-table td {
+  max-width: 260px;
+  padding: 12px;
+  border-bottom: 1px solid #eee9dd;
+  font-size: 9px;
+  vertical-align: top;
+}
+.import-preview-table td b,
+.import-preview-table td small {
+  display: block;
+}
+.import-preview-table td b {
+  font-size: 10px;
+}
+.import-preview-table td small {
+  margin-top: 4px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.import-batch-accepted > header {
+  border-left: 3px solid var(--green-2);
+}
+.import-batch-rejected > header,
+.import-batch-file.has-error > header {
+  border-left: 3px solid var(--red);
+}
+.import-batch-modal > footer {
+  display: flex;
+  min-height: 70px;
+  padding: 14px 28px;
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.import-batch-modal > footer small {
+  max-width: 620px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.6;
 }
 
 .document-layout {
@@ -2646,6 +2857,26 @@ svg {
   }
   .review-grid {
     grid-template-columns: 1fr 1fr;
+  }
+  .import-batch-modal > header,
+  .import-batch-files,
+  .import-batch-modal > footer {
+    padding-right: 17px;
+    padding-left: 17px;
+  }
+  .import-batch-file > header {
+    grid-template-columns: 46px minmax(0, 1fr) auto;
+  }
+  .import-batch-file > header > i {
+    grid-column: 2;
+  }
+  .import-batch-file > header .button {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .import-batch-modal > footer {
+    align-items: stretch;
+    flex-direction: column;
   }
   .import-review-modal > footer {
     grid-template-columns: 1fr;

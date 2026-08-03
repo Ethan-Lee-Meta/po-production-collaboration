@@ -422,11 +422,15 @@ export class ImportRepository {
             }
             const values = {
               colorOriginal: draft.colorOriginal ?? null,
-              colorZh: draft.colorZh,
+              colorZh:
+                draft.colorZh?.trim() || draft.colorOriginal?.trim() || "",
               currency: draft.currency ?? null,
               customerStyle: draft.customerStyle,
               descriptionOriginal: draft.descriptionOriginal ?? null,
-              descriptionZh: draft.descriptionZh,
+              descriptionZh:
+                draft.descriptionZh?.trim() ||
+                draft.descriptionOriginal?.trim() ||
+                draft.customerStyle,
               destinationAddress: draft.destinationAddress ?? null,
               destinationCountry: draft.destinationCountry,
               exFactoryDate: draft.exFactoryDate,

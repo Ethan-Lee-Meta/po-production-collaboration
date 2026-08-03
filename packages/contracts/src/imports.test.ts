@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+
+import { importReviewDraftSchema } from "./imports.js";
+
+describe("importReviewDraftSchema", () => {
+  it("accepts source-only PO data without Chinese description or color", () => {
+    const parsed = importReviewDraftSchema.parse({
+      draftKey: "PO-1001",
+      customerCode: "next_uk",
+      poNumber: "PO-1001",
+      customerStyle: "STYLE-8",
+      descriptionOriginal: "Original knit cardigan",
+      colorOriginal: "Navy",
+      destinationCountry: "gb",
+      orderedQuantity: 240,
+      orderDate: "2026-07-20",
+      exFactoryDate: "2026-09-10",
+      extraData: {},
+    });
+
+    expect(parsed).toMatchObject({
+      customerCode: "NEXT_UK",
+      destinationCountry: "GB",
+      descriptionOriginal: "Original knit cardigan",
+      colorOriginal: "Navy",
+    });
+    expect(parsed.descriptionZh).toBeUndefined();
+    expect(parsed.colorZh).toBeUndefined();
+  });
+});

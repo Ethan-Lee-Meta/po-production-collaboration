@@ -200,7 +200,10 @@ describeWithDatabase("source-file import API", () => {
       .where(eq(schema.sourceFiles.id, sourceFileId));
   }
 
-  async function accept(sourceFileId: string, draft = reviewedDraft) {
+  async function accept(
+    sourceFileId: string,
+    draft: Record<string, unknown> = reviewedDraft,
+  ) {
     return app.inject({
       method: "POST",
       url: `/api/v1/imports/${sourceFileId}/accept`,
@@ -320,6 +323,33 @@ describeWithDatabase("source-file import API", () => {
     expect(version).toMatchObject({
       sourceFileId,
       version: 1,
+    });
+  });
+
+  it("imports source-only values without requiring Chinese fields", async () => {
+    const uploaded = await upload({
+      content: Buffer.from("%PDF-1.7\nsource-only PO fixture"),
+      filename: "source-only.pdf",
+    });
+    const sourceFileId = uploaded.json().sourceFile.id as string;
+    await markReadyForReview(sourceFileId);
+
+    const response = await accept(sourceFileId, {
+      ...reviewedDraft,
+      colorZh: null,
+      descriptionZh: null,
+    });
+
+    expect(response.statusCode).toBe(200);
+    const [purchaseOrder] = await connection.db
+      .select()
+      .from(schema.purchaseOrders);
+    expect(purchaseOrder).toMatchObject({
+      colorOriginal: "navy",
+      colorZh: "navy",
+      descriptionOriginal: "Longline Seam Cardigan navy",
+      descriptionZh: "Longline Seam Cardigan navy",
+      poNumber: "0003446123",
     });
   });
 

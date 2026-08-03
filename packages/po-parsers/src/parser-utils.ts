@@ -171,7 +171,6 @@ const REQUIRED_FIELDS: ReadonlyArray<keyof NormalizedPurchaseOrderDraft> = [
   "customerCode",
   "poNumber",
   "customerStyle",
-  "descriptionOriginal",
   "destinationCountry",
   "orderedQuantity",
   "orderDate",
@@ -202,24 +201,6 @@ export function validateDrafts(
           severity: "error",
         });
       }
-    }
-    if (!draft.descriptionZh) {
-      issues.push({
-        code: "CHINESE_DESCRIPTION_REQUIRED",
-        draftKey: draft.draftKey,
-        fieldKey: "descriptionZh",
-        message: "请确认或补充中文款式描述。",
-        severity: "review",
-      });
-    }
-    if (!draft.colorZh) {
-      issues.push({
-        code: "CHINESE_COLOR_REQUIRED",
-        draftKey: draft.draftKey,
-        fieldKey: "colorZh",
-        message: "请确认或补充中文颜色。",
-        severity: "review",
-      });
     }
   }
   return issues;

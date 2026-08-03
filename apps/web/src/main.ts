@@ -833,38 +833,75 @@ function importRows(items: SourceFileRecord[]): string {
 }
 
 function importUploadFields(): string {
-  return `<div><p class="section-code">NEW IMPORT</p><h2>导入原始 PO</h2><p>无需选择客户，系统会读取文件内容并自动识别。</p></div><label class="drop-zone"><input type="file" name="file" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span class="drop-icon">↓</span><b>选择 PDF 或 XLSX</b><small>单个文件最大 25 MB · 解析后自动归属客户</small></label><button class="button button-primary" type="submit">上传并自动识别客户</button>`;
+  return `<div><p class="section-code">NEW IMPORT</p><h2>批量导入原始 PO</h2><p>可一次选择多份文件；系统读取内容后自动识别客户。</p></div><label class="drop-zone"><input type="file" name="files" accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple required /><span class="drop-icon">↓</span><b data-import-selection>选择或拖入 PDF、XLSX</b><small data-import-selection-detail>支持多选 · 单个文件最大 25 MB · 无需选择客户</small></label><button class="button button-primary" type="submit">上传并预览 PO 内容</button>`;
 }
 
-function bindImportUploadForm(
-  form: HTMLFormElement,
-  closeAfterUpload = false,
-): void {
+function bindImportUploadForm(form: HTMLFormElement): void {
+  const input = form.querySelector<HTMLInputElement>("[name=files]");
+  const zone = form.querySelector<HTMLElement>(".drop-zone");
+  const showSelection = () => {
+    const files = [...(input?.files ?? [])];
+    const title = form.querySelector<HTMLElement>("[data-import-selection]");
+    const detail = form.querySelector<HTMLElement>(
+      "[data-import-selection-detail]",
+    );
+    if (title)
+      title.textContent = files.length
+        ? `已选择 ${files.length} 个 PO 文件`
+        : "选择或拖入 PDF、XLSX";
+    if (detail)
+      detail.textContent = files.length
+        ? files.map(({ name }) => name).join(" · ")
+        : "支持多选 · 单个文件最大 25 MB · 无需选择客户";
+  };
+  input?.addEventListener("change", showSelection);
+  zone?.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    zone.classList.add("is-dragging");
+  });
+  zone?.addEventListener("dragleave", () =>
+    zone.classList.remove("is-dragging"),
+  );
+  zone?.addEventListener("drop", (event) => {
+    event.preventDefault();
+    zone.classList.remove("is-dragging");
+    if (input && event.dataTransfer?.files.length) {
+      input.files = event.dataTransfer.files;
+      showSelection();
+    }
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const data = new FormData(form);
-    const file = data.get("file");
-    if (!(file instanceof File) || file.size === 0) {
-      toast("请选择有效文件。", "error");
+    const files = [...(input?.files ?? [])].filter((file) => file.size > 0);
+    if (files.length === 0) {
+      toast("请至少选择一个有效的 PO 文件。", "error");
       return;
     }
     const button = form.querySelector<HTMLButtonElement>("button[type=submit]");
     if (button) {
       button.disabled = true;
-      button.textContent = "正在上传...";
+      button.textContent = `正在上传 0 / ${files.length}`;
     }
-    try {
-      await api.upload(file);
-      if (closeAfterUpload) closeModal();
-      toast("文件已进入解析队列，系统正在自动识别客户。");
-      if (state.route === "imports") await renderImports();
-    } catch (error) {
-      toast(errorMessage(error), "error");
-      if (button) {
-        button.disabled = false;
-        button.textContent = "上传并自动识别客户";
+    const entries: BatchImportEntry[] = [];
+    for (const [index, file] of files.entries()) {
+      if (button)
+        button.textContent = `正在上传 ${index + 1} / ${files.length}`;
+      try {
+        const uploaded = await api.upload(file);
+        entries.push({ fileName: file.name, sourceFile: uploaded.sourceFile });
+      } catch (error) {
+        entries.push({ error: errorMessage(error), fileName: file.name });
       }
     }
+    showImportBatch(entries);
+    const uploadedCount = entries.filter(({ sourceFile }) => sourceFile).length;
+    toast(
+      uploadedCount === entries.length
+        ? `已上传 ${uploadedCount} 个文件，正在自动解析。`
+        : `已上传 ${uploadedCount} 个文件，${entries.length - uploadedCount} 个未进入队列。`,
+      uploadedCount ? "success" : "error",
+    );
+    if (state.route === "imports") await renderImports();
   });
 }
 
@@ -873,11 +910,307 @@ function showImportPo(): void {
     `<form class="wide-modal upload-panel import-upload-modal" data-import-upload-form><button class="modal-close" type="button" data-action="close-overlay">×</button>${importUploadFields()}</form>`,
   );
   const form = root.querySelector<HTMLFormElement>("[data-import-upload-form]");
-  if (form) bindImportUploadForm(form, true);
+  if (form) bindImportUploadForm(form);
 }
 
 function safeValue(value: unknown): string {
   return escapeHtml(value === null || value === undefined ? "" : String(value));
+}
+
+interface BatchImportEntry {
+  accepting?: boolean;
+  error?: string;
+  fileName: string;
+  sourceFile?: SourceFileRecord;
+}
+
+const importStateLabels: Record<SourceFileRecord["state"], string> = {
+  uploaded: "已上传",
+  queued: "等待解析",
+  processing: "正在解析",
+  review: "解析完成",
+  accepted: "已导入",
+  rejected: "解析失败",
+};
+
+function sourceDrafts(sourceFile: SourceFileRecord): ParsedImportDraft[] {
+  return Array.isArray(sourceFile.metadata.drafts)
+    ? sourceFile.metadata.drafts
+    : [];
+}
+
+function sourceIssues(sourceFile: SourceFileRecord): ImportReviewIssue[] {
+  return Array.isArray(sourceFile.metadata.issues)
+    ? sourceFile.metadata.issues.filter(
+        ({ code }) =>
+          code !== "CHINESE_DESCRIPTION_REQUIRED" &&
+          code !== "CHINESE_COLOR_REQUIRED",
+      )
+    : [];
+}
+
+function directImportMissing(draft: ParsedImportDraft): string[] {
+  const missing: string[] = [];
+  if (!draft.customerCode?.trim()) missing.push("客户");
+  if (!draft.poNumber?.trim()) missing.push("PO 号");
+  if (!draft.customerStyle?.trim()) missing.push("客款号");
+  if (!draft.destinationCountry?.trim()) missing.push("目的国家");
+  if (!draft.orderedQuantity || draft.orderedQuantity <= 0)
+    missing.push("订单数量");
+  if (!draft.orderDate?.trim()) missing.push("订单日期");
+  if (!draft.exFactoryDate?.trim()) missing.push("出厂日期");
+  return missing;
+}
+
+function canDirectImport(sourceFile: SourceFileRecord): boolean {
+  const drafts = sourceDrafts(sourceFile);
+  return (
+    sourceFile.state === "review" &&
+    drafts.length > 0 &&
+    drafts.every((draft) => directImportMissing(draft).length === 0)
+  );
+}
+
+function directImportDraft(draft: ParsedImportDraft, index: number) {
+  return {
+    draftKey: draft.draftKey ?? `manual-${index + 1}`,
+    customerCode: draft.customerCode?.trim() ?? "",
+    poNumber: draft.poNumber?.trim() ?? "",
+    customerStyle: draft.customerStyle?.trim() ?? "",
+    descriptionOriginal: draft.descriptionOriginal?.trim() || null,
+    descriptionZh:
+      draft.descriptionZh?.trim() ||
+      draft.descriptionOriginal?.trim() ||
+      draft.customerStyle?.trim() ||
+      null,
+    colorOriginal: draft.colorOriginal?.trim() || null,
+    colorZh: draft.colorZh?.trim() || draft.colorOriginal?.trim() || null,
+    destinationCountry: draft.destinationCountry?.trim().toUpperCase() ?? "",
+    destinationAddress: draft.destinationAddress?.trim() || null,
+    freightMethodOriginal: draft.freightMethodOriginal?.trim() || null,
+    freightMethodZh: draft.freightMethodZh?.trim() || null,
+    currency: draft.currency?.trim().toUpperCase() || null,
+    unitPrice: draft.unitPrice ?? null,
+    orderedQuantity: draft.orderedQuantity ?? 0,
+    orderDate: draft.orderDate ?? "",
+    exFactoryDate: draft.exFactoryDate ?? "",
+    extraData: draft.extraData ?? {},
+  };
+}
+
+function optionalImportDate(value: string | undefined): string {
+  return value ? formatDate(value, false) : "—";
+}
+
+function importPreviewRows(drafts: readonly ParsedImportDraft[]): string {
+  return drafts
+    .map((draft) => {
+      const description =
+        draft.descriptionOriginal ?? draft.descriptionZh ?? "—";
+      const color = draft.colorOriginal ?? draft.colorZh ?? "—";
+      const money =
+        draft.unitPrice === undefined
+          ? (draft.currency ?? "—")
+          : `${draft.currency ?? ""} ${draft.unitPrice}`.trim();
+      return `<tr>
+        <td><b>${safeValue(draft.customerCode ?? "待识别")}</b></td>
+        <td><b>${safeValue(draft.poNumber ?? "—")}</b></td>
+        <td><b>${safeValue(draft.customerStyle ?? "—")}</b><small>${safeValue(description)}</small></td>
+        <td>${safeValue(color)}</td>
+        <td><b>${draft.orderedQuantity ? formatQuantity(draft.orderedQuantity) : "—"}</b></td>
+        <td>${optionalImportDate(draft.orderDate)}</td>
+        <td>${optionalImportDate(draft.exFactoryDate)}</td>
+        <td>${safeValue(draft.destinationCountry ?? "—")}</td>
+        <td>${safeValue(money)}</td>
+      </tr>`;
+    })
+    .join("");
+}
+
+function importBatchCard(entry: BatchImportEntry, index: number): string {
+  if (!entry.sourceFile) {
+    return `<article class="import-batch-file has-error"><header><span class="file-type">${entry.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(entry.fileName)}</b><small>文件未进入解析队列</small></div><i>上传失败</i></header><p class="import-batch-error">${escapeHtml(entry.error ?? "文件上传失败，请重试。")}</p></article>`;
+  }
+  const sourceFile = entry.sourceFile;
+  const drafts = sourceDrafts(sourceFile);
+  const issues = sourceIssues(sourceFile);
+  const missing = [
+    ...new Set(drafts.flatMap((draft) => directImportMissing(draft))),
+  ];
+  const ready = canDirectImport(sourceFile);
+  const failureMessage =
+    typeof sourceFile.metadata.failureMessage === "string"
+      ? sourceFile.metadata.failureMessage
+      : "未能识别该文件。";
+  const action = ready
+    ? `<button class="button button-primary" type="button" data-action="accept-batch-file" data-index="${index}" ${entry.accepting ? "disabled" : ""}>${entry.accepting ? "正在导入..." : "直接导入"}</button>`
+    : sourceFile.state === "review" && drafts.length > 0
+      ? `<button class="button button-secondary" type="button" data-action="edit-batch-file" data-index="${index}">人工修正缺失字段</button>`
+      : "";
+  const progress = ["uploaded", "queued", "processing"].includes(
+    sourceFile.state,
+  );
+  return `<article class="import-batch-file import-batch-${sourceFile.state}">
+    <header><span class="file-type">${entry.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(entry.fileName)}</b><small>${escapeHtml(sourceFile.customerName ?? sourceFile.customerCode ?? "正在自动识别客户")} · ${(sourceFile.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div><i>${progress ? '<span class="mini-spinner"></span>' : ""}${importStateLabels[sourceFile.state]}</i>${action}</header>
+    ${entry.error ? `<p class="import-batch-error">${escapeHtml(entry.error)}</p>` : ""}
+    ${sourceFile.state === "rejected" ? `<p class="import-batch-error">${escapeHtml(failureMessage)}</p>` : ""}
+    ${sourceFile.state === "review" && missing.length ? `<p class="import-batch-warning">源文件未识别到：${missing.map(escapeHtml).join("、")}。请检查文件，或只对这些缺失项进行人工修正。</p>` : ""}
+    ${issues.length ? `<div class="import-batch-issues">${issues.map(({ message, severity }) => `<span class="issue-${severity}">${escapeHtml(message)}</span>`).join("")}</div>` : ""}
+    ${drafts.length ? `<div class="import-preview-table"><table><thead><tr><th>客户</th><th>PO 号</th><th>客款号 / 原始款式</th><th>颜色</th><th>数量</th><th>订单日期</th><th>出厂日期</th><th>目的地</th><th>币种 / 单价</th></tr></thead><tbody>${importPreviewRows(drafts)}</tbody></table></div>` : progress ? '<div class="import-batch-waiting"><span></span>正在读取 PO 内容，完成后会自动显示...</div>' : ""}
+  </article>`;
+}
+
+function showImportBatch(entries: BatchImportEntry[]): void {
+  const root = modal(`<section class="import-batch-modal" data-import-batch>
+    <header><div><p>BATCH PO IMPORT · 批量 PO 导入</p><h2>核对源文件内容</h2><span data-import-batch-summary>正在准备预览...</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
+    <div class="import-batch-files" data-import-batch-files></div>
+    <footer><small>页面仅展示并导入源 PO 中识别到的内容；中文款式和中文颜色均非必填。</small><button class="button button-primary" type="button" data-action="accept-ready">导入全部可导入 PO</button></footer>
+  </section>`);
+  const batch = root.querySelector<HTMLElement>("[data-import-batch]");
+  if (!batch) return;
+
+  const render = () => {
+    if (!root.querySelector("[data-import-batch]")) return;
+    const readyCount = entries.filter(
+      ({ sourceFile, accepting }) =>
+        sourceFile && canDirectImport(sourceFile) && !accepting,
+    ).length;
+    const acceptedCount = entries.filter(
+      ({ sourceFile }) => sourceFile?.state === "accepted",
+    ).length;
+    const processingCount = entries.filter(({ sourceFile }) =>
+      sourceFile
+        ? ["uploaded", "queued", "processing"].includes(sourceFile.state)
+        : false,
+    ).length;
+    const summary = batch.querySelector<HTMLElement>(
+      "[data-import-batch-summary]",
+    );
+    if (summary)
+      summary.textContent = `共 ${entries.length} 个文件 · ${processingCount} 个解析中 · ${readyCount} 个可导入 · ${acceptedCount} 个已导入`;
+    const files = batch.querySelector<HTMLElement>("[data-import-batch-files]");
+    if (files)
+      files.innerHTML = entries
+        .map((entry, index) => importBatchCard(entry, index))
+        .join("");
+    const acceptAll = batch.querySelector<HTMLButtonElement>(
+      "[data-action=accept-ready]",
+    );
+    if (acceptAll) {
+      acceptAll.disabled = readyCount === 0;
+      acceptAll.textContent = readyCount
+        ? `导入全部可导入 PO（${readyCount}）`
+        : processingCount
+          ? "等待解析完成"
+          : "暂无可直接导入的 PO";
+    }
+    batch
+      .querySelectorAll<HTMLButtonElement>("[data-action=accept-batch-file]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const index = Number(button.dataset.index);
+          void acceptEntry(index, true);
+        });
+      });
+    batch
+      .querySelectorAll<HTMLButtonElement>("[data-action=edit-batch-file]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const entry = entries[Number(button.dataset.index)];
+          if (entry?.sourceFile) void showImportReview(entry.sourceFile.id);
+        });
+      });
+  };
+
+  const acceptEntry = async (index: number, notify = false) => {
+    const entry = entries[index];
+    if (!entry?.sourceFile || !canDirectImport(entry.sourceFile)) return false;
+    entry.accepting = true;
+    delete entry.error;
+    render();
+    try {
+      const accepted = await api.acceptImport(entry.sourceFile.id, {
+        drafts: sourceDrafts(entry.sourceFile).map(directImportDraft),
+        reason: "直接导入原始 PO",
+      });
+      entry.sourceFile = accepted.sourceFile;
+      if (notify) toast(`已导入 ${accepted.purchaseOrderIds.length} 张 PO。`);
+      return true;
+    } catch (error) {
+      entry.error = errorMessage(error);
+      if (notify) toast(entry.error, "error");
+      return false;
+    } finally {
+      entry.accepting = false;
+      render();
+      if (notify && state.route === "imports") void renderImports();
+    }
+  };
+
+  batch
+    .querySelector<HTMLButtonElement>("[data-action=accept-ready]")
+    ?.addEventListener("click", async () => {
+      const indexes = entries.flatMap((entry, index) =>
+        entry.sourceFile && canDirectImport(entry.sourceFile) ? [index] : [],
+      );
+      let accepted = 0;
+      for (const index of indexes) {
+        if (await acceptEntry(index)) accepted += 1;
+      }
+      toast(
+        accepted === indexes.length
+          ? `已完成 ${accepted} 个文件的批量导入。`
+          : `已导入 ${accepted} 个文件，${indexes.length - accepted} 个失败。`,
+        accepted ? "success" : "error",
+      );
+      if (state.route === "imports") await renderImports();
+    });
+
+  const poll = async () => {
+    if (!root.querySelector("[data-import-batch]")) return;
+    const pending = entries.filter(
+      ({ sourceFile, accepting }) =>
+        sourceFile &&
+        !accepting &&
+        ["uploaded", "queued", "processing"].includes(sourceFile.state),
+    );
+    await Promise.all(
+      pending.map(async (entry) => {
+        if (!entry.sourceFile) return;
+        try {
+          entry.sourceFile = await api.import(entry.sourceFile.id);
+          delete entry.error;
+        } catch (error) {
+          entry.error = errorMessage(error);
+        }
+      }),
+    );
+    render();
+    if (
+      entries.some(({ sourceFile }) =>
+        sourceFile
+          ? ["uploaded", "queued", "processing"].includes(sourceFile.state)
+          : false,
+      )
+    )
+      window.setTimeout(() => void poll(), 1_200);
+  };
+
+  render();
+  void poll();
+}
+
+async function showImportPreview(id: string): Promise<void> {
+  modal(
+    '<aside class="drawer"><div class="drawer-loading"><span></span>正在读取解析结果...</div></aside>',
+  );
+  try {
+    const sourceFile = await api.import(id);
+    showImportBatch([{ fileName: sourceFile.originalName, sourceFile }]);
+  } catch (error) {
+    closeModal();
+    toast(errorMessage(error), "error");
+  }
 }
 
 function draftIssues(
@@ -906,9 +1239,9 @@ function reviewDraftCard(
       <label><span>PO 号 *</span><input name="poNumber" value="${safeValue(draft.poNumber)}" required maxlength="100" /></label>
       <label><span>客款号 *</span><input name="customerStyle" value="${safeValue(draft.customerStyle)}" required maxlength="120" /></label>
       <label class="span-2"><span>英文/原始款式</span><input name="descriptionOriginal" value="${safeValue(draft.descriptionOriginal)}" maxlength="2000" /></label>
-      <label class="span-2 important-field"><span>中文款式描述 *</span><input name="descriptionZh" value="${safeValue(draft.descriptionZh)}" required maxlength="2000" placeholder="请核对后填写中文描述" /></label>
+      <label class="span-2"><span>中文款式描述（可选）</span><input name="descriptionZh" value="${safeValue(draft.descriptionZh)}" maxlength="2000" placeholder="留空时沿用原始款式" /></label>
       <label><span>原始颜色</span><input name="colorOriginal" value="${safeValue(draft.colorOriginal)}" maxlength="120" /></label>
-      <label class="important-field"><span>中文颜色 *</span><input name="colorZh" value="${safeValue(draft.colorZh)}" required maxlength="120" /></label>
+      <label><span>中文颜色（可选）</span><input name="colorZh" value="${safeValue(draft.colorZh)}" maxlength="120" placeholder="留空时沿用原始颜色" /></label>
       <label><span>订单数量 *</span><input name="orderedQuantity" type="number" min="1" step="1" value="${safeValue(draft.orderedQuantity)}" required /></label>
       <label><span>目的国家 *</span><input name="destinationCountry" minlength="2" maxlength="2" value="${safeValue(draft.destinationCountry)}" required /></label>
       <label><span>订单日期 *</span><input name="orderDate" type="date" value="${safeValue(draft.orderDate)}" required /></label>
@@ -928,7 +1261,7 @@ function bindImportButtons(): void {
     .forEach((button) => {
       button.addEventListener(
         "click",
-        () => void showImportReview(button.dataset.id ?? ""),
+        () => void showImportPreview(button.dataset.id ?? ""),
       );
     });
 }
@@ -955,7 +1288,7 @@ async function showImportReview(id: string): Promise<void> {
       <header><div><p>IMPORT REVIEW · PO 导入核对</p><h2>${escapeHtml(sourceFile.originalName)}</h2><span>${escapeHtml(parserLabel)} · 共 ${drafts.length} 张 PO</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
       ${drafts.length > 1 ? `<div class="review-bulk"><b>批量补充</b><label><span>订单日期</span><input type="date" name="bulkOrderDate" /></label><button type="button" data-action="apply-order-date">应用到全部</button><label><span>出厂年份</span><input type="number" name="bulkYear" min="2000" max="2100" placeholder="2026" /></label><button type="button" data-action="apply-date-year">按原文日期补全年份</button></div>` : ""}
       <div class="review-drafts">${drafts.map((draft, index) => reviewDraftCard(draft, issues, index)).join("")}</div>
-      <footer><label><span>复核说明 *</span><input name="reason" required minlength="2" maxlength="1000" value="已对照原始 PO 核对并提交" /></label><div><small>提交后新 PO 进入待激活；同号 PO 会创建新版本。</small><button class="button button-primary" type="submit">确认全部 PO 并入库</button></div></footer>
+      <footer><input name="reason" type="hidden" value="人工修正后导入原始 PO" /><span></span><div><small>仅在源文件缺少必要字段时人工修正；中文款式与中文颜色不必填写。</small><button class="button button-primary" type="submit">保存修正并导入</button></div></footer>
     </form></div>`;
     loading
       .querySelectorAll("[data-action=close-overlay]")
@@ -1011,9 +1344,13 @@ async function showImportReview(id: string): Promise<void> {
           poNumber: text(card, "poNumber"),
           customerStyle: text(card, "customerStyle"),
           descriptionOriginal: optional(card, "descriptionOriginal"),
-          descriptionZh: text(card, "descriptionZh"),
+          descriptionZh:
+            text(card, "descriptionZh") ||
+            text(card, "descriptionOriginal") ||
+            text(card, "customerStyle") ||
+            null,
           colorOriginal: optional(card, "colorOriginal"),
-          colorZh: text(card, "colorZh"),
+          colorZh: text(card, "colorZh") || text(card, "colorOriginal") || null,
           destinationCountry: text(card, "destinationCountry").toUpperCase(),
           destinationAddress: optional(card, "destinationAddress"),
           freightMethodOriginal: optional(card, "freightMethodOriginal"),
@@ -1038,7 +1375,7 @@ async function showImportReview(id: string): Promise<void> {
           drafts: reviewedDrafts,
           reason:
             form.querySelector<HTMLInputElement>("[name=reason]")?.value ??
-            "核对后提交",
+            "人工修正后导入原始 PO",
         });
         closeModal();
         toast(
@@ -1049,7 +1386,7 @@ async function showImportReview(id: string): Promise<void> {
         toast(errorMessage(error), "error");
         if (button) {
           button.disabled = false;
-          button.textContent = "确认全部 PO 并入库";
+          button.textContent = "保存修正并导入";
         }
       }
     });
