@@ -10,9 +10,13 @@ Page({
   },
 
   onLoad() {
-    if (session.getAccessToken()) {
+    const token = session.getAccessToken();
+    const user = session.getUser();
+    if (token && user) {
       wx.switchTab({ url: "/pages/tasks/index" });
+      return;
     }
+    if (token || user) session.clear();
   },
 
   bindUsername(event) {
