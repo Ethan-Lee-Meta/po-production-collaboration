@@ -69,4 +69,4 @@ Customer-specific PDF/XLSX extraction still requires redacted real PO fixtures b
 
 ## Current Verified Release
 
-Release `69a632499c99` was deployed on 2026-08-02 with global PO import and automatic customer identification active. It retains the seven document templates, four customer parser families, PO review and versioning, V3 workflow updates and permission-aligned web actions. The detailed evidence and remaining external prerequisites are recorded in [the global PO import deployment verification](./2026-08-02-global-po-import-deployment-verification.md).
+Release `581b517d6313` was deployed on 2026-08-03 with editable batch PO previews, optional order/ex-factory dates, automatic workflow activation, the full production-node table, PO image placeholders and corrected customer-progress workbooks. The detailed evidence and remaining external prerequisites are recorded in [the PO import and progress UI deployment verification](./2026-08-03-po-import-progress-ui-deployment-verification.md).
