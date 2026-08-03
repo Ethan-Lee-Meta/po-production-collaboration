@@ -13,6 +13,7 @@ Page({
     buckets,
     activeBucket: "ready",
     user: null,
+    userRoleLabel: "",
     customers: [{ id: "", label: "全部客户" }],
     customerIndex: 0,
     keyword: "",
@@ -23,12 +24,32 @@ Page({
   },
 
   async onShow() {
+    const token = session.getAccessToken();
     const user = session.getUser();
-    if (!user) {
-      wx.reLaunch({ url: "/pages/login/index" });
+    if (!token || !user) {
+      session.clear();
+      this.setData({
+        user: null,
+        userRoleLabel: "",
+        loading: false,
+        error: "",
+      });
+      wx.reLaunch({
+        url: "/pages/login/index",
+        fail: ({ errMsg }) => {
+          this.setData({
+            error: errMsg || "无法打开登录页，请重新编译小程序。",
+          });
+        },
+      });
       return;
     }
-    this.setData({ user });
+
+    const roles = Array.isArray(user.roles) ? user.roles : [];
+    this.setData({
+      user,
+      userRoleLabel: roles[0] || "未分配角色",
+    });
     if (this.data.customers.length === 1) {
       await this.loadCustomers();
     }
