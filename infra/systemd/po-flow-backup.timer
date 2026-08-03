@@ -1,0 +1,11 @@
+[Unit]
+Description=Run PO Flow backup every day
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+Unit=po-flow-backup.service
+
+[Install]
+WantedBy=timers.target
