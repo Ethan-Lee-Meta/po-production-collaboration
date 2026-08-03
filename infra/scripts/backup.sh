@@ -16,4 +16,12 @@ docker compose --env-file "$environment_file" -f "$compose_file" exec -T postgre
 tar --create --gzip --file "$destination/storage.tar.gz" -C /srv/po-flow storage
 sha256sum "$destination/database.dump" "$destination/storage.tar.gz" \
   >"$destination/SHA256SUMS"
-find /srv/po-flow/backups -mindepth 1 -maxdepth 1 -type d -mtime +14 -print -exec rm -rf -- {} +
+
+bash "$release_directory/infra/scripts/verify-backup.sh" "$destination"
+
+if [[ -n "${PO_FLOW_OFFSITE_REMOTE:-}" ]]; then
+  bash "$release_directory/infra/scripts/offsite-backup.sh" "$destination"
+fi
+
+find /srv/po-flow/backups -mindepth 1 -maxdepth 1 -type d -mtime +14 \
+  -print -exec rm -rf -- {} +
