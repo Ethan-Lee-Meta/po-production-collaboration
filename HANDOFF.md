@@ -1,6 +1,6 @@
 # 织序项目交接说明
 
-更新日期：2026-08-02
+更新日期：2026-08-03
 
 本文是新电脑、新维护人员或新 Codex 账号接手本项目的入口。先阅读本文和根目录 `AGENTS.md`，再执行任何修改或部署。
 
@@ -9,15 +9,15 @@
 | 项目 | 当前值 |
 | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` |
-| 工作分支 | `codex/production-foundation` |
-| Draft PR | `https://github.com/Ethan-Lee-Meta/po-production-collaboration/pull/1` |
+| 工作分支 | `codex/global-po-import` |
+| Draft PR | `https://github.com/Ethan-Lee-Meta/po-production-collaboration/pull/2` |
 | 线上地址 | `http://47.120.61.170/` |
 | 服务器 | `root@47.120.61.170` |
-| 线上应用代码 | `77b26ba2ff8c8c4faa5f43f6c77fc5a33e0ec56f` |
-| 线上 Release | `/srv/po-flow/releases/77b26ba2ff8c` |
-| 线上镜像 | `po-flow:77b26ba2ff8c` |
-| 最近部署前备份 | `/srv/po-flow/backups/20260802T051555Z` |
-| 完整质量门禁 | 139 个测试、format、lint、typecheck、build |
+| 线上应用代码 | `0fb565d0849bfe31e8d5e11ac502f8cbe8b4b9ad` |
+| 线上 Release | `/srv/po-flow/releases/0fb565d0849b` |
+| 线上镜像 | `po-flow:0fb565d0849b` |
+| 最近部署前备份 | `/srv/po-flow/backups/20260803T041803Z` |
+| 完整质量门禁 | 149 个测试、format、lint、typecheck、build |
 
 工作分支可能比线上应用代码多交接和部署记录等 Markdown 文档。先检查提交差异，不要把仅包含文档的提交误判为线上漏发程序代码。
 
@@ -26,14 +26,14 @@
 - 正式网页：登录、总览、PO 管理、完整进度、导入复核和文件中心。
 - 原生微信小程序工程：同一工程服务全部角色，账号决定任务和字段权限。
 - 客户隔离：Wallis、Burton、Debenhams、Jaded London、Urban Outfitters 和 NEXT UK 等客户使用独立客户主数据。
-- PO 导入：PDF/XLSX 流式保存、SHA-256 完全重复拦截、异步解析、人工复核、中文字段确认和多 PO 入库。
+- PO 导入：各主页面全局入口、PDF/XLSX 批量选择与拖放、自动客户识别、逐文件状态、原始内容预览、单个或批量直接入库；中文款式和颜色不是必填项。
 - PO 生命周期：K 批号、版本、修改、取消、出货日期修改和审计日志。
 - V3 工作流：12 个顺序节点、8 位责任人、53 个小状态、严格上游放行、部分数量、超量确认、手动完成、单双号前整分配和特殊工序分支。
 - 进度文件：内部完整进度 XLSX、单客户进度 XLSX、全部小状态、Comments 分轮导出与幂等回导。
 - 业务文件：商业发票、装箱单、清关发票、毛料计算表的资料预检、版本冻结、异步生成和下载。
 - 原始 PO 归档：按客户分目录、物理源文件去重、ZIP 流式生成和 `manifest.xlsx` 追溯。
 
-最新部署证据见 `docs/operations/2026-08-02-business-documents-deployment-verification.md`。
+最新部署证据见 `docs/operations/2026-08-03-batch-po-import-deployment-verification.md`。
 
 ## 3. 技术架构
 
@@ -63,7 +63,7 @@
 ```bash
 git clone https://github.com/Ethan-Lee-Meta/po-production-collaboration.git
 cd po-production-collaboration
-git switch codex/production-foundation
+git switch codex/global-po-import
 git status
 ```
 
@@ -220,8 +220,9 @@ API 必须只监听 `127.0.0.1:8080`，PostgreSQL 不得映射宿主端口。每
 5. `docs/plans/2026-08-02-po-import-and-progress-workbooks-design.md`
 6. `docs/plans/2026-08-02-business-documents-and-source-archive-design.md`
 7. `docs/operations/deployment.md`
-8. `docs/operations/2026-08-02-business-documents-deployment-verification.md`
-9. `apps/miniapp/README.md`
+8. `docs/operations/2026-08-02-global-po-import-deployment-verification.md`
+9. `docs/operations/2026-08-03-batch-po-import-deployment-verification.md`
+10. `apps/miniapp/README.md`
 
 早期 operations 文档记录的是当时状态，可能写着某功能“尚未完成”。判断当前能力时以 README、本文和最新部署验证为准。
 
@@ -234,8 +235,8 @@ API 必须只监听 `127.0.0.1:8080`，PostgreSQL 不得映射宿主端口。每
 
 1. 阅读根目录 AGENTS.md、HANDOFF.md、README.md。
 2. 阅读 HANDOFF.md 第 10 节列出的架构、业务和部署文档。
-3. 检查 git status、当前分支、HEAD、远端和 Draft PR #1，不得覆盖未提交修改。
-4. 确认当前线上程序 release 是 /srv/po-flow/releases/77b26ba2ff8c；工作分支可能有更新的纯文档提交，先检查差异再判断是否需要发布。
+3. 检查 git status、当前分支、HEAD、远端和 Draft PR #2，不得覆盖未提交修改。
+4. 确认当前线上程序 release 是 /srv/po-flow/releases/0fb565d0849b；工作分支可能有更新的纯文档提交，先检查差异再判断是否需要发布。
 5. 使用 TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow pnpm check 建立可复现基线。
 6. 汇报你确认的已完成能力、外部阻塞和下一步建议，得到具体任务后再实施。
 
