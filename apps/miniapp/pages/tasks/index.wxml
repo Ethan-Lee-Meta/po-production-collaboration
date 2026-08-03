@@ -1,70 +1,77 @@
 <view class="safe-page tasks-page">
-  <view class="task-header">
-    <view>
-      <text class="eyebrow">{{user.displayName}} / {{user.roles[0]}}</text>
-      <text class="task-title">我的任务</text>
+  <block wx:if="{{user}}">
+    <view class="task-header">
+      <view>
+        <text class="eyebrow">{{user.displayName}} / {{userRoleLabel}}</text>
+        <text class="task-title">我的任务</text>
+      </view>
+      <view class="task-count">
+        <text>{{tasks.length}}</text>
+        <text>项</text>
+      </view>
     </view>
-    <view class="task-count">
-      <text>{{tasks.length}}</text>
-      <text>项</text>
+
+    <view class="bucket-tabs">
+      <button
+        wx:for="{{buckets}}"
+        wx:key="key"
+        class="{{activeBucket === item.key ? 'active' : ''}}"
+        data-bucket="{{item.key}}"
+        bindtap="selectBucket"
+      >{{item.label}}</button>
     </view>
-  </view>
 
-  <view class="bucket-tabs">
-    <button
-      wx:for="{{buckets}}"
-      wx:key="key"
-      class="{{activeBucket === item.key ? 'active' : ''}}"
-      data-bucket="{{item.key}}"
-      bindtap="selectBucket"
-    >{{item.label}}</button>
-  </view>
-
-  <button class="filter-toggle" bindtap="toggleFilters">
-    筛选客户或 PO {{filtersOpen ? '收起 ↑' : '展开 ↓'}}
-  </button>
-  <view wx:if="{{filtersOpen}}" class="task-filters">
-    <picker range="{{customers}}" range-key="label" value="{{customerIndex}}" bindchange="selectCustomer">
-      <view>{{customers[customerIndex].label}}⌄</view>
-    </picker>
-    <view>
-      <input value="{{keyword}}" placeholder="PO / 批号 / 款号" confirm-type="search" bindinput="bindKeyword" bindconfirm="loadTasks" />
-      <button bindtap="loadTasks">查询</button>
-    </view>
-    <button class="reset-filter" bindtap="resetFilters">清除筛选</button>
-  </view>
-
-  <view wx:if="{{loading}}" class="empty">正在读取任务...</view>
-  <text wx:elif="{{error}}" class="error-line">{{error}}</text>
-  <view wx:else class="task-list">
-    <button
-      wx:for="{{tasks}}"
-      wx:key="id"
-      class="task-card"
-      data-id="{{item.id}}"
-      bindtap="openTask"
-    >
-      <view class="card-top">
-        <text class="batch">{{item.batchNumber}}</text>
-        <text class="task-state state-{{item.state}}">{{item.stageLabel}}</text>
-      </view>
-      <view class="customer-line">
-        <text class="customer-code">{{item.customerCode}}</text>
-        <view>
-          <text>{{item.customerName}}</text>
-          <text>PO {{item.poNumber}}</text>
-        </view>
-      </view>
-      <text class="style-line">{{item.customerStyle}} · {{item.colorZh}}</text>
-      <view class="progress-line">
-        <view><view style="width: {{item.percent}}%;"></view></view>
-        <text>{{item.releasedQuantity}} / {{item.orderedQuantity}}</text>
-      </view>
-      <view class="card-foot">
-        <text>{{item.shipDateLabel}} 出货</text>
-        <text>{{item.state === 'locked' ? '等待上游' : '打开任务 →'}}</text>
-      </view>
+    <button class="filter-toggle" bindtap="toggleFilters">
+      筛选客户或 PO {{filtersOpen ? '收起 ↑' : '展开 ↓'}}
     </button>
-    <view wx:if="{{!tasks.length}}" class="empty">当前分类没有任务。</view>
+    <view wx:if="{{filtersOpen}}" class="task-filters">
+      <picker range="{{customers}}" range-key="label" value="{{customerIndex}}" bindchange="selectCustomer">
+        <view>{{customers[customerIndex].label}}⌄</view>
+      </picker>
+      <view>
+        <input value="{{keyword}}" placeholder="PO / 批号 / 款号" confirm-type="search" bindinput="bindKeyword" bindconfirm="loadTasks" />
+        <button bindtap="loadTasks">查询</button>
+      </view>
+      <button class="reset-filter" bindtap="resetFilters">清除筛选</button>
+    </view>
+
+    <view wx:if="{{loading}}" class="empty">正在读取任务...</view>
+    <text wx:elif="{{error}}" class="error-line">{{error}}</text>
+    <view wx:else class="task-list">
+      <button
+        wx:for="{{tasks}}"
+        wx:key="id"
+        class="task-card"
+        data-id="{{item.id}}"
+        bindtap="openTask"
+      >
+        <view class="card-top">
+          <text class="batch">{{item.batchNumber}}</text>
+          <text class="task-state state-{{item.state}}">{{item.stageLabel}}</text>
+        </view>
+        <view class="customer-line">
+          <text class="customer-code">{{item.customerCode}}</text>
+          <view>
+            <text>{{item.customerName}}</text>
+            <text>PO {{item.poNumber}}</text>
+          </view>
+        </view>
+        <text class="style-line">{{item.customerStyle}} · {{item.colorZh}}</text>
+        <view class="progress-line">
+          <view><view style="width: {{item.percent}}%;"></view></view>
+          <text>{{item.releasedQuantity}} / {{item.orderedQuantity}}</text>
+        </view>
+        <view class="card-foot">
+          <text>{{item.shipDateLabel}} 出货</text>
+          <text>{{item.state === 'locked' ? '等待上游' : '打开任务 →'}}</text>
+        </view>
+      </button>
+      <view wx:if="{{!tasks.length}}" class="empty">当前分类没有任务。</view>
+    </view>
+  </block>
+
+  <view wx:else class="empty">
+    <text wx:if="{{error}}" class="error-line">{{error}}</text>
+    <text wx:else>正在进入登录页...</text>
   </view>
 </view>
