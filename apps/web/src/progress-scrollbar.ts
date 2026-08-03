@@ -95,7 +95,11 @@ class ProgressMatrixScrollbar {
       return;
     }
 
-    this.spacer.style.width = `${this.source.scrollWidth}px`;
+    const sourceMaximum = Math.max(
+      0,
+      this.source.scrollWidth - this.source.clientWidth,
+    );
+    this.spacer.style.width = `${sourceMaximum + this.viewport.clientWidth}px`;
     if (!this.syncing && this.viewport.scrollLeft !== this.source.scrollLeft) {
       this.viewport.scrollLeft = this.source.scrollLeft;
     }
@@ -103,8 +107,7 @@ class ProgressMatrixScrollbar {
     const rect = this.source.getBoundingClientRect();
     const verticalIntersection =
       rect.top < window.innerHeight - 70 && rect.bottom > 90;
-    const hasHorizontalOverflow =
-      this.source.scrollWidth > this.source.clientWidth + 2;
+    const hasHorizontalOverflow = sourceMaximum > 2;
     const overlayOpen = document.body.classList.contains("overlay-open");
 
     this.setVisible(
