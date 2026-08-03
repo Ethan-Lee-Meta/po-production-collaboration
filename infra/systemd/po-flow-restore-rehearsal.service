@@ -1,0 +1,12 @@
+[Unit]
+Description=PO Flow isolated backup restore rehearsal
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/srv/po-flow/current/infra/scripts/restore-rehearsal.sh
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/po-flow/operations.env
+ExecStart=/usr/bin/bash /srv/po-flow/current/infra/scripts/restore-rehearsal.sh
+TimeoutStartSec=30m
