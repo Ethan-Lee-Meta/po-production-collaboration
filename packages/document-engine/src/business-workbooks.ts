@@ -297,7 +297,9 @@ function addPackingList(
       number(data.netWeightKg),
       number(data.grossWeightKg),
       number(data.volumeCbm),
-      new Date(`${purchaseOrder.exFactoryDate}T00:00:00.000Z`),
+      purchaseOrder.exFactoryDate
+        ? new Date(`${purchaseOrder.exFactoryDate}T00:00:00.000Z`)
+        : null,
       purchaseOrder.id,
       purchaseOrder.currentVersion,
       purchaseOrder.documentDataVersion ?? 0,

@@ -9,6 +9,7 @@ import type {
 import {
   extractedField,
   fieldValue,
+  isoDate,
   normalizeInteger,
   translatedFieldValue,
   translateFreight,
@@ -51,7 +52,35 @@ function fieldFromCell(
   });
 }
 
-export function extractNextFields(content: XlsxContent) {
+function shanghaiYearAndMonth(value: Date): { month: number; year: number } {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    month: "numeric",
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+  }).formatToParts(value);
+  const numberPart = (type: "month" | "year") =>
+    Number(parts.find((part) => part.type === type)?.value);
+  return { month: numberPart("month"), year: numberPart("year") };
+}
+
+export function inferNextExFactoryDate(
+  value: string,
+  submittedAt: Date,
+): string | undefined {
+  const match = value.trim().match(/^(\d{1,2})[/-](\d{1,2})$/);
+  if (!match) return undefined;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const submitted = shanghaiYearAndMonth(submittedAt);
+  const year =
+    submitted.month >= 11 && month <= 2 ? submitted.year + 1 : submitted.year;
+  return isoDate(year, month, day);
+}
+
+export function extractNextFields(
+  content: XlsxContent,
+  submittedAt = new Date(),
+) {
   const fields: ExtractedField[] = [];
   for (const sheet of content.sheets) {
     const itemLabels = sheet.cells.filter(
@@ -93,6 +122,7 @@ export function extractNextFields(content: XlsxContent) {
       const destination = dataFor("Destination");
       const freight = dataFor("Transport Mode");
       const quantity = dataFor("Total");
+      const exFactoryDate = dataFor("Ex-Factory Date");
       const extracted = [
         fieldFromCell("customerStyle", groupKey, itemCell, groupKey),
         fieldFromCell(
@@ -111,10 +141,14 @@ export function extractNextFields(content: XlsxContent) {
           freight?.text,
           freight ? translateFreight(freight.text) : undefined,
         ),
+        fieldFromCell("exFactoryDatePartial", groupKey, exFactoryDate),
         fieldFromCell(
-          "exFactoryDatePartial",
+          "exFactoryDate",
           groupKey,
-          dataFor("Ex-Factory Date"),
+          exFactoryDate,
+          exFactoryDate
+            ? inferNextExFactoryDate(exFactoryDate.text, submittedAt)
+            : undefined,
         ),
         fieldFromCell(
           "orderedQuantity",
@@ -156,7 +190,10 @@ export class NextPurchaseOrderParser implements PurchaseOrderParser {
   }
 
   async extract(file: ParserFile) {
-    return extractNextFields(await readXlsx(file));
+    return extractNextFields(
+      await readXlsx(file),
+      file.submittedAt ?? new Date(),
+    );
   }
 
   async normalize(fields: readonly ExtractedField[]) {
@@ -172,6 +209,7 @@ export class NextPurchaseOrderParser implements PurchaseOrderParser {
         descriptionOriginal: fieldValue(group, "descriptionOriginal"),
         destinationCountry: "GB",
         draftKey: groupKey,
+        exFactoryDate: fieldValue(group, "exFactoryDate"),
         extraData: {
           exFactoryDatePartial: fieldValue(group, "exFactoryDatePartial"),
         },
@@ -188,15 +226,21 @@ export class NextPurchaseOrderParser implements PurchaseOrderParser {
   ): readonly ParserValidationIssue[] {
     return [
       ...validateDrafts(drafts),
-      ...drafts.map(
-        (draft): ParserValidationIssue => ({
-          code: "NEXT_DATE_YEAR_REQUIRED",
-          draftKey: draft.draftKey,
-          fieldKey: "exFactoryDate",
-          message: `NEXT 出厂日期 ${String(draft.extraData.exFactoryDatePartial ?? "")} 缺少年份，请人工补充。`,
-          severity: "review",
-        }),
-      ),
+      ...drafts
+        .filter(
+          (draft) =>
+            Boolean(draft.extraData.exFactoryDatePartial) &&
+            !draft.exFactoryDate,
+        )
+        .map(
+          (draft): ParserValidationIssue => ({
+            code: "NEXT_DATE_INVALID",
+            draftKey: draft.draftKey,
+            fieldKey: "exFactoryDate",
+            message: `NEXT 出厂日期 ${String(draft.extraData.exFactoryDatePartial ?? "")} 无法识别，可导入后补充。`,
+            severity: "warning",
+          }),
+        ),
     ];
   }
 }

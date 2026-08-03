@@ -156,7 +156,11 @@ export async function buildApp(
         guards: authGuards,
         maxBytes: options.config.uploadMaxBytes,
         repository: new ImportRepository(options.databaseConnection.db),
+        purchaseOrders: new PurchaseOrderRepository(
+          options.databaseConnection.db,
+        ),
         storage: options.fileStorage,
+        workflows: new WorkflowRepository(options.databaseConnection.db),
       });
       await app.register(documentRoutes, {
         prefix: "/api/v1/documents",

@@ -433,11 +433,11 @@ export class ImportRepository {
                 draft.customerStyle,
               destinationAddress: draft.destinationAddress ?? null,
               destinationCountry: draft.destinationCountry,
-              exFactoryDate: draft.exFactoryDate,
+              exFactoryDate: draft.exFactoryDate ?? null,
               extraData: draft.extraData ?? {},
               freightMethodOriginal: draft.freightMethodOriginal ?? null,
               freightMethodZh: draft.freightMethodZh ?? null,
-              orderDate: draft.orderDate,
+              orderDate: draft.orderDate ?? null,
               orderedQuantity: draft.orderedQuantity,
               unitPrice:
                 draft.unitPrice === null || draft.unitPrice === undefined

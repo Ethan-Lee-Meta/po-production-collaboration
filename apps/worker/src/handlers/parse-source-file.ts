@@ -31,6 +31,7 @@ export class ParseSourceFileHandler implements JobHandler {
       originalName: sourceFile.originalName,
       mediaType: sourceFile.mediaType,
       sizeBytes: sourceFile.sizeBytes,
+      submittedAt: sourceFile.createdAt,
       open: () => this.storage.open(sourceFile.storageKey),
     });
     const customerCodes = [

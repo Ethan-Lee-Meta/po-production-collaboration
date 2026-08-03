@@ -71,8 +71,20 @@ describe("progress workbooks", () => {
       "完整进度",
       "状态明细",
     ]);
-    expect(workbook.getWorksheet("完整进度")?.columnCount).toBe(71);
+    const summary = workbook.getWorksheet("完整进度");
+    if (!summary) throw new Error("Expected internal summary sheet");
+    expect(summary.columnCount).toBe(71);
     expect(workbook.getWorksheet("状态明细")?.rowCount).toBe(54);
+    expect(summary.views[0]).toMatchObject({
+      activeCell: "F2",
+      state: "frozen",
+      topLeftCell: "F2",
+      xSplit: 5,
+      ySplit: 1,
+    });
+    expect(summary.getCell("A2").alignment.horizontal).toBe("center");
+    expect(summary.getCell("F2").alignment.horizontal).toBe("left");
+    expect(summary.getCell("A2").border.left?.style).toBe("thin");
   });
 
   it("round-trips customer comments using hidden immutable IDs", async () => {
@@ -87,6 +99,21 @@ describe("progress workbooks", () => {
     await workbook.xlsx.load(Uint8Array.from(generated.buffer).buffer);
     const sheet = workbook.getWorksheet("客户进度");
     if (!sheet) throw new Error("Expected customer progress sheet");
+    expect(sheet.views[0]).toMatchObject({
+      activeCell: "F2",
+      state: "frozen",
+      topLeftCell: "F2",
+      xSplit: 5,
+      ySplit: 1,
+    });
+    expect(sheet.getRow(2).height ?? 0).toBeGreaterThanOrEqual(50);
+    expect(sheet.getRow(2).height ?? 1000).toBeLessThanOrEqual(72);
+    expect(sheet.getColumn(16).hidden).toBe(true);
+    expect(sheet.getCell("B2").alignment.horizontal).toBe("center");
+    expect(sheet.getCell("I2").alignment.horizontal).toBe("left");
+    expect(sheet.getCell("P2").alignment.wrapText).not.toBe(true);
+    expect(sheet.getCell("B2").border.left?.style).toBe("thin");
+    expect(sheet.getColumn(2).width ?? 0).toBeGreaterThanOrEqual(9);
     sheet.getCell("O2").value = "请更新交期";
     const updated = Buffer.from(await workbook.xlsx.writeBuffer());
 

@@ -93,6 +93,11 @@ export const api = {
     request<PurchaseOrder>(`/purchase-orders/${id}`),
   createPurchaseOrder: (body: Record<string, unknown>) =>
     request<PurchaseOrder>("/purchase-orders", json("POST", body)),
+  updatePurchaseOrder: (id: string, body: Record<string, unknown>) =>
+    request<PurchaseOrder>(
+      `/purchase-orders/${id}/versions`,
+      json("POST", body),
+    ),
   updateShippingDate: (id: string, body: Record<string, unknown>) =>
     request<PurchaseOrder>(
       `/purchase-orders/${id}/shipping-date`,
@@ -114,10 +119,12 @@ export const api = {
     request<ListResponse<SourceFileRecord>>(`/imports${query}`),
   import: (id: string) => request<SourceFileRecord>(`/imports/${id}`),
   acceptImport: (id: string, body: Record<string, unknown>) =>
-    request<{ purchaseOrderIds: string[]; sourceFile: SourceFileRecord }>(
-      `/imports/${id}/accept`,
-      json("POST", body),
-    ),
+    request<{
+      activatedPurchaseOrderIds: string[];
+      activationFailures: Array<{ purchaseOrderId: string; message: string }>;
+      purchaseOrderIds: string[];
+      sourceFile: SourceFileRecord;
+    }>(`/imports/${id}/accept`, json("POST", body)),
   documents: () => request<ListResponse<GenerationBatch>>("/documents"),
   document: (id: string) => request<GenerationBatch>(`/documents/${id}`),
   generateDocument: (

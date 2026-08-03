@@ -58,13 +58,13 @@ export interface DocumentPurchaseOrderSnapshot {
   destinationAddress?: string | null;
   documentData?: PurchaseOrderDocumentData;
   documentDataVersion?: number;
-  exFactoryDate: string;
+  exFactoryDate: string | null;
   extraData: Record<string, unknown>;
   fields: readonly DocumentFieldSnapshot[];
   freightMethodOriginal: string | null;
   freightMethodZh: string | null;
   id: string;
-  orderDate: string;
+  orderDate: string | null;
   orderedQuantity: number;
   poNumber: string;
   state: string;

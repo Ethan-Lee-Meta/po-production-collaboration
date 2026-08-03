@@ -285,6 +285,12 @@ function pageHeading(
   return `<header class="page-heading"><div><p><span>${index}</span>${escapeHtml(eyebrow)}</p><h1>${escapeHtml(title)}</h1><div class="heading-rule"></div><small>${escapeHtml(copy)}</small></div><div class="heading-actions">${action}${importAction}</div></header>`;
 }
 
+function poImagePlaceholder(
+  size: "small" | "medium" | "large" = "small",
+): string {
+  return `<span class="po-image-placeholder po-image-${size}" aria-label="款式图片待上传"><i>IMAGE</i><small>待上传</small></span>`;
+}
+
 function toast(message: string, kind: "success" | "error" = "success"): void {
   const root = document.querySelector<HTMLElement>("#toast-root");
   if (!root) return;
@@ -328,12 +334,14 @@ async function renderOverview(): Promise<void> {
             urgent.length
               ? urgent
                   .sort((a, b) =>
-                    a.exFactoryDate.localeCompare(b.exFactoryDate),
+                    (a.exFactoryDate ?? "9999-12-31").localeCompare(
+                      b.exFactoryDate ?? "9999-12-31",
+                    ),
                   )
                   .slice(0, 7)
                   .map((po) => {
                     const days = daysUntil(po.exFactoryDate);
-                    return `<button data-action="po-detail" data-id="${po.id}" class="urgent-row"><span class="date-block"><strong>${formatDate(po.exFactoryDate, false)}</strong><small>${days < 0 ? `逾期 ${Math.abs(days)} 天` : `${days} 天后`}</small></span><span class="customer-stamp">${escapeHtml(po.customerCode)}</span><span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)}</small></span><strong>${formatQuantity(po.orderedQuantity)}<small> 件</small></strong></button>`;
+                    return `<button data-action="po-detail" data-id="${po.id}" class="urgent-row">${poImagePlaceholder("small")}<span class="date-block"><strong>${formatDate(po.exFactoryDate, false)}</strong><small>${days < 0 ? `逾期 ${Math.abs(days)} 天` : `${days} 天后`}</small></span><span class="urgent-identity"><span class="customer-stamp">${escapeHtml(po.customerCode)}</span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)}</small></span><strong>${formatQuantity(po.orderedQuantity)}<small> 件</small></strong></button>`;
                   })
                   .join("")
               : '<div class="empty-state"><b>近期没有到期 PO</b><span>未来 14 天的生产订单会显示在这里。</span></div>'
@@ -377,8 +385,8 @@ function poRows(items: PurchaseOrder[]): string {
   if (!items.length)
     return '<div class="empty-state table-empty"><b>没有符合条件的 PO</b><span>修改筛选条件，或导入/新建一张 PO。</span></div>';
   return `<div class="data-table po-table" role="table">
-    <div class="table-head" role="row"><span>客户 / PO</span><span>款号与颜色</span><span>目的地</span><span>数量</span><span>出货日期</span><span>状态</span><span></span></div>
-    ${items.map((po) => `<button class="table-row" role="row" data-action="po-detail" data-id="${po.id}"><span><i class="customer-stamp">${escapeHtml(po.customerCode)}</i><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)}</small></span><span><b>${escapeHtml(po.customerStyle)}</b><small>${escapeHtml(po.descriptionZh)} · ${escapeHtml(po.colorZh)}</small></span><span>${escapeHtml(po.destinationCountry)}</span><span><b>${formatQuantity(po.orderedQuantity)}</b><small> 件</small></span><span class="${daysUntil(po.exFactoryDate) < 0 && po.state === "active" ? "overdue" : ""}">${formatDate(po.exFactoryDate)}</span><span><i class="status state-${po.state}">${poStateLabel[po.state]}</i></span><span class="row-arrow">→</span></button>`).join("")}
+    <div class="table-head" role="row"><span>图片</span><span>客户 / PO</span><span>款号与颜色</span><span>目的地</span><span>数量</span><span>出货日期</span><span>状态</span><span></span></div>
+    ${items.map((po) => `<button class="table-row" role="row" data-action="po-detail" data-id="${po.id}"><span>${poImagePlaceholder("small")}</span><span><i class="customer-stamp">${escapeHtml(po.customerCode)}</i><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)}</small></span><span><b>${escapeHtml(po.customerStyle)}</b><small>${escapeHtml(po.descriptionZh)} · ${escapeHtml(po.colorZh)}</small></span><span>${escapeHtml(po.destinationCountry)}</span><span><b>${formatQuantity(po.orderedQuantity)}</b><small> 件</small></span><span class="${daysUntil(po.exFactoryDate) < 0 && po.state === "active" ? "overdue" : ""}">${formatDate(po.exFactoryDate)}</span><span><i class="status state-${po.state}">${poStateLabel[po.state]}</i></span><span class="row-arrow">→</span></button>`).join("")}
   </div>`;
 }
 
@@ -461,18 +469,23 @@ async function showPurchaseOrder(id: string): Promise<void> {
     const canWritePo = hasPermission("po.write");
     drawer.innerHTML = `
       <header class="drawer-head"><div><p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.customerName)}</p><h2>${escapeHtml(po.poNumber)}</h2><span>${escapeHtml(po.batchNumber)} · ${poStateLabel[po.state]}</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header>
-      <div class="po-hero"><span>款式</span><h3>${escapeHtml(po.descriptionZh)}</h3><p>${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</p></div>
+      <div class="po-hero po-hero-with-image">${poImagePlaceholder("large")}<div><span>款式</span><h3>${escapeHtml(po.descriptionZh)}</h3><p>${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</p></div></div>
       <dl class="detail-grid">
         <div><dt>订单数量</dt><dd>${formatQuantity(po.orderedQuantity)} 件</dd></div><div><dt>出货方式</dt><dd>${escapeHtml(po.freightMethodZh ?? po.freightMethodOriginal ?? "未填写")}</dd></div>
         <div><dt>订单日期</dt><dd>${formatDate(po.orderDate)}</dd></div><div><dt>出货日期</dt><dd>${formatDate(po.exFactoryDate)}</dd></div>
         <div><dt>目的国家</dt><dd>${escapeHtml(po.destinationCountry)}</dd></div><div><dt>当前版本</dt><dd>V${po.currentVersion}</dd></div>
+        <div><dt>原始款式</dt><dd>${escapeHtml(po.descriptionOriginal ?? "未填写")}</dd></div><div><dt>中文款式</dt><dd>${escapeHtml(po.descriptionZh)}</dd></div>
+        <div><dt>原始颜色</dt><dd>${escapeHtml(po.colorOriginal ?? "未填写")}</dd></div><div><dt>中文颜色</dt><dd>${escapeHtml(po.colorZh)}</dd></div>
+        <div><dt>原始运输</dt><dd>${escapeHtml(po.freightMethodOriginal ?? "未填写")}</dd></div><div><dt>中文运输</dt><dd>${escapeHtml(po.freightMethodZh ?? "未填写")}</dd></div>
+        <div><dt>币种 / 单价</dt><dd>${escapeHtml(po.currency ?? "--")} ${po.unitPrice ?? "--"}</dd></div><div><dt>出货地址</dt><dd>${escapeHtml(po.destinationAddress ?? "未填写")}</dd></div>
       </dl>
+      <details class="po-extra-data"><summary>其他识别信息</summary><pre>${escapeHtml(JSON.stringify(po.extraData ?? {}, null, 2))}</pre></details>
       ${po.cancellationReason ? `<div class="alert-box"><b>取消原因</b><p>${escapeHtml(po.cancellationReason)}</p></div>` : ""}
       ${
         canWritePo
           ? `<div class="drawer-actions">
               ${["draft", "review"].includes(po.state) ? '<button class="button button-primary" data-action="activate-po">激活生产流程</button>' : ""}
-              ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
+              ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="edit-po">修改 PO 资料</button><button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
             </div>`
           : ""
       }
@@ -499,6 +512,9 @@ async function showPurchaseOrder(id: string): Promise<void> {
         }
       });
     drawer
+      .querySelector("[data-action=edit-po]")
+      ?.addEventListener("click", () => showEditPoForm(po));
+    drawer
       .querySelector("[data-action=shipping-date]")
       ?.addEventListener("click", () => showShippingDateForm(po));
     drawer
@@ -510,9 +526,84 @@ async function showPurchaseOrder(id: string): Promise<void> {
   }
 }
 
+function showEditPoForm(po: PurchaseOrder): void {
+  const root = modal(
+    `<form class="wide-modal po-edit-modal" id="po-edit-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><div class="po-edit-heading">${poImagePlaceholder("medium")}<div><p class="section-code">EDIT PURCHASE ORDER</p><h2>修改 PO 资料</h2><span>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)} · ${escapeHtml(po.batchNumber)}</span></div></div>
+      <div class="form-grid">
+        <label><span>客户（不可修改）</span><input value="${safeValue(`${po.customerCode} · ${po.customerName}`)}" disabled /></label>
+        <label><span>PO 号（不可修改）</span><input value="${safeValue(po.poNumber)}" disabled /></label>
+        <label><span>K 批号（不可修改）</span><input value="${safeValue(po.batchNumber)}" disabled /></label>
+        <label><span>客款号 *</span><input name="customerStyle" value="${safeValue(po.customerStyle)}" required maxlength="120" /></label>
+        <label class="span-2"><span>英文 / 原始款式</span><input name="descriptionOriginal" value="${safeValue(po.descriptionOriginal)}" maxlength="2000" /></label>
+        <label class="span-2"><span>中文款式</span><input name="descriptionZh" value="${safeValue(po.descriptionZh)}" maxlength="2000" /></label>
+        <label><span>原始颜色</span><input name="colorOriginal" value="${safeValue(po.colorOriginal)}" maxlength="120" /></label>
+        <label><span>中文颜色</span><input name="colorZh" value="${safeValue(po.colorZh)}" maxlength="120" /></label>
+        <label><span>订单数量 *</span><input name="orderedQuantity" type="number" min="1" step="1" value="${safeValue(po.orderedQuantity)}" required /></label>
+        <label><span>目的国家 *</span><input name="destinationCountry" minlength="2" maxlength="2" value="${safeValue(po.destinationCountry)}" required /></label>
+        <label class="span-2"><span>出货地址</span><input name="destinationAddress" value="${safeValue(po.destinationAddress)}" maxlength="2000" /></label>
+        <label><span>订单日期（可留空）</span><input name="orderDate" type="date" value="${safeValue(po.orderDate)}" /></label>
+        <label><span>出厂日期（可留空）</span><input name="exFactoryDate" type="date" value="${safeValue(po.exFactoryDate)}" /></label>
+        <label><span>原始运输方式</span><input name="freightMethodOriginal" value="${safeValue(po.freightMethodOriginal)}" maxlength="120" /></label>
+        <label><span>中文运输方式</span><input name="freightMethodZh" value="${safeValue(po.freightMethodZh)}" maxlength="120" /></label>
+        <label><span>币种</span><input name="currency" value="${safeValue(po.currency)}" maxlength="3" /></label>
+        <label><span>单价</span><input name="unitPrice" type="number" min="0" step="0.0001" value="${safeValue(po.unitPrice)}" /></label>
+        <label class="span-2"><span>修改原因 *</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="例如：补充导入时缺失资料"></textarea></label>
+      </div>
+      <details class="po-extra-data"><summary>其他识别信息（只读）</summary><pre>${escapeHtml(JSON.stringify(po.extraData ?? {}, null, 2))}</pre></details>
+      <button class="button button-primary" type="submit">保存 PO 新版本</button>
+    </form>`,
+  );
+  root
+    .querySelector<HTMLFormElement>("#po-edit-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const text = (name: string) => String(data.get(name) ?? "").trim();
+      const optional = (name: string) => text(name) || null;
+      const unitPrice = text("unitPrice");
+      const button = form.querySelector<HTMLButtonElement>(
+        "button[type=submit]",
+      );
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在保存...";
+      }
+      try {
+        await api.updatePurchaseOrder(po.id, {
+          rowVersion: po.rowVersion,
+          reason: text("reason"),
+          customerStyle: text("customerStyle"),
+          descriptionOriginal: optional("descriptionOriginal"),
+          descriptionZh: text("descriptionZh") || po.descriptionZh,
+          colorOriginal: optional("colorOriginal"),
+          colorZh: text("colorZh") || po.colorZh,
+          destinationCountry: text("destinationCountry").toUpperCase(),
+          destinationAddress: optional("destinationAddress"),
+          freightMethodOriginal: optional("freightMethodOriginal"),
+          freightMethodZh: optional("freightMethodZh"),
+          currency: text("currency").toUpperCase() || null,
+          unitPrice: unitPrice ? Number(unitPrice) : null,
+          orderedQuantity: Number(text("orderedQuantity")),
+          orderDate: optional("orderDate"),
+          exFactoryDate: optional("exFactoryDate"),
+        });
+        closeModal();
+        toast("PO 资料已更新，并已保存为新版本。");
+        await renderRoute();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+        if (button) {
+          button.disabled = false;
+          button.textContent = "保存 PO 新版本";
+        }
+      }
+    });
+}
+
 function showShippingDateForm(po: PurchaseOrder): void {
   const root = modal(
-    `<form class="compact-modal" id="shipping-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">SHIPPING DATE</p><h2>修改出货日期</h2><p>${escapeHtml(po.customerCode)} · PO ${escapeHtml(po.poNumber)}</p><label><span>新出货日期</span><input type="date" name="date" value="${po.exFactoryDate}" required /></label><label><span>修改原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="客户改期、生产调整等"></textarea></label><button class="button button-primary" type="submit">保存新日期</button></form>`,
+    `<form class="compact-modal" id="shipping-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">SHIPPING DATE</p><h2>修改出货日期</h2><div class="compact-po-identity">${poImagePlaceholder("small")}<p>${escapeHtml(po.customerCode)} · PO ${escapeHtml(po.poNumber)}</p></div><label><span>新出货日期</span><input type="date" name="date" value="${po.exFactoryDate ?? ""}" required /></label><label><span>修改原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="客户改期、生产调整等"></textarea></label><button class="button button-primary" type="submit">保存新日期</button></form>`,
   );
   root
     .querySelector<HTMLFormElement>("#shipping-form")
@@ -536,7 +627,7 @@ function showShippingDateForm(po: PurchaseOrder): void {
 
 function showCancelPoForm(po: PurchaseOrder): void {
   const root = modal(
-    `<form class="compact-modal danger-modal" id="cancel-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">CANCEL ORDER</p><h2>取消 PO</h2><p>取消后任何角色都不能继续更新状态，历史记录会完整保留。</p><label><span>取消原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="请明确填写原因"></textarea></label><button class="button button-danger" type="submit">确认取消 ${escapeHtml(po.poNumber)}</button></form>`,
+    `<form class="compact-modal danger-modal" id="cancel-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">CANCEL ORDER</p><h2>取消 PO</h2><div class="compact-po-identity">${poImagePlaceholder("small")}<p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)}</p></div><p>取消后任何角色都不能继续更新状态，历史记录会完整保留。</p><label><span>取消原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="请明确填写原因"></textarea></label><button class="button button-danger" type="submit">确认取消 ${escapeHtml(po.poNumber)}</button></form>`,
   );
   root
     .querySelector<HTMLFormElement>("#cancel-form")
@@ -611,9 +702,39 @@ function progressRows(groups: ProgressGroup[]): string {
         tasks.find((task) => ["ready", "partial"].includes(task.state)) ??
         tasks.find((task) => task.state === "locked") ??
         tasks.at(-1);
-      return `<button class="progress-row" data-action="progress-detail" data-po-id="${po.purchaseOrderId}"><div class="progress-identity"><span class="customer-stamp">${escapeHtml(po.customerCode)}</span><span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</small></span></div><div class="stage-track" aria-label="12 个生产节点">${tasks.map((task) => `<i class="node-${task.state}" title="${escapeHtml(task.stageLabel)}：${progressStateLabel[task.state]}"><span>${task.sequence}</span></i>`).join("")}</div><div class="current-stage"><small>当前节点</small><b>${escapeHtml(current?.stageLabel ?? "--")}</b><span>${escapeHtml(current?.assigneeName ?? "未分配")}</span></div><div class="progress-qty"><strong>${formatQuantity(current?.releasedQuantity ?? 0)}</strong><span>/ ${formatQuantity(po.orderedQuantity)}</span><i><span style="width:${taskPercent(current ?? po)}%"></span></i></div><div class="ship-cell ${daysUntil(po.exFactoryDate) < 0 ? "overdue" : ""}"><small>出货</small><b>${formatDate(po.exFactoryDate, false)}</b></div><span class="row-arrow">→</span></button>`;
+      return `<button class="progress-row" data-action="progress-detail" data-po-id="${po.purchaseOrderId}"><div class="progress-identity">${poImagePlaceholder("small")}<span class="customer-stamp">${escapeHtml(po.customerCode)}</span><span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</small></span></div><div class="stage-track" aria-label="12 个生产节点">${tasks.map((task) => `<i class="node-${task.state}" title="${escapeHtml(task.stageLabel)}：${progressStateLabel[task.state]}"><span>${task.sequence}</span></i>`).join("")}</div><div class="current-stage"><small>当前节点</small><b>${escapeHtml(current?.stageLabel ?? "--")}</b><span>${escapeHtml(current?.assigneeName ?? "未分配")}</span></div><div class="progress-qty"><strong>${formatQuantity(current?.releasedQuantity ?? 0)}</strong><span>/ ${formatQuantity(po.orderedQuantity)}</span><i><span style="width:${taskPercent(current ?? po)}%"></span></i></div><div class="ship-cell ${daysUntil(po.exFactoryDate) < 0 ? "overdue" : ""}"><small>出货</small><b>${formatDate(po.exFactoryDate, false)}</b></div><span class="row-arrow">→</span></button>`;
     })
     .join("")}</div>`;
+}
+
+function progressMatrix(groups: ProgressGroup[]): string {
+  if (!groups.length) return "";
+  const stages = Array.from({ length: 12 }, (_, index) => {
+    const sequence = index + 1;
+    return groups
+      .flatMap(({ tasks }) => tasks)
+      .find((task) => task.sequence === sequence);
+  });
+  return `<div class="node-matrix-scroll"><table class="node-matrix">
+    <thead><tr><th>图片</th><th>客户 / PO / 款号</th>${stages.map((task, index) => `<th><span>${String(index + 1).padStart(2, "0")}</span>${escapeHtml(task?.stageLabel ?? `节点 ${index + 1}`)}</th>`).join("")}<th>出厂日期</th></tr></thead>
+    <tbody>${groups
+      .map(
+        ({ po, tasks }) => `<tr>
+        <td>${poImagePlaceholder("small")}</td>
+        <td><button class="matrix-identity" data-action="progress-detail" data-po-id="${po.purchaseOrderId}"><span class="customer-stamp">${escapeHtml(po.customerCode)}</span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</small></button></td>
+        ${stages
+          .map((_stage, index) => {
+            const task = tasks.find((item) => item.sequence === index + 1);
+            return task
+              ? `<td class="matrix-state matrix-${task.state}"><button data-action="progress-detail" data-po-id="${po.purchaseOrderId}" title="${escapeHtml(`${task.stageLabel} · ${progressStateLabel[task.state]} · ${task.assigneeName ?? "未分配"}`)}"><b>${progressStateLabel[task.state]}</b><small>${escapeHtml(task.assigneeName ?? "未分配")}</small><i>${formatQuantity(task.releasedQuantity)}</i></button></td>`
+              : '<td class="matrix-state matrix-empty"><span>—</span></td>';
+          })
+          .join("")}
+        <td class="matrix-date ${daysUntil(po.exFactoryDate) < 0 ? "overdue" : ""}">${formatDate(po.exFactoryDate)}</td>
+      </tr>`,
+      )
+      .join("")}</tbody>
+  </table></div>`;
 }
 
 async function renderProgress(): Promise<void> {
@@ -626,7 +747,7 @@ async function renderProgress(): Promise<void> {
   workspace().innerHTML = `
     ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", "查看每张 PO 的 12 个节点和 53 个小状态。", '<button class="button button-secondary heading-action" data-action="export-filtered">导出当前结果</button>')}
     ${filterForm("progress")}
-    <section id="progress-results" class="results-panel progress-results"><header><p><b>${groups.length}</b> 张 PO · ${response.items.length} 个节点</p><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div></header>${progressRows(groups)}</section>`;
+    <section id="progress-results" class="results-panel progress-results"><header><p><b>${groups.length}</b> 张 PO · ${response.items.length} 个节点</p><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div></header>${progressMatrix(groups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(groups)}</details></section>`;
   bindProgressButtons();
   bindFilterForm(async (form) => {
     const data = new FormData(form);
@@ -647,7 +768,7 @@ async function renderProgress(): Promise<void> {
       const nextGroups = groupTasks(filtered.items);
       const result = document.querySelector<HTMLElement>("#progress-results");
       if (result)
-        result.innerHTML = `<header><p><b>${nextGroups.length}</b> 张 PO · ${filtered.items.length} 个节点</p><small>当前筛选结果</small></header>${progressRows(nextGroups)}`;
+        result.innerHTML = `<header><p><b>${nextGroups.length}</b> 张 PO · ${filtered.items.length} 个节点</p><small>当前筛选结果</small></header>${progressMatrix(nextGroups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(nextGroups)}</details>`;
       bindProgressButtons();
     } catch (error) {
       toast(errorMessage(error), "error");
@@ -683,7 +804,7 @@ async function showProgressDetail(poId: string): Promise<void> {
       (total, task) => total + task.fields.length,
       0,
     );
-    drawer.innerHTML = `<header class="drawer-head progress-drawer-head"><div><p>${escapeHtml(first.customerCode)} · ${escapeHtml(first.customerName)}</p><h2>${escapeHtml(first.batchNumber)} · ${escapeHtml(first.poNumber)}</h2><span>${escapeHtml(first.customerStyle)} · ${formatQuantity(first.orderedQuantity)} 件 · ${formatDate(first.exFactoryDate)} 出货</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header><div class="progress-summary"><div><small>生产节点</small><strong>${details.length}</strong></div><div><small>状态字段</small><strong>${fieldCount}</strong></div><div><small>已完成节点</small><strong>${details.filter((task) => ["complete", "closed", "skipped"].includes(task.state)).length}</strong></div></div><div class="stage-sections">${details.map((task) => `<section class="stage-section"><header><span>${String(task.sequence).padStart(2, "0")}</span><div><h3>${escapeHtml(task.stageLabel)}</h3><p>${escapeHtml(task.assigneeName ?? "未分配")} · ${progressStateLabel[task.state]}</p></div><strong>${formatQuantity(task.releasedQuantity)} / ${formatQuantity(task.orderedQuantity)}</strong></header><div class="field-ledger">${task.fields.map((field) => `<div class="${field.applicable === false ? "field-inactive" : ""}"><span>${escapeHtml(field.column)}</span><b>${escapeHtml(field.label)}</b><strong>${field.applicable === false ? "本批号不适用" : fieldValue(field)}</strong><small>${field.applicable === false ? "保留原表列" : formatDateTime(field.status?.updatedAt)}</small></div>`).join("")}</div></section>`).join("")}</div>`;
+    drawer.innerHTML = `<header class="drawer-head progress-drawer-head">${poImagePlaceholder("medium")}<div><p>${escapeHtml(first.customerCode)} · ${escapeHtml(first.customerName)}</p><h2>${escapeHtml(first.batchNumber)} · ${escapeHtml(first.poNumber)}</h2><span>${escapeHtml(first.customerStyle)} · ${formatQuantity(first.orderedQuantity)} 件 · ${formatDate(first.exFactoryDate)} 出货</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header><div class="progress-summary"><div><small>生产节点</small><strong>${details.length}</strong></div><div><small>状态字段</small><strong>${fieldCount}</strong></div><div><small>已完成节点</small><strong>${details.filter((task) => ["complete", "closed", "skipped"].includes(task.state)).length}</strong></div></div><div class="stage-sections">${details.map((task) => `<section class="stage-section"><header><span>${String(task.sequence).padStart(2, "0")}</span><div><h3>${escapeHtml(task.stageLabel)}</h3><p>${escapeHtml(task.assigneeName ?? "未分配")} · ${progressStateLabel[task.state]}</p></div><strong>${formatQuantity(task.releasedQuantity)} / ${formatQuantity(task.orderedQuantity)}</strong></header><div class="field-ledger">${task.fields.map((field) => `<div class="${field.applicable === false ? "field-inactive" : ""}"><span>${escapeHtml(field.column)}</span><b>${escapeHtml(field.label)}</b><strong>${field.applicable === false ? "本批号不适用" : fieldValue(field)}</strong><small>${field.applicable === false ? "保留原表列" : formatDateTime(field.status?.updatedAt)}</small></div>`).join("")}</div></section>`).join("")}</div>`;
     drawer
       .querySelector("[data-action=close-overlay]")
       ?.addEventListener("click", closeModal);
@@ -789,7 +910,7 @@ async function exportCurrentProgressCsv(): Promise<void> {
         progress.purchaseOrder.descriptionZh,
         progress.purchaseOrder.colorZh,
         progress.purchaseOrder.destinationCountry,
-        progress.purchaseOrder.exFactoryDate,
+        progress.purchaseOrder.exFactoryDate ?? "",
         String(progress.purchaseOrder.orderedQuantity),
         poStateLabel[progress.purchaseOrder.state],
         current?.stageLabel ?? "--",
@@ -919,6 +1040,7 @@ function safeValue(value: unknown): string {
 
 interface BatchImportEntry {
   accepting?: boolean;
+  drafts?: ParsedImportDraft[];
   error?: string;
   fileName: string;
   sourceFile?: SourceFileRecord;
@@ -939,6 +1061,16 @@ function sourceDrafts(sourceFile: SourceFileRecord): ParsedImportDraft[] {
     : [];
 }
 
+function workingDrafts(entry: BatchImportEntry): ParsedImportDraft[] {
+  if (!entry.drafts && entry.sourceFile) {
+    entry.drafts = sourceDrafts(entry.sourceFile).map((draft) => ({
+      ...draft,
+      extraData: { ...(draft.extraData ?? {}) },
+    }));
+  }
+  return entry.drafts ?? [];
+}
+
 function sourceIssues(sourceFile: SourceFileRecord): ImportReviewIssue[] {
   return Array.isArray(sourceFile.metadata.issues)
     ? sourceFile.metadata.issues.filter(
@@ -957,13 +1089,13 @@ function directImportMissing(draft: ParsedImportDraft): string[] {
   if (!draft.destinationCountry?.trim()) missing.push("目的国家");
   if (!draft.orderedQuantity || draft.orderedQuantity <= 0)
     missing.push("订单数量");
-  if (!draft.orderDate?.trim()) missing.push("订单日期");
-  if (!draft.exFactoryDate?.trim()) missing.push("出厂日期");
   return missing;
 }
 
-function canDirectImport(sourceFile: SourceFileRecord): boolean {
-  const drafts = sourceDrafts(sourceFile);
+function canDirectImport(
+  sourceFile: SourceFileRecord,
+  drafts = sourceDrafts(sourceFile),
+): boolean {
   return (
     sourceFile.state === "review" &&
     drafts.length > 0 &&
@@ -992,36 +1124,61 @@ function directImportDraft(draft: ParsedImportDraft, index: number) {
     currency: draft.currency?.trim().toUpperCase() || null,
     unitPrice: draft.unitPrice ?? null,
     orderedQuantity: draft.orderedQuantity ?? 0,
-    orderDate: draft.orderDate ?? "",
-    exFactoryDate: draft.exFactoryDate ?? "",
+    orderDate: draft.orderDate?.trim() || null,
+    exFactoryDate: draft.exFactoryDate?.trim() || null,
     extraData: draft.extraData ?? {},
   };
 }
 
-function optionalImportDate(value: string | undefined): string {
-  return value ? formatDate(value, false) : "—";
+function importEditor(options: {
+  draftIndex: number;
+  entryIndex: number;
+  field: keyof ParsedImportDraft;
+  placeholder?: string;
+  type?: "date" | "number" | "text";
+  value: unknown;
+}): string {
+  return `<input class="import-cell-input" data-import-entry="${options.entryIndex}" data-import-draft="${options.draftIndex}" data-import-field="${String(options.field)}" type="${options.type ?? "text"}" value="${safeValue(options.value)}" placeholder="${escapeHtml(options.placeholder ?? "")} " ${options.type === "number" ? 'min="0" step="any"' : ""} />`;
 }
 
-function importPreviewRows(drafts: readonly ParsedImportDraft[]): string {
+function importPreviewRows(
+  drafts: readonly ParsedImportDraft[],
+  entryIndex: number,
+): string {
   return drafts
-    .map((draft) => {
-      const description =
-        draft.descriptionOriginal ?? draft.descriptionZh ?? "—";
-      const color = draft.colorOriginal ?? draft.colorZh ?? "—";
-      const money =
-        draft.unitPrice === undefined
-          ? (draft.currency ?? "—")
-          : `${draft.currency ?? ""} ${draft.unitPrice}`.trim();
-      return `<tr>
-        <td><b>${safeValue(draft.customerCode ?? "待识别")}</b></td>
-        <td><b>${safeValue(draft.poNumber ?? "—")}</b></td>
-        <td><b>${safeValue(draft.customerStyle ?? "—")}</b><small>${safeValue(description)}</small></td>
-        <td>${safeValue(color)}</td>
-        <td><b>${draft.orderedQuantity ? formatQuantity(draft.orderedQuantity) : "—"}</b></td>
-        <td>${optionalImportDate(draft.orderDate)}</td>
-        <td>${optionalImportDate(draft.exFactoryDate)}</td>
-        <td>${safeValue(draft.destinationCountry ?? "—")}</td>
-        <td>${safeValue(money)}</td>
+    .map((draft, draftIndex) => {
+      const editor = (
+        field: keyof ParsedImportDraft,
+        type: "date" | "number" | "text" = "text",
+        placeholder = "",
+      ) =>
+        importEditor({
+          draftIndex,
+          entryIndex,
+          field,
+          placeholder,
+          type,
+          value: draft[field],
+        });
+      return `<tr class="import-editor-row">
+        <td><span class="po-image-placeholder po-image-small"><i>IMAGE</i><small>待上传</small></span></td>
+        <td>${editor("customerCode", "text", "自动识别")}</td>
+        <td>${editor("poNumber")}</td>
+        <td>${editor("customerStyle")}</td>
+        <td class="import-wide-cell">${editor("descriptionOriginal")}</td>
+        <td class="import-wide-cell">${editor("descriptionZh", "text", "可选")}</td>
+        <td>${editor("colorOriginal")}</td>
+        <td>${editor("colorZh", "text", "可选")}</td>
+        <td>${editor("orderedQuantity", "number")}</td>
+        <td>${editor("orderDate", "date", "可后补")}</td>
+        <td>${editor("exFactoryDate", "date", "可后补")}</td>
+        <td>${editor("destinationCountry")}</td>
+        <td class="import-wide-cell">${editor("destinationAddress")}</td>
+        <td>${editor("freightMethodOriginal")}</td>
+        <td>${editor("freightMethodZh")}</td>
+        <td>${editor("currency")}</td>
+        <td>${editor("unitPrice", "number")}</td>
+        <td><details class="import-extra"><summary>查看</summary><pre>${safeValue(JSON.stringify(draft.extraData ?? {}, null, 2))}</pre></details></td>
       </tr>`;
     })
     .join("");
@@ -1032,12 +1189,12 @@ function importBatchCard(entry: BatchImportEntry, index: number): string {
     return `<article class="import-batch-file has-error"><header><span class="file-type">${entry.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(entry.fileName)}</b><small>文件未进入解析队列</small></div><i>上传失败</i></header><p class="import-batch-error">${escapeHtml(entry.error ?? "文件上传失败，请重试。")}</p></article>`;
   }
   const sourceFile = entry.sourceFile;
-  const drafts = sourceDrafts(sourceFile);
+  const drafts = workingDrafts(entry);
   const issues = sourceIssues(sourceFile);
   const missing = [
     ...new Set(drafts.flatMap((draft) => directImportMissing(draft))),
   ];
-  const ready = canDirectImport(sourceFile);
+  const ready = canDirectImport(sourceFile, drafts);
   const failureMessage =
     typeof sourceFile.metadata.failureMessage === "string"
       ? sourceFile.metadata.failureMessage
@@ -1045,7 +1202,7 @@ function importBatchCard(entry: BatchImportEntry, index: number): string {
   const action = ready
     ? `<button class="button button-primary" type="button" data-action="accept-batch-file" data-index="${index}" ${entry.accepting ? "disabled" : ""}>${entry.accepting ? "正在导入..." : "直接导入"}</button>`
     : sourceFile.state === "review" && drafts.length > 0
-      ? `<button class="button button-secondary" type="button" data-action="edit-batch-file" data-index="${index}">人工修正缺失字段</button>`
+      ? '<button class="button button-secondary" type="button" disabled>补全必填项后导入</button>'
       : "";
   const progress = ["uploaded", "queued", "processing"].includes(
     sourceFile.state,
@@ -1054,13 +1211,16 @@ function importBatchCard(entry: BatchImportEntry, index: number): string {
     <header><span class="file-type">${entry.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(entry.fileName)}</b><small>${escapeHtml(sourceFile.customerName ?? sourceFile.customerCode ?? "正在自动识别客户")} · ${(sourceFile.sizeBytes / 1024 / 1024).toFixed(2)} MB</small></div><i>${progress ? '<span class="mini-spinner"></span>' : ""}${importStateLabels[sourceFile.state]}</i>${action}</header>
     ${entry.error ? `<p class="import-batch-error">${escapeHtml(entry.error)}</p>` : ""}
     ${sourceFile.state === "rejected" ? `<p class="import-batch-error">${escapeHtml(failureMessage)}</p>` : ""}
-    ${sourceFile.state === "review" && missing.length ? `<p class="import-batch-warning">源文件未识别到：${missing.map(escapeHtml).join("、")}。请检查文件，或只对这些缺失项进行人工修正。</p>` : ""}
+    ${sourceFile.state === "review" && missing.length ? `<p class="import-batch-warning">请直接在下方表格补全：${missing.map(escapeHtml).join("、")}。订单日期和出厂日期可在导入后补充。</p>` : ""}
     ${issues.length ? `<div class="import-batch-issues">${issues.map(({ message, severity }) => `<span class="issue-${severity}">${escapeHtml(message)}</span>`).join("")}</div>` : ""}
-    ${drafts.length ? `<div class="import-preview-table"><table><thead><tr><th>客户</th><th>PO 号</th><th>客款号 / 原始款式</th><th>颜色</th><th>数量</th><th>订单日期</th><th>出厂日期</th><th>目的地</th><th>币种 / 单价</th></tr></thead><tbody>${importPreviewRows(drafts)}</tbody></table></div>` : progress ? '<div class="import-batch-waiting"><span></span>正在读取 PO 内容，完成后会自动显示...</div>' : ""}
+    ${drafts.length ? `<div class="import-preview-table"><table><thead><tr><th>图片</th><th>客户 *</th><th>PO 号 *</th><th>客款号 *</th><th>原始款式</th><th>中文款式</th><th>原始颜色</th><th>中文颜色</th><th>数量 *</th><th>订单日期<br><small>可后补</small></th><th>出厂日期<br><small>可后补</small></th><th>目的国 *</th><th>出货地址</th><th>原始运输</th><th>中文运输</th><th>币种</th><th>单价</th><th>其他识别信息</th></tr></thead><tbody>${importPreviewRows(drafts, index)}</tbody></table></div>` : progress ? '<div class="import-batch-waiting"><span></span>正在读取 PO 内容，完成后会自动显示...</div>' : ""}
   </article>`;
 }
 
 function showImportBatch(entries: BatchImportEntry[]): void {
+  for (const entry of entries) {
+    if (entry.sourceFile?.state === "review") workingDrafts(entry);
+  }
   const root = modal(`<section class="import-batch-modal" data-import-batch>
     <header><div><p>BATCH PO IMPORT · 批量 PO 导入</p><h2>核对源文件内容</h2><span data-import-batch-summary>正在准备预览...</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
     <div class="import-batch-files" data-import-batch-files></div>
@@ -1072,8 +1232,10 @@ function showImportBatch(entries: BatchImportEntry[]): void {
   const render = () => {
     if (!root.querySelector("[data-import-batch]")) return;
     const readyCount = entries.filter(
-      ({ sourceFile, accepting }) =>
-        sourceFile && canDirectImport(sourceFile) && !accepting,
+      (entry) =>
+        entry.sourceFile &&
+        canDirectImport(entry.sourceFile, workingDrafts(entry)) &&
+        !entry.accepting,
     ).length;
     const acceptedCount = entries.filter(
       ({ sourceFile }) => sourceFile?.state === "accepted",
@@ -1112,29 +1274,55 @@ function showImportBatch(entries: BatchImportEntry[]): void {
           void acceptEntry(index, true);
         });
       });
-    batch
-      .querySelectorAll<HTMLButtonElement>("[data-action=edit-batch-file]")
-      .forEach((button) => {
-        button.addEventListener("click", () => {
-          const entry = entries[Number(button.dataset.index)];
-          if (entry?.sourceFile) void showImportReview(entry.sourceFile.id);
-        });
-      });
   };
+
+  batch.addEventListener("change", (event) => {
+    const input = (event.target as HTMLElement).closest<HTMLInputElement>(
+      "[data-import-field]",
+    );
+    if (!input) return;
+    const entry = entries[Number(input.dataset.importEntry)];
+    const draft = entry
+      ? workingDrafts(entry)[Number(input.dataset.importDraft)]
+      : undefined;
+    const field = input.dataset.importField as keyof ParsedImportDraft;
+    if (!draft || !field) return;
+    if (field === "orderedQuantity" || field === "unitPrice") {
+      const value = input.value.trim();
+      (draft as unknown as Record<string, unknown>)[field] = value
+        ? Number(value)
+        : undefined;
+    } else {
+      (draft as unknown as Record<string, unknown>)[field] =
+        input.value.trim() || undefined;
+    }
+    render();
+  });
 
   const acceptEntry = async (index: number, notify = false) => {
     const entry = entries[index];
-    if (!entry?.sourceFile || !canDirectImport(entry.sourceFile)) return false;
+    if (
+      !entry?.sourceFile ||
+      !canDirectImport(entry.sourceFile, workingDrafts(entry))
+    )
+      return false;
     entry.accepting = true;
     delete entry.error;
     render();
     try {
       const accepted = await api.acceptImport(entry.sourceFile.id, {
-        drafts: sourceDrafts(entry.sourceFile).map(directImportDraft),
+        drafts: workingDrafts(entry).map(directImportDraft),
         reason: "直接导入原始 PO",
       });
       entry.sourceFile = accepted.sourceFile;
-      if (notify) toast(`已导入 ${accepted.purchaseOrderIds.length} 张 PO。`);
+      if (notify) {
+        toast(
+          accepted.activationFailures.length
+            ? `已导入 ${accepted.purchaseOrderIds.length} 张 PO；${accepted.activationFailures.length} 张生产流程需重试。`
+            : `已导入 ${accepted.purchaseOrderIds.length} 张 PO，并已激活生产流程。`,
+          accepted.activationFailures.length ? "error" : "success",
+        );
+      }
       return true;
     } catch (error) {
       entry.error = errorMessage(error);
@@ -1151,7 +1339,10 @@ function showImportBatch(entries: BatchImportEntry[]): void {
     .querySelector<HTMLButtonElement>("[data-action=accept-ready]")
     ?.addEventListener("click", async () => {
       const indexes = entries.flatMap((entry, index) =>
-        entry.sourceFile && canDirectImport(entry.sourceFile) ? [index] : [],
+        entry.sourceFile &&
+        canDirectImport(entry.sourceFile, workingDrafts(entry))
+          ? [index]
+          : [],
       );
       let accepted = 0;
       for (const index of indexes) {
@@ -1178,7 +1369,10 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       pending.map(async (entry) => {
         if (!entry.sourceFile) return;
         try {
+          const previousState = entry.sourceFile.state;
           entry.sourceFile = await api.import(entry.sourceFile.id);
+          if (previousState !== "review" && entry.sourceFile.state === "review")
+            delete entry.drafts;
           delete entry.error;
         } catch (error) {
           entry.error = errorMessage(error);
@@ -1244,8 +1438,8 @@ function reviewDraftCard(
       <label><span>中文颜色（可选）</span><input name="colorZh" value="${safeValue(draft.colorZh)}" maxlength="120" placeholder="留空时沿用原始颜色" /></label>
       <label><span>订单数量 *</span><input name="orderedQuantity" type="number" min="1" step="1" value="${safeValue(draft.orderedQuantity)}" required /></label>
       <label><span>目的国家 *</span><input name="destinationCountry" minlength="2" maxlength="2" value="${safeValue(draft.destinationCountry)}" required /></label>
-      <label><span>订单日期 *</span><input name="orderDate" type="date" value="${safeValue(draft.orderDate)}" required /></label>
-      <label class="important-field"><span>出厂日期 *${partialDate ? `（原文 ${partialDate}）` : ""}</span><input name="exFactoryDate" type="date" value="${safeValue(draft.exFactoryDate)}" required /></label>
+      <label><span>订单日期（可后补）</span><input name="orderDate" type="date" value="${safeValue(draft.orderDate)}" /></label>
+      <label class="important-field"><span>出厂日期（可后补）${partialDate ? `（原文 ${partialDate}）` : ""}</span><input name="exFactoryDate" type="date" value="${safeValue(draft.exFactoryDate)}" /></label>
       <label><span>原始出货方式</span><input name="freightMethodOriginal" value="${safeValue(draft.freightMethodOriginal)}" maxlength="120" /></label>
       <label><span>中文出货方式</span><input name="freightMethodZh" value="${safeValue(draft.freightMethodZh)}" maxlength="120" /></label>
       <label><span>币种</span><input name="currency" value="${safeValue(draft.currency)}" maxlength="3" /></label>
@@ -1358,8 +1552,8 @@ async function showImportReview(id: string): Promise<void> {
           currency: text(card, "currency").toUpperCase() || null,
           unitPrice: unitPrice ? Number(unitPrice) : null,
           orderedQuantity: Number(text(card, "orderedQuantity")),
-          orderDate: text(card, "orderDate"),
-          exFactoryDate: text(card, "exFactoryDate"),
+          orderDate: optional(card, "orderDate"),
+          exFactoryDate: optional(card, "exFactoryDate"),
           extraData: drafts[index]?.extraData ?? {},
         };
       });
@@ -1379,7 +1573,10 @@ async function showImportReview(id: string): Promise<void> {
         });
         closeModal();
         toast(
-          `已入库 ${accepted.purchaseOrderIds.length} 张 PO，请确认后激活流程。`,
+          accepted.activationFailures.length
+            ? `已入库 ${accepted.purchaseOrderIds.length} 张 PO；${accepted.activationFailures.length} 张生产流程需重试。`
+            : `已入库 ${accepted.purchaseOrderIds.length} 张 PO，并已自动激活生产流程。`,
+          accepted.activationFailures.length ? "error" : "success",
         );
         await renderImports();
       } catch (error) {
@@ -1395,6 +1592,9 @@ async function showImportReview(id: string): Promise<void> {
     toast(errorMessage(error), "error");
   }
 }
+
+// 保留旧复核表单作为异常诊断备用入口；常规导入统一使用可编辑表格。
+void showImportReview;
 
 async function renderImports(): Promise<void> {
   renderLoading("导入记录");
@@ -1443,7 +1643,7 @@ function documentSelectionList(items: readonly PurchaseOrder[]): string {
   return `<div class="document-selection-head"><label><input type="checkbox" data-action="select-all-documents" checked /><span>全选当前 ${items.length} 张</span></label><small>可取消不需要导出的 PO</small></div><div class="document-selection-list">${items
     .map(
       (po) =>
-        `<label><input type="checkbox" data-document-po-id="${po.id}" ${state.selectedDocumentPurchaseOrderIds.has(po.id) ? "checked" : ""} /><i>${escapeHtml(po.customerCode)}</i><span><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.customerStyle)} · ${formatQuantity(po.orderedQuantity)} 件</small></span><time>${formatDate(po.exFactoryDate)}</time></label>`,
+        `<label><input type="checkbox" data-document-po-id="${po.id}" ${state.selectedDocumentPurchaseOrderIds.has(po.id) ? "checked" : ""} />${poImagePlaceholder("small")}<i>${escapeHtml(po.customerCode)}</i><span><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.customerStyle)} · ${formatQuantity(po.orderedQuantity)} 件</small></span><time>${formatDate(po.exFactoryDate)}</time></label>`,
     )
     .join("")}</div>`;
 }
@@ -1983,7 +2183,7 @@ async function showBusinessDataModal(
       <section class="business-common"><div><p class="section-code">01 · COMMON</p><h3>所有已选 PO 的共用资料</h3></div><form id="business-common-form"><div class="business-form-grid"><label><span>我方主体 *</span><select name="companyProfileId">${profileOptions(companies, data.companyProfileId, "请选择我方主体")}</select></label><label><span>客户主体 *</span><select name="customerProfileId">${profileOptions(customerProfiles, data.customerProfileId, "请选择客户主体")}</select></label>${template === "customs-invoice-v1" ? `<label><span>清关币种 *</span><input name="customsCurrency" minlength="3" maxlength="3" value="${escapeHtml(data.customsCurrency ?? "")}" /></label>` : template !== "packing-list-v1" && template !== "yarn-calculation-v1" ? `<label><span>币种 *</span><input name="currency" minlength="3" maxlength="3" value="${escapeHtml(data.currency ?? "")}" /></label><label><span>贸易条款 *</span><input name="incoterm" value="${escapeHtml(data.incoterm ?? "")}" placeholder="FOB" /></label>` : ""}${template !== "yarn-calculation-v1" ? `<label><span>原产国 *</span><input name="countryOfOrigin" minlength="2" maxlength="2" value="${escapeHtml(data.countryOfOrigin ?? "")}" placeholder="CN" /></label>` : ""}<label><span>付款条款</span><input name="paymentTerms" value="${escapeHtml(data.paymentTerms ?? "")}" /></label></div><button class="button button-secondary" type="button" data-action="apply-document-defaults">应用到全部 ${selected.length} 张 PO</button></form>
         <div class="profile-creators"><details><summary>+ 新增我方主体</summary>${profileCreateFields("company")}</details><details><summary>+ 新增客户主体</summary>${profileCreateFields("customer")}</details></div>
       </section>
-      <form class="business-po" id="business-po-form"><div class="business-po-head"><div><p class="section-code">02 · PO DETAIL</p><h3>逐张填写明细</h3></div><label><span>当前 PO</span><select name="activePurchaseOrder">${selected.map((po) => `<option value="${po.id}" ${po.id === activePo.id ? "selected" : ""}>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)} · ${escapeHtml(po.batchNumber)}</option>`).join("")}</select></label></div><div class="business-po-meta"><span>${escapeHtml(activePo.customerStyle)}</span><span>${formatQuantity(activePo.orderedQuantity)} 件</span><span>版本 ${record.version}</span></div>${businessSpecificFields(template, data)}<button class="button button-primary" type="submit">保存当前 PO 资料</button></form>
+      <form class="business-po" id="business-po-form"><div class="business-po-head"><div><p class="section-code">02 · PO DETAIL</p><h3>逐张填写明细</h3></div><label><span>当前 PO</span><select name="activePurchaseOrder">${selected.map((po) => `<option value="${po.id}" ${po.id === activePo.id ? "selected" : ""}>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)} · ${escapeHtml(po.batchNumber)}</option>`).join("")}</select></label></div><div class="business-po-meta">${poImagePlaceholder("small")}<span>${escapeHtml(activePo.customerStyle)}</span><span>${formatQuantity(activePo.orderedQuantity)} 件</span><span>版本 ${record.version}</span></div>${businessSpecificFields(template, data)}<button class="button button-primary" type="submit">保存当前 PO 资料</button></form>
       <footer><button class="button button-secondary" type="button" data-action="business-preflight">重新检查</button><button class="button button-primary" type="button" data-action="business-generate">检查并生成</button></footer></section>`);
 
     const panel = root.querySelector<HTMLElement>("#business-data-panel");

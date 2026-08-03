@@ -27,8 +27,8 @@ export const importReviewDraftSchema = z.object({
   currency: z.string().trim().length(3).toUpperCase().nullable().optional(),
   unitPrice: z.number().nonnegative().nullable().optional(),
   orderedQuantity: z.int().positive(),
-  orderDate: z.iso.date(),
-  exFactoryDate: z.iso.date(),
+  orderDate: z.iso.date().nullable().optional(),
+  exFactoryDate: z.iso.date().nullable().optional(),
   extraData: z.record(z.string(), z.unknown()).optional(),
 });
 

@@ -124,8 +124,13 @@ export function taskPercent(
   );
 }
 
-export function daysUntil(value: string, now = new Date()): number {
+export function daysUntil(
+  value: string | null | undefined,
+  now = new Date(),
+): number {
+  if (!value) return Number.POSITIVE_INFINITY;
   const target = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(target.getTime())) return Number.POSITIVE_INFINITY;
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.ceil((target.getTime() - start.getTime()) / 86_400_000);
 }

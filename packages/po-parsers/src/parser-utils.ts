@@ -45,7 +45,11 @@ const MONTHS: Record<string, number> = {
   september: 9,
 };
 
-function isoDate(year: number, month: number, day: number): string | undefined {
+export function isoDate(
+  year: number,
+  month: number,
+  day: number,
+): string | undefined {
   const date = new Date(Date.UTC(year, month - 1, day));
   if (
     date.getUTCFullYear() !== year ||
@@ -173,8 +177,6 @@ const REQUIRED_FIELDS: ReadonlyArray<keyof NormalizedPurchaseOrderDraft> = [
   "customerStyle",
   "destinationCountry",
   "orderedQuantity",
-  "orderDate",
-  "exFactoryDate",
 ];
 
 export function validateDrafts(

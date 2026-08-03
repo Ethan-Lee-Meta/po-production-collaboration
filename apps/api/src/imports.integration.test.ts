@@ -8,6 +8,7 @@ import {
   migrateDatabase,
   schema,
   seedCustomers,
+  seedWorkflowV3,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
 import { eq } from "drizzle-orm";
@@ -102,10 +103,11 @@ describeWithDatabase("source-file import API", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "customers", "audit_events", "jobs", "source_files" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "customers", "audit_events", "jobs", "source_files", "workflow_templates" CASCADE',
     );
     await seedRoleMatrix(connection.db);
     await seedCustomers(connection.db);
+    await seedWorkflowV3(connection.db);
     const [user] = await connection.db
       .insert(schema.users)
       .values({
@@ -294,7 +296,7 @@ describeWithDatabase("source-file import API", () => {
     });
   });
 
-  it("atomically accepts a reviewed import as an inactive PO", async () => {
+  it("accepts a reviewed import and activates its production workflow", async () => {
     const uploaded = await upload();
     const sourceFileId = uploaded.json().sourceFile.id as string;
     await markReadyForReview(sourceFileId);
@@ -303,6 +305,8 @@ describeWithDatabase("source-file import API", () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
+      activatedPurchaseOrderIds: [expect.any(String)],
+      activationFailures: [],
       purchaseOrderIds: [expect.any(String)],
       sourceFile: { id: sourceFileId, state: "accepted" },
     });
@@ -315,7 +319,7 @@ describeWithDatabase("source-file import API", () => {
       customerId: wallisId,
       orderedQuantity: 251,
       poNumber: "0003446123",
-      state: "review",
+      state: "active",
     });
     const [version] = await connection.db
       .select()
@@ -324,6 +328,9 @@ describeWithDatabase("source-file import API", () => {
       sourceFileId,
       version: 1,
     });
+    expect(
+      await connection.db.select().from(schema.purchaseOrderStageTasks),
+    ).toHaveLength(12);
   });
 
   it("imports source-only values without requiring Chinese fields", async () => {
@@ -338,6 +345,8 @@ describeWithDatabase("source-file import API", () => {
       ...reviewedDraft,
       colorZh: null,
       descriptionZh: null,
+      orderDate: null,
+      exFactoryDate: null,
     });
 
     expect(response.statusCode).toBe(200);
@@ -349,7 +358,10 @@ describeWithDatabase("source-file import API", () => {
       colorZh: "navy",
       descriptionOriginal: "Longline Seam Cardigan navy",
       descriptionZh: "Longline Seam Cardigan navy",
+      orderDate: null,
+      exFactoryDate: null,
       poNumber: "0003446123",
+      state: "active",
     });
   });
 
@@ -378,7 +390,7 @@ describeWithDatabase("source-file import API", () => {
       batchNumber: "K1",
       currentVersion: 2,
       orderedQuantity: 300,
-      rowVersion: 2,
+      rowVersion: 3,
     });
     const versions = await connection.db
       .select()

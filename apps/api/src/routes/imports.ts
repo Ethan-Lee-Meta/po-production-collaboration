@@ -12,7 +12,10 @@ import {
   type ImportRepository,
   ImportReviewMismatchError,
   ImportReviewStateError,
+  type PurchaseOrderRepository,
   SourceFileNotFoundError,
+  WorkflowAlreadyActivatedError,
+  type WorkflowRepository,
 } from "@po-flow/database";
 import {
   EmptySourceFileError,
@@ -31,7 +34,9 @@ interface ImportRoutesOptions {
   guards: AuthGuards;
   maxBytes: number;
   repository: ImportRepository;
+  purchaseOrders: PurchaseOrderRepository;
   storage: SourceFileStorage;
+  workflows: WorkflowRepository;
 }
 
 const listQuerySchema = z.object({
@@ -276,12 +281,48 @@ export async function importRoutes(
     { preHandler: writeGuards, schema: { params: idParamsSchema } },
     async (request) => {
       try {
+        const importActor = actor(request);
         const accepted = await options.repository.acceptReview(
           request.params.id,
           parse(acceptImportReviewSchema, request.body),
-          actor(request),
+          importActor,
         );
+        const activatedPurchaseOrderIds: string[] = [];
+        const activationFailures: Array<{
+          purchaseOrderId: string;
+          message: string;
+        }> = [];
+        for (const purchaseOrderId of accepted.purchaseOrderIds) {
+          const purchaseOrder =
+            await options.purchaseOrders.findById(purchaseOrderId);
+          if (!purchaseOrder) {
+            activationFailures.push({
+              purchaseOrderId,
+              message: "导入成功，但找不到 PO，未能激活生产流程。",
+            });
+            continue;
+          }
+          try {
+            await options.workflows.activatePurchaseOrder(
+              purchaseOrderId,
+              purchaseOrder.rowVersion,
+              importActor,
+            );
+            activatedPurchaseOrderIds.push(purchaseOrderId);
+          } catch (error) {
+            if (error instanceof WorkflowAlreadyActivatedError) {
+              activatedPurchaseOrderIds.push(purchaseOrderId);
+              continue;
+            }
+            activationFailures.push({
+              purchaseOrderId,
+              message: "PO 已导入，但生产流程激活失败，可在 PO 详情中重试。",
+            });
+          }
+        }
         return {
+          activatedPurchaseOrderIds,
+          activationFailures,
           purchaseOrderIds: accepted.purchaseOrderIds,
           sourceFile: publicSourceFile(accepted.sourceFile),
         };

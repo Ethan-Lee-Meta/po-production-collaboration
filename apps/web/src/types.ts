@@ -53,8 +53,9 @@ export interface PurchaseOrder {
   currency: string | null;
   unitPrice: number | null;
   orderedQuantity: number;
-  orderDate: string;
-  exFactoryDate: string;
+  orderDate: string | null;
+  exFactoryDate: string | null;
+  extraData: Record<string, unknown>;
   state: PurchaseOrderState;
   rowVersion: number;
   currentVersion: number;
@@ -100,7 +101,7 @@ export interface WorkflowTask {
   colorZh: string;
   destinationCountry: string;
   orderedQuantity: number;
-  exFactoryDate: string;
+  exFactoryDate: string | null;
   purchaseOrderState: PurchaseOrderState;
 }
 
@@ -143,7 +144,7 @@ export interface PurchaseOrderProgress {
     colorZh: string;
     destinationCountry: string;
     orderedQuantity: number;
-    exFactoryDate: string;
+    exFactoryDate: string | null;
     state: PurchaseOrderState;
   };
   specialProcessDecision: {

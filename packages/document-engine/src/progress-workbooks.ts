@@ -80,31 +80,123 @@ function styleHeader(row: ExcelJS.Row): void {
       wrapText: true,
     };
     cell.border = {
+      top: { style: "thin", color: { argb: COLORS.line } },
       bottom: { style: "thin", color: { argb: COLORS.line } },
+      left: { style: "thin", color: { argb: COLORS.line } },
       right: { style: "thin", color: { argb: COLORS.line } },
     };
   });
 }
 
-function styleDataSheet(sheet: ExcelJS.Worksheet): void {
-  sheet.views = [{ state: "frozen", ySplit: 1 }];
+interface DataSheetStyleOptions {
+  autoFilterLastColumn?: number;
+  descriptionColumns?: readonly number[];
+  hiddenColumns?: readonly number[];
+  imageColumn?: number;
+}
+
+function displayText(value: ExcelJS.CellValue): string {
+  if (value === null || value === undefined) return "";
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function styleDataSheet(
+  sheet: ExcelJS.Worksheet,
+  options: DataSheetStyleOptions = {},
+): void {
+  const descriptionColumns = new Set(options.descriptionColumns ?? []);
+  const hiddenColumns = new Set(options.hiddenColumns ?? []);
+  const autoFilterLastColumn =
+    options.autoFilterLastColumn ?? Math.max(1, sheet.columnCount);
+  sheet.views = [
+    {
+      activeCell: "F2",
+      state: "frozen",
+      topLeftCell: "F2",
+      xSplit: 5,
+      ySplit: 1,
+    },
+  ];
   sheet.autoFilter = {
     from: "A1",
-    to: sheet.getCell(1, Math.max(1, sheet.columnCount)).address,
+    to: sheet.getCell(1, autoFilterLastColumn).address,
   };
   styleHeader(sheet.getRow(1));
+
+  for (const columnNumber of hiddenColumns) {
+    const column = sheet.getColumn(columnNumber);
+    column.hidden = true;
+    column.width = 3;
+  }
+
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber);
-    row.alignment = { vertical: "top", wrapText: true };
-    if (rowNumber % 2 === 0) {
-      row.eachCell((cell) => {
+    let descriptionLines = 1;
+    for (const columnNumber of descriptionColumns) {
+      const value = displayText(row.getCell(columnNumber).value);
+      const lines = value
+        .split(/\r?\n/)
+        .reduce(
+          (total, line) => total + Math.max(1, Math.ceil(line.length / 42)),
+          0,
+        );
+      descriptionLines = Math.max(descriptionLines, lines);
+    }
+    row.height = Math.min(
+      72,
+      Math.max(options.imageColumn ? 50 : 22, 18 + (descriptionLines - 1) * 14),
+    );
+    row.eachCell({ includeEmpty: false }, (cell, columnNumber) => {
+      const text = displayText(cell.value);
+      if (!text) return;
+      const isDescription = descriptionColumns.has(columnNumber);
+      cell.alignment = {
+        horizontal: isDescription ? "left" : "center",
+        vertical: "middle",
+        wrapText: isDescription,
+      };
+      cell.border = {
+        top: { style: "thin", color: { argb: COLORS.line } },
+        bottom: { style: "thin", color: { argb: COLORS.line } },
+        left: { style: "thin", color: { argb: COLORS.line } },
+        right: { style: "thin", color: { argb: COLORS.line } },
+      };
+      if (rowNumber % 2 === 0) {
         cell.fill = {
           type: "pattern",
           pattern: "solid",
           fgColor: { argb: COLORS.cream },
         };
-      });
+      }
+    });
+  }
+
+  for (
+    let columnNumber = 1;
+    columnNumber <= sheet.columnCount;
+    columnNumber += 1
+  ) {
+    if (hiddenColumns.has(columnNumber)) continue;
+    if (columnNumber === options.imageColumn) {
+      sheet.getColumn(columnNumber).width = 12;
+      continue;
     }
+    let longest = 0;
+    for (let rowNumber = 1; rowNumber <= sheet.rowCount; rowNumber += 1) {
+      const text = displayText(sheet.getCell(rowNumber, columnNumber).value);
+      const longestLine = Math.max(
+        0,
+        ...text.split(/\r?\n/).map((line) => line.length),
+      );
+      longest = Math.max(longest, longestLine);
+    }
+    const maximum = descriptionColumns.has(columnNumber) ? 42 : 22;
+    sheet.getColumn(columnNumber).width = Math.min(
+      maximum,
+      Math.max(9, longest + 2),
+    );
   }
 }
 
@@ -166,10 +258,9 @@ function addInternalSummary(
       ),
     ]);
   }
-  sheet.columns.forEach((column, index) => {
-    column.width = index < baseHeaders.length ? (index < 5 ? 16 : 20) : 15;
+  styleDataSheet(sheet, {
+    descriptionColumns: [6, 7],
   });
-  styleDataSheet(sheet);
 }
 
 function addInternalDetail(
@@ -227,10 +318,9 @@ function addInternalDetail(
       }
     }
   }
-  sheet.columns.forEach((column, index) => {
-    column.width = index === 9 ? 28 : 14;
+  styleDataSheet(sheet, {
+    descriptionColumns: [],
   });
-  styleDataSheet(sheet);
 }
 
 function addCustomerProgress(
@@ -285,12 +375,12 @@ function addCustomerProgress(
       purchaseOrder.currentVersion,
     ]);
   }
-  const widths = [14, 14, 18, 16, 10, 14, 12, 13, 28, 32, 16, 20, 22, 36, 36];
-  sheet.columns.forEach((column, index) => {
-    column.width = widths[index] ?? 3;
-    if (index >= 15) column.hidden = true;
+  styleDataSheet(sheet, {
+    autoFilterLastColumn: 15,
+    descriptionColumns: [9, 14, 15],
+    hiddenColumns: [16, 17, 18, 19],
+    imageColumn: 1,
   });
-  styleDataSheet(sheet);
   sheet.getColumn(15).fill = {
     type: "pattern",
     pattern: "solid",

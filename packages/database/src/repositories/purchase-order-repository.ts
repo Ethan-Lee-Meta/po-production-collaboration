@@ -62,9 +62,11 @@ export interface PurchaseOrderMutationRecord {
   destinationAddress?: string | null | undefined;
   freightMethodOriginal?: string | null | undefined;
   freightMethodZh?: string | null | undefined;
+  currency?: string | null | undefined;
+  unitPrice?: number | null | undefined;
   orderedQuantity?: number | undefined;
-  orderDate?: string | undefined;
-  exFactoryDate?: string | undefined;
+  orderDate?: string | null | undefined;
+  exFactoryDate?: string | null | undefined;
   extraData?: Record<string, unknown> | undefined;
 }
 
@@ -311,10 +313,17 @@ export class PurchaseOrderRepository {
         throw new PurchaseOrderConflictError();
       }
       const nextVersion = current.currentVersion + 1;
+      const { unitPrice, ...otherChanges } = changes;
+      const databaseChanges = {
+        ...otherChanges,
+        ...(unitPrice !== undefined
+          ? { unitPrice: unitPrice === null ? null : String(unitPrice) }
+          : {}),
+      };
       const [updated] = await transaction
         .update(purchaseOrders)
         .set({
-          ...changes,
+          ...databaseChanges,
           currentVersion: nextVersion,
           rowVersion: current.rowVersion + 1,
           updatedAt: new Date(),

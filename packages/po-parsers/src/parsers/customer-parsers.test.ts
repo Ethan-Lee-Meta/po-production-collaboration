@@ -160,14 +160,31 @@ Totals : 500`);
     };
     const parser = new NextPurchaseOrderParser();
 
-    const drafts = await parser.normalize(extractNextFields(content));
+    const drafts = await parser.normalize(
+      extractNextFields(content, new Date("2026-06-01T00:00:00.000Z")),
+    );
 
     expect(drafts).toHaveLength(2);
     expect(drafts[0]).toMatchObject({
       customerStyle: "V89146",
+      exFactoryDate: "2026-06-21",
       extraData: { exFactoryDatePartial: "21/06" },
       orderedQuantity: 500,
       poNumber: "WM8453222",
     });
+  });
+
+  it("moves NEXT January and February dates to the next year for year-end uploads", async () => {
+    const { inferNextExFactoryDate } = await import("./next-parser.js");
+
+    expect(
+      inferNextExFactoryDate("15/01", new Date("2026-11-20T04:00:00Z")),
+    ).toBe("2027-01-15");
+    expect(
+      inferNextExFactoryDate("02/02", new Date("2026-12-18T04:00:00Z")),
+    ).toBe("2027-02-02");
+    expect(
+      inferNextExFactoryDate("15/01", new Date("2026-10-20T04:00:00Z")),
+    ).toBe("2026-01-15");
   });
 });
