@@ -23,6 +23,52 @@
 
 可参考 `project.private.config.example.json`。
 
+## Windows 本机一键配置与打开
+
+仓库提供 `scripts/open-local-devtools.ps1`，用于写入被 Git 忽略的本机配置并调用微信开发者工具 CLI。AppID 必须通过 `-AppId` 或本机环境变量 `WECHAT_MINIAPP_APPID` 提供，不会保存在 Git 中。当前内部验收 API 默认为 `http://47.120.61.170/api/v1`，因此默认关闭合法域名校验。
+
+在 Windows PowerShell 中执行：
+
+```powershell
+cd apps/miniapp
+powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
+  -AppId "实际小程序 AppID"
+```
+
+也可以先设置仅当前 PowerShell 会话有效的环境变量：
+
+```powershell
+$env:WECHAT_MINIAPP_APPID = "实际小程序 AppID"
+powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1
+```
+
+只生成配置、不打开开发者工具：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
+  -AppId "实际小程序 AppID" `
+  -ConfigureOnly
+```
+
+配置 HTTPS 域名后，改为：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
+  -AppId "实际小程序 AppID" `
+  -ApiBaseUrl "https://实际已备案域名/api/v1" `
+  -EnableUrlCheck
+```
+
+脚本会自动查找常见安装位置。未找到时，设置环境变量后重试：
+
+```powershell
+$env:WECHAT_DEVTOOLS_CLI = "C:\实际安装目录\cli.bat"
+powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
+  -AppId "实际小程序 AppID"
+```
+
+AppID 可以存在本机私有配置中；AppSecret、代码上传私钥和微信登录凭据不得写入小程序源码或 Git。开发者工具中的微信账号必须已获得该 AppID 的开发者权限。
+
 ## API 环境
 
 默认开发 API：
