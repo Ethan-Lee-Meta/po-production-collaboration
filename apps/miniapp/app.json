@@ -1,11 +1,11 @@
 {
   "pages": [
+    "pages/login/index",
     "pages/tasks/index",
     "pages/task/index",
     "pages/pos/index",
     "pages/po/index",
-    "pages/profile/index",
-    "pages/login/index"
+    "pages/profile/index"
   ],
   "window": {
     "backgroundColor": "#f3f0e7",
