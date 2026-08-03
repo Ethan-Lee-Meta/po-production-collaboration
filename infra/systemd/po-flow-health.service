@@ -1,0 +1,12 @@
+[Unit]
+Description=PO Flow health, disk and backup-age check
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/srv/po-flow/current/infra/scripts/health-check.sh
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/po-flow/operations.env
+ExecStart=/usr/bin/bash /srv/po-flow/current/infra/scripts/health-check.sh
