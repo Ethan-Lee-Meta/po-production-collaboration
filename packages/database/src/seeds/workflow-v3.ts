@@ -1,4 +1,5 @@
 import { V3_FIELDS, V3_SOURCE, V3_STAGES } from "@po-flow/contracts";
+import { and, eq, inArray, max, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import {
@@ -69,6 +70,28 @@ export async function seedWorkflowV3(database: Database): Promise<void> {
       "V3 workflow version",
     );
 
+    const stageKeys = V3_STAGES.map(({ key }) => key);
+    const [currentSequence] = await transaction
+      .select({ maximum: max(workflowStages.sequence) })
+      .from(workflowStages)
+      .where(eq(workflowStages.workflowVersionId, version.id));
+    const sequenceOffset =
+      Number(currentSequence?.maximum ?? 0) + V3_STAGES.length + 1;
+
+    // The stage key is stable, but its display sequence can change between
+    // releases. Move known stages above the current range first so changing
+    // two stages (for example 8 ↔ 9) cannot violate the unique sequence index.
+    await transaction
+      .update(workflowStages)
+      .set({
+        sequence: sql`${workflowStages.sequence} + ${sequenceOffset}`,
+      })
+      .where(
+        and(
+          eq(workflowStages.workflowVersionId, version.id),
+          inArray(workflowStages.key, stageKeys),
+        ),
+      );
     for (const stage of V3_STAGES) {
       const persistedStage = required(
         await transaction

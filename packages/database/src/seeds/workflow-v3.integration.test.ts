@@ -101,4 +101,63 @@ describeWithDatabase("V3 workflow seed", () => {
       ]),
     );
   });
+  it("reorders existing stages without violating the sequence constraint", async () => {
+    await seedWorkflowV3(connection.db);
+
+    const [template] = await connection.db
+      .select()
+      .from(workflowTemplates)
+      .where(eq(workflowTemplates.code, V3_TEMPLATE_CODE));
+    if (!template) {
+      throw new Error("V3 template was not seeded");
+    }
+    const [version] = await connection.db
+      .select()
+      .from(workflowTemplateVersions)
+      .where(eq(workflowTemplateVersions.templateId, template.id));
+    if (!version) {
+      throw new Error("V3 workflow version was not seeded");
+    }
+    const existingStages = await connection.db
+      .select()
+      .from(workflowStages)
+      .where(eq(workflowStages.workflowVersionId, version.id));
+    const stageByKey = new Map(
+      existingStages.map((stage) => [stage.key, stage]),
+    );
+    const specialFront = stageByKey.get("special_front");
+    const specialBack = stageByKey.get("special_back");
+    if (!specialFront || !specialBack) {
+      throw new Error("Special process stages were not seeded");
+    }
+
+    // Simulate the previous persisted order: front at 8 and back at 9.
+    await connection.db
+      .update(workflowStages)
+      .set({ sequence: 99 })
+      .where(eq(workflowStages.id, specialFront.id));
+    await connection.db
+      .update(workflowStages)
+      .set({ sequence: 9 })
+      .where(eq(workflowStages.id, specialBack.id));
+    await connection.db
+      .update(workflowStages)
+      .set({ sequence: 8 })
+      .where(eq(workflowStages.id, specialFront.id));
+
+    await seedWorkflowV3(connection.db);
+
+    const reorderedStages = await connection.db
+      .select({ key: workflowStages.key, sequence: workflowStages.sequence })
+      .from(workflowStages)
+      .where(eq(workflowStages.workflowVersionId, version.id));
+    const sequenceByKey = new Map(
+      reorderedStages.map((stage) => [stage.key, stage.sequence]),
+    );
+    expect(sequenceByKey.get("special_back")).toBe(8);
+    expect(sequenceByKey.get("special_front")).toBe(9);
+    expect(new Set(reorderedStages.map((stage) => stage.sequence)).size).toBe(
+      V3_STAGES.length,
+    );
+  });
 });
