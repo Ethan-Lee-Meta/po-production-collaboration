@@ -10,22 +10,20 @@ const REQUIRED_HEADERS = [
   "__PO Version",
 ] as const;
 
-export async function parseCustomerCommentsWorkbook(
-  buffer: Buffer,
-): Promise<readonly ImportedCustomerComment[]> {
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(Uint8Array.from(buffer).buffer);
-  const sheet = workbook.getWorksheet("客户进度") ?? workbook.worksheets[0];
-  if (!sheet) throw new Error("工作簿中没有客户进度标签页。");
+function headerColumns(sheet: ExcelJS.Worksheet): Map<string, number> | null {
   const headerByName = new Map<string, number>();
   sheet.getRow(1).eachCell((cell, column) => {
     headerByName.set(cell.text.trim(), column);
   });
-  for (const header of REQUIRED_HEADERS) {
-    if (!headerByName.has(header)) {
-      throw new Error(`工作簿缺少匹配列：${header}`);
-    }
-  }
+  return REQUIRED_HEADERS.every((header) => headerByName.has(header))
+    ? headerByName
+    : null;
+}
+
+function readSheetComments(
+  sheet: ExcelJS.Worksheet,
+  headerByName: ReadonlyMap<string, number>,
+): ImportedCustomerComment[] {
   const comments: ImportedCustomerComment[] = [];
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber);
@@ -46,4 +44,43 @@ export async function parseCustomerCommentsWorkbook(
     });
   }
   return comments;
+}
+
+export async function parseCustomerCommentsWorkbook(
+  buffer: Buffer,
+): Promise<readonly ImportedCustomerComment[]> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(Uint8Array.from(buffer).buffer);
+
+  const preferredSheets = ["表二", "客户进度"]
+    .map((name) => workbook.getWorksheet(name))
+    .filter((sheet): sheet is ExcelJS.Worksheet => Boolean(sheet));
+  const candidateSheets =
+    preferredSheets.length > 0 ? preferredSheets : workbook.worksheets;
+  if (candidateSheets.length === 0) {
+    throw new Error("工作簿中没有客户进度标签页。");
+  }
+
+  const comments = new Map<string, ImportedCustomerComment>();
+  let matchingSheetCount = 0;
+  for (const sheet of candidateSheets) {
+    const columns = headerColumns(sheet);
+    if (!columns) continue;
+    matchingSheetCount += 1;
+    for (const comment of readSheetComments(sheet, columns)) {
+      const key = [
+        comment.batchId,
+        comment.customerId,
+        comment.purchaseOrderId,
+        comment.purchaseOrderVersion,
+        comment.content,
+      ].join("\u0000");
+      comments.set(key, comment);
+    }
+  }
+
+  if (matchingSheetCount === 0) {
+    throw new Error(`工作簿缺少匹配列：${REQUIRED_HEADERS.join("、")}`);
+  }
+  return [...comments.values()];
 }
