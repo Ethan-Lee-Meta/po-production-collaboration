@@ -18,6 +18,7 @@ describe("loadConfig", () => {
       databaseUrl: "postgresql://user:secret@localhost:5432/po_flow",
       storageRoot: ".data/storage",
       publicOrigin: "http://127.0.0.1:4173",
+      rolePreviewEnabled: false,
       sessionCookieSecure: false,
       sessionTtlHours: 8,
       uploadMaxBytes: 25 * 1_024 * 1_024,

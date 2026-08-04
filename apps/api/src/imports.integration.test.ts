@@ -331,7 +331,7 @@ describeWithDatabase("source-file import API", () => {
     });
     expect(
       await connection.db.select().from(schema.purchaseOrderStageTasks),
-    ).toHaveLength(12);
+    ).toHaveLength(13);
   });
 
   it("imports source-only values without requiring Chinese fields", async () => {
