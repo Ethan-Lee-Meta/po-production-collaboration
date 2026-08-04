@@ -2,6 +2,7 @@ import {
   type ProgressNodeState,
   type PurchaseOrderState,
   type ResponsibilityVariant,
+  SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
   V3_FIELDS,
   V3_RESPONSIBILITIES,
   V3_SOURCE,
@@ -202,6 +203,29 @@ export class WorkflowRepository {
       })
       .returning();
     return assignment;
+  }
+
+  async specialProcessDelegate() {
+    const [assignment] = await this.database
+      .select({
+        userId: workflowResponsibilityAssignments.userId,
+        username: users.username,
+        displayName: users.displayName,
+        updatedAt: workflowResponsibilityAssignments.updatedAt,
+      })
+      .from(workflowResponsibilityAssignments)
+      .innerJoin(users, eq(workflowResponsibilityAssignments.userId, users.id))
+      .where(
+        and(
+          eq(
+            workflowResponsibilityAssignments.responsibilityKey,
+            SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+          ),
+          eq(workflowResponsibilityAssignments.variant, "default"),
+        ),
+      )
+      .limit(1);
+    return assignment ?? null;
   }
 
   async activatePurchaseOrder(

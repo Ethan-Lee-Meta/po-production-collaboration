@@ -7,6 +7,7 @@ import {
   seedWorkflowV3,
   WorkflowRepository,
 } from "@po-flow/database";
+import { SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY } from "@po-flow/contracts";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -29,6 +30,7 @@ const config: AppConfig = {
   publicOrigin: "http://127.0.0.1:4173",
   sessionCookieSecure: false,
   sessionTtlHours: 8,
+  rolePreviewEnabled: false,
   uploadMaxBytes: 25 * 1_024 * 1_024,
 };
 
@@ -122,6 +124,13 @@ describeWithDatabase("progress API", () => {
       updatedBy: requiredUser("admin"),
     });
 
+    await workflowRepository.assignResponsibility({
+      responsibilityKey: SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+      variant: "default",
+      roleKey: "sales",
+      userId: requiredUser("liu"),
+      updatedBy: requiredUser("admin"),
+    });
     adminAuth = await login("admin");
     liuAuth = await login("liu");
     xueAuth = await login("xue");

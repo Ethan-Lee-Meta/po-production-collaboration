@@ -1,0 +1,12 @@
+<view class="safe-page role-preview-page">
+  <text class="eyebrow">LOCAL DEVELOPMENT ONLY</text>
+  <text class="role-preview-title">选择测试身份</text>
+  <text class="role-preview-copy">切换后将使用所选人员的真实本机会话，任务更新和状态事件会按该人员写入审计记录。</text>
+  <view wx:if="{{enabled && !loading}}" class="role-list">
+    <button wx:for="{{identities}}" wx:key="id" class="role-option {{selectedUserId === item.id ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="selectIdentity"><view><text>{{item.displayName}}</text><text>{{item.username}}</text></view><text>{{item.roleLabel}}</text></button>
+  </view>
+  <view wx:if="{{enabled && loading}}" class="empty">正在读取可测试身份...</view>
+  <text wx:if="{{error}}" class="error-line">{{error}}</text>
+  <button wx:if="{{enabled}}" class="apply-role" loading="{{loading}}" bindtap="applyIdentity">使用此身份测试流程</button>
+  <button wx:if="{{enabled && isTesting}}" class="end-testing" bindtap="endTesting">返回管理员身份</button>
+</view>

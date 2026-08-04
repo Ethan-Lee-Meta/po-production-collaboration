@@ -101,6 +101,43 @@ export class AuthService {
     };
   }
 
+  async startRolePreview(
+    userId: string,
+    metadata: RequestMetadata,
+  ): Promise<AuthenticatedSession> {
+    const account = await this.repository.findUserById(userId);
+    if (account?.state !== "active") {
+      throw new ApplicationError({
+        code: "FORBIDDEN",
+        message: "测试账号不可用。",
+        statusCode: 403,
+      });
+    }
+    const sessionToken = createOpaqueToken();
+    const csrfToken = createOpaqueToken();
+    const expiresAt = new Date(
+      Date.now() + this.sessionTtlHours * 60 * 60 * 1_000,
+    );
+    await this.repository.createSession({
+      userId: account.id,
+      tokenHash: hashOpaqueToken(sessionToken),
+      csrfTokenHash: hashOpaqueToken(csrfToken),
+      expiresAt,
+    });
+    const session = await this.repository.findSessionByTokenHash(
+      hashOpaqueToken(sessionToken),
+    );
+    if (!session) {
+      throw new Error("New role-preview session could not be loaded");
+    }
+    await this.repository.recordAuthEvent({
+      action: "auth.login_succeeded",
+      actorId: account.id,
+      ...metadata,
+    });
+    return { csrfToken, expiresAt, sessionToken, user: publicUser(session) };
+  }
+
   toPublicUser(record: SessionIdentityRecord): AuthenticatedUser {
     return publicUser(record);
   }

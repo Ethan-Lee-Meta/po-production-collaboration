@@ -1,3 +1,4 @@
+import type { Permission } from "@po-flow/contracts";
 import { and, eq, gt, isNull, lt } from "drizzle-orm";
 
 import type { Database } from "../client.js";
@@ -64,6 +65,58 @@ export class IdentityRepository {
       .limit(1);
 
     return record ?? null;
+  }
+
+  async findUserById(id: string): Promise<IdentityUserRecord | null> {
+    const [record] = await this.database
+      .select({
+        id: users.id,
+        username: users.username,
+        displayName: users.displayName,
+        passwordHash: users.passwordHash,
+        state: users.state,
+      })
+      .from(users)
+      .where(eq(users.id, id))
+      .limit(1);
+    return record ?? null;
+  }
+
+  async listActiveUsersWithPermission(permission: Permission) {
+    const rows = await this.database
+      .select({
+        id: users.id,
+        username: users.username,
+        displayName: users.displayName,
+        roleKey: roles.key,
+      })
+      .from(users)
+      .innerJoin(userRoles, eq(userRoles.userId, users.id))
+      .innerJoin(roles, eq(userRoles.roleId, roles.id))
+      .innerJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+      .where(
+        and(
+          eq(users.state, "active"),
+          eq(rolePermissions.permission, permission),
+        ),
+      );
+    const byUser = new Map<
+      string,
+      { id: string; username: string; displayName: string; roleKeys: string[] }
+    >();
+    for (const row of rows) {
+      const user = byUser.get(row.id) ?? {
+        id: row.id,
+        username: row.username,
+        displayName: row.displayName,
+        roleKeys: [],
+      };
+      if (!user.roleKeys.includes(row.roleKey)) user.roleKeys.push(row.roleKey);
+      byUser.set(row.id, user);
+    }
+    return [...byUser.values()].sort((left, right) =>
+      left.displayName.localeCompare(right.displayName, "zh-Hans-CN"),
+    );
   }
 
   async createSession(input: {

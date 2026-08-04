@@ -1,57 +1,46 @@
 <view class="safe-page pos-page">
   <view class="pos-head">
-    <view>
+    <view class="pos-head-copy">
       <text class="eyebrow">PURCHASE ORDERS</text>
       <text class="pos-title">PO 查询</text>
     </view>
-    <text class="pos-count">{{purchaseOrders.length}}</text>
+    <view class="pos-count"><text>{{purchaseOrders.length}}</text><text>单</text></view>
   </view>
 
   <view class="po-filters">
-    <view class="search-line">
-      <input
-        value="{{keyword}}"
-        placeholder="PO / 批号 / 款号"
-        confirm-type="search"
-        bindinput="bindKeyword"
-        bindconfirm="search"
-      />
-      <button bindtap="search">搜索</button>
+    <view class="filter-heading"><text>筛选 PO</text><button class="reset-filter" bindtap="resetFilters">重置</button></view>
+    <view class="filter-select-row">
+      <picker range="{{customers}}" range-key="label" value="{{customerIndex}}" bindchange="selectCustomer"><view class="picker-field">{{customers[customerIndex].label}}⌄</view></picker>
+      <picker range="{{stateOptions}}" range-key="label" value="{{stateIndex}}" bindchange="selectState"><view class="picker-field">{{stateOptions[stateIndex].label}}⌄</view></picker>
     </view>
-    <view class="picker-line">
-      <picker range="{{customers}}" range-key="label" value="{{customerIndex}}" bindchange="selectCustomer">
-        <view>{{customers[customerIndex].label}}⌄</view>
-      </picker>
-      <picker range="{{stateOptions}}" range-key="label" value="{{stateIndex}}" bindchange="selectState">
-        <view>{{stateOptions[stateIndex].label}}⌄</view>
-      </picker>
-      <button bindtap="resetFilters">清除</button>
+    <view class="filter-select-row filter-select-row-second">
+      <picker range="{{sortOptions}}" range-key="label" value="{{sortIndex}}" bindchange="selectSort"><view class="picker-field">{{sortOptions[sortIndex].label}}⌄</view></picker>
+      <view class="po-search"><input value="{{keyword}}" placeholder="PO / 批号 / 款号" confirm-type="search" bindinput="bindKeyword" bindconfirm="search" /><button bindtap="search">搜索</button></view>
     </view>
   </view>
 
   <view wx:if="{{loading}}" class="empty">正在读取 PO...</view>
   <text wx:elif="{{error}}" class="error-line">{{error}}</text>
   <view wx:else class="po-list">
-    <button
+    <view
       wx:for="{{purchaseOrders}}"
       wx:key="id"
       class="po-card"
       data-id="{{item.id}}"
       bindtap="openPurchaseOrder"
     >
-      <view class="po-card-top">
-        <text class="customer-code">{{item.customerCode}}</text>
-        <text class="po-state state-{{item.state}}">{{item.stateLabel}}</text>
+      <view class="po-card-main">
+        <view class="po-image-slot"><text>图片</text></view>
+        <view class="po-summary">
+          <view class="po-card-top"><text class="batch">{{item.batchNumber}}</text><text class="po-state state-{{item.state}}">{{item.stateLabel}}</text></view>
+          <view class="customer-line"><text class="customer-code">{{item.customerCode}}</text><text class="customer-name">{{item.customerName}}</text></view>
+          <text class="po-number">PO {{item.poNumber}}</text>
+          <text class="po-description">{{item.descriptionZh || item.descriptionOriginal || '未填写款式描述'}}</text>
+          <text class="po-style">{{item.customerStyle || '未填写款号'}} · {{item.colorZh || item.colorOriginal || '未填写颜色'}}</text>
+        </view>
       </view>
-      <text class="po-number">{{item.batchNumber}} · {{item.poNumber}}</text>
-      <text class="po-description">{{item.descriptionZh}}</text>
-      <text class="po-style">{{item.customerName}} · {{item.customerStyle}} · {{item.colorZh}}</text>
-      <view class="po-card-foot">
-        <text>{{item.orderedQuantity}} 件</text>
-        <text>{{item.shipDateLabel}} 出货</text>
-        <text>查看进度 →</text>
-      </view>
-    </button>
+      <view class="po-card-foot"><text>{{item.orderedQuantity}} 件</text><text>{{item.shipDateLabel}} 出货</text><text>查看进度 →</text></view>
+    </view>
     <view wx:if="{{!purchaseOrders.length}}" class="empty">没有符合条件的 PO。</view>
   </view>
 </view>

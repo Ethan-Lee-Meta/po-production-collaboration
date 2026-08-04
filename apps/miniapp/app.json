@@ -1,6 +1,8 @@
 {
   "pages": [
     "pages/login/index",
+    "pages/role-preview/index",
+    "pages/workflow-settings/index",
     "pages/tasks/index",
     "pages/task/index",
     "pages/pos/index",
@@ -8,11 +10,11 @@
     "pages/profile/index"
   ],
   "window": {
-    "backgroundColor": "#f3f0e7",
-    "backgroundTextStyle": "light",
+    "navigationBarTitleText": "织序 PO 生产协同",
     "navigationBarBackgroundColor": "#173a40",
     "navigationBarTextStyle": "white",
-    "navigationBarTitleText": "织序"
+    "backgroundColor": "#fffdf8",
+    "backgroundTextStyle": "dark"
   },
   "tabBar": {
     "color": "#75807d",
@@ -25,11 +27,5 @@
       { "pagePath": "pages/profile/index", "text": "我的" }
     ]
   },
-  "networkTimeout": {
-    "request": 15000,
-    "uploadFile": 30000
-  },
-  "lazyCodeLoading": "requiredComponents",
-  "style": "v2",
   "sitemapLocation": "sitemap.json"
 }

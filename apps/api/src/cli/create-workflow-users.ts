@@ -6,6 +6,7 @@ import {
   schema,
   seedWorkflowV3,
 } from "@po-flow/database";
+import { SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY } from "@po-flow/contracts";
 import { eq } from "drizzle-orm";
 
 import { hashPassword } from "../auth/password.js";
@@ -149,6 +150,23 @@ try {
     }
   }
 
+  const [liuLiang] = await connection.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(eq(schema.users.username, "liu-liang"))
+    .limit(1);
+  if (!liuLiang) {
+    throw new Error("Expected Liu Liang workflow user");
+  }
+  await connection.db
+    .insert(schema.workflowResponsibilityAssignments)
+    .values({
+      responsibilityKey: SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+      variant: "default",
+      roleKey: "sales",
+      userId: liuLiang.id,
+    })
+    .onConflictDoNothing();
   process.stdout.write(
     `${JSON.stringify({ created: credentials.length, credentials }, null, 2)}\n`,
   );

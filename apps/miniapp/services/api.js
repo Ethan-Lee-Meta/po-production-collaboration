@@ -2,7 +2,7 @@ const { API_BASE_URL } = require("../config");
 const session = require("./session");
 
 function request(path, options = {}) {
-  const token = session.getAccessToken();
+  const token = options.accessToken || session.getAccessToken();
   return new Promise((resolve, reject) => {
     wx.request({
       url: `${API_BASE_URL}${path}`,
@@ -44,6 +44,16 @@ module.exports = {
     return request("/auth/miniapp/login", {
       method: "POST",
       data: credentials,
+    });
+  },
+  testIdentities(accessToken) {
+    return request("/auth/miniapp/test-identities", { accessToken });
+  },
+  startTestSession(userId, accessToken) {
+    return request("/auth/miniapp/test-session", {
+      method: "POST",
+      data: { userId },
+      accessToken,
     });
   },
   patch(path, data) {

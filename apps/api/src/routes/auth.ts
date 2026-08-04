@@ -1,6 +1,7 @@
 import type { LoginRequest } from "@po-flow/contracts";
 import type { IdentityRepository } from "@po-flow/database";
 import type { FastifyInstance } from "fastify";
+import { z } from "zod";
 import type { AuthGuards } from "../auth/guards.js";
 import type { AuthService } from "../auth/service.js";
 import type { AppConfig } from "../config.js";
@@ -21,6 +22,8 @@ const loginBodySchema = {
     password: { type: "string", minLength: 1, maxLength: 128 },
   },
 } as const;
+
+const rolePreviewBodySchema = z.object({ userId: z.uuid() });
 
 export function authCookieNames(secure: boolean): {
   csrf: string;
@@ -91,6 +94,45 @@ export async function authRoutes(
       };
     },
   );
+
+  if (options.config.rolePreviewEnabled) {
+    const rolePreviewGuards = [
+      options.guards.authenticate,
+      options.guards.requirePermission("system.admin"),
+      options.guards.requireCsrf,
+    ];
+    app.get(
+      "/miniapp/test-identities",
+      { preHandler: rolePreviewGuards },
+      async () => ({
+        items: await options.repository.listActiveUsersWithPermission(
+          "progress.write",
+        ),
+      }),
+    );
+    app.post<{ Body: unknown }>(
+      "/miniapp/test-session",
+      { preHandler: rolePreviewGuards },
+      async (request) => {
+        const body = rolePreviewBodySchema.parse(request.body);
+        const eligible = await options.repository.listActiveUsersWithPermission(
+          "progress.write",
+        );
+        if (!eligible.some((user) => user.id === body.userId)) {
+          throw new Error("Requested test identity is not eligible");
+        }
+        const session = await options.service.startRolePreview(body.userId, {
+          requestId: request.id,
+          sourceClient: "miniapp-test",
+        });
+        return {
+          accessToken: session.sessionToken,
+          user: session.user,
+          expiresAt: session.expiresAt.toISOString(),
+        };
+      },
+    );
+  }
 
   app.get(
     "/session",

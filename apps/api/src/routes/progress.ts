@@ -1,6 +1,7 @@
 import {
   activatePurchaseOrderWorkflowRequestSchema,
   purchaseOrderStateSchema,
+  SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
   specialProcessDecisionRequestSchema,
   workflowFieldUpdateRequestSchema,
   workflowTaskBucketSchema,
@@ -10,6 +11,7 @@ import {
   ProgressInvalidUpdateError,
   ProgressOverproductionConfirmationError,
   ProgressPermissionError,
+  type IdentityRepository,
   type ProgressRepository,
   ProgressTaskLockedError,
   ProgressTaskNotFoundError,
@@ -30,6 +32,7 @@ import { ApplicationError } from "../plugins/error-handler.js";
 
 interface ProgressRoutesOptions {
   guards: AuthGuards;
+  identityRepository: IdentityRepository;
   progressRepository: ProgressRepository;
   workflowRepository: WorkflowRepository;
 }
@@ -39,6 +42,8 @@ const fieldParamsSchema = z.object({
   id: z.uuid(),
   fieldKey: z.string().min(1),
 });
+const specialProcessDelegateSchema = z.object({ userId: z.uuid() });
+
 const taskQuerySchema = z.object({
   scope: z.enum(["mine", "all"]).default("mine"),
   bucket: workflowTaskBucketSchema.default("ready"),
@@ -161,6 +166,10 @@ export async function progressRoutes(
     options.guards.requirePermission("system.admin"),
     options.guards.requireCsrf,
   ];
+  const adminReadGuards = [
+    options.guards.authenticate,
+    options.guards.requirePermission("system.admin"),
+  ];
 
   app.post<{ Params: unknown; Body: unknown }>(
     "/purchase-orders/:id/workflow/activate",
@@ -181,6 +190,44 @@ export async function progressRoutes(
       } catch (error) {
         return mapProgressError(error);
       }
+    },
+  );
+
+  app.get(
+    "/workflow/special-process-delegate",
+    { preHandler: adminReadGuards },
+    async () => ({
+      delegate: await options.workflowRepository.specialProcessDelegate(),
+      eligibleUsers:
+        await options.identityRepository.listActiveUsersWithPermission(
+          "progress.write",
+        ),
+    }),
+  );
+
+  app.put<{ Body: unknown }>(
+    "/workflow/special-process-delegate",
+    { preHandler: adminGuards },
+    async (request) => {
+      const body = parse(specialProcessDelegateSchema, request.body);
+      const eligibleUsers =
+        await options.identityRepository.listActiveUsersWithPermission(
+          "progress.write",
+        );
+      if (!eligibleUsers.some((user) => user.id === body.userId)) {
+        throw invalidRequest("只能授权给有生产进度权限的在职账号。");
+      }
+      const actor = progressActor(request);
+      await options.workflowRepository.assignResponsibility({
+        responsibilityKey: SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+        variant: "default",
+        roleKey: "special_process_delegate",
+        userId: body.userId,
+        updatedBy: actor.id,
+      });
+      return {
+        delegate: await options.workflowRepository.specialProcessDelegate(),
+      };
     },
   );
 
@@ -234,12 +281,18 @@ export async function progressRoutes(
     { preHandler: readGuards },
     async (request) => {
       const params = parse(idParamsSchema, request.params);
+      const actor = progressActor(request);
       const progress =
         await options.workflowRepository.findPurchaseOrderProgress(params.id);
       if (!progress) {
         return mapProgressError(new ProgressTaskNotFoundError());
       }
-      return progress;
+      return {
+        ...progress,
+        canDecideSpecialProcess:
+          actor.isAdmin ||
+          (await options.progressRepository.canDecideSpecialProcess(actor.id)),
+      };
     },
   );
 

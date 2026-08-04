@@ -1,0 +1,9 @@
+.workflow-settings-page { padding-top: 58rpx; }
+.settings-title { display: block; margin-top: 14rpx; font-size: 52rpx; }
+.settings-copy { display: block; margin-top: 18rpx; color: #75807d; font-size: 23rpx; line-height: 1.7; }
+.current-delegate, .delegate-picker { display: flex; margin-top: 34rpx; padding: 26rpx; border: 2rpx solid #d8d3c6; background: #fffdf8; flex-direction: column; gap: 12rpx; }
+.current-delegate text:first-child, .delegate-picker text { color: #75807d; font-size: 20rpx; }
+.current-delegate text:last-child { color: #173a40; font-size: 30rpx; font-weight: 700; }
+.delegate-picker { margin-top: 18rpx; }
+.delegate-picker picker view { padding: 18rpx; border: 2rpx solid #d8d3c6; color: #18292c; background: #f3f0e7; font-size: 25rpx; }
+.save-delegate { margin-top: 28rpx; color: white; background: #173a40; font-size: 26rpx; }

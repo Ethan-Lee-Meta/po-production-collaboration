@@ -1,3 +1,4 @@
+import { SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY } from "@po-flow/contracts";
 import type {
   SpecialProcessDecisionRequest,
   V3FieldDefinition,
@@ -14,6 +15,7 @@ import {
   specialProcessDecisions,
   statusEvents,
   statusValues,
+  workflowResponsibilityAssignments,
 } from "../schema/workflow.js";
 import type {
   WorkflowActor,
@@ -112,6 +114,24 @@ function conditionalRequired(
 
 export class ProgressRepository {
   constructor(private readonly database: Database) {}
+
+  async canDecideSpecialProcess(userId: string): Promise<boolean> {
+    const [assignment] = await this.database
+      .select({ id: workflowResponsibilityAssignments.id })
+      .from(workflowResponsibilityAssignments)
+      .where(
+        and(
+          eq(
+            workflowResponsibilityAssignments.responsibilityKey,
+            SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+          ),
+          eq(workflowResponsibilityAssignments.variant, "default"),
+          eq(workflowResponsibilityAssignments.userId, userId),
+        ),
+      )
+      .limit(1);
+    return Boolean(assignment);
+  }
 
   async updateField(
     taskId: string,
@@ -325,6 +345,34 @@ export class ProgressRepository {
         now,
       );
 
+      const finalTask = tasks[tasks.length - 1];
+      if (
+        finalTask?.state === "complete" &&
+        finalTask.releasedQuantity >= purchaseOrder.orderedQuantity
+      ) {
+        await transaction
+          .update(purchaseOrders)
+          .set({
+            state: "completed",
+            rowVersion: purchaseOrder.rowVersion + 1,
+            updatedAt: now,
+          })
+          .where(eq(purchaseOrders.id, purchaseOrder.id));
+        await transaction.insert(auditEvents).values({
+          customerId: purchaseOrder.customerId,
+          purchaseOrderId: purchaseOrder.id,
+          actorId: actor.id,
+          action: "purchase_order.completed",
+          entityType: "purchase_order",
+          entityId: purchaseOrder.id,
+          newValue: {
+            releasedQuantity: finalTask.releasedQuantity,
+            orderedQuantity: purchaseOrder.orderedQuantity,
+          },
+          requestId: actor.requestId,
+          sourceClient: actor.sourceClient,
+        });
+      }
       return {
         eventId: event.id,
         taskId: updatedTask.id,
@@ -358,12 +406,22 @@ export class ProgressRepository {
         .where(eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId))
         .orderBy(asc(purchaseOrderStageTasks.sequence))
         .for("update");
-      const salesTasks = tasks.filter((task) => task.roleKey === "sales");
-      if (
-        !actor.isAdmin &&
-        !salesTasks.some((task) => task.assigneeUserId === actor.id)
-      ) {
-        throw new ProgressPermissionError();
+      if (!actor.isAdmin) {
+        const [assignment] = await transaction
+          .select({ id: workflowResponsibilityAssignments.id })
+          .from(workflowResponsibilityAssignments)
+          .where(
+            and(
+              eq(
+                workflowResponsibilityAssignments.responsibilityKey,
+                SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+              ),
+              eq(workflowResponsibilityAssignments.variant, "default"),
+              eq(workflowResponsibilityAssignments.userId, actor.id),
+            ),
+          )
+          .limit(1);
+        if (!assignment) throw new ProgressPermissionError();
       }
       const snapshotId = tasks[0]?.workflowSnapshotId;
       if (!snapshotId) {

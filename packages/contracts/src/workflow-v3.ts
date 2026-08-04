@@ -8,6 +8,9 @@ export const V3_SOURCE = {
   exportRange: "表二!A1:O30",
 } as const;
 
+export const SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY =
+  "special_process_decision" as const;
+
 export type V3AssignmentStrategy = "administrator" | "fixed" | "batch_parity";
 
 export interface V3Responsibility {

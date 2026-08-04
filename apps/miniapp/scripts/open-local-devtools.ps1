@@ -3,7 +3,7 @@ param(
   [string]$AppId = $env:WECHAT_MINIAPP_APPID,
 
   [ValidatePattern('^https?://')]
-  [string]$ApiBaseUrl = 'http://47.120.61.170/api/v1',
+  [string]$ApiBaseUrl = 'http://127.0.0.1:18081/api/v1',
 
   [switch]$EnableUrlCheck,
 
@@ -37,6 +37,7 @@ $localApiConfigPath = Join-Path $projectDirectory 'config.local.js'
 $localApiConfig = @"
 module.exports = {
   API_BASE_URL: "$escapedApiBaseUrl",
+  ROLE_PREVIEW_ENABLED: true,
 };
 "@
 [System.IO.File]::WriteAllText($localApiConfigPath, $localApiConfig, $utf8WithoutBom)
@@ -62,6 +63,18 @@ if (${env:ProgramFiles(x86)}) {
 if ($env:ProgramFiles) {
   $candidates += (Join-Path $env:ProgramFiles 'Tencent\微信web开发者工具\cli.bat')
   $candidates += (Join-Path $env:ProgramFiles 'Tencent\微信开发者工具\cli.bat')
+}
+
+# The IDE is often installed on a non-system drive. Search every mounted
+# file-system drive in addition to the standard Windows install locations.
+$driveRoots = Get-PSDrive -PSProvider FileSystem |
+  Select-Object -ExpandProperty Root |
+  Sort-Object -Unique
+foreach ($driveRoot in $driveRoots) {
+  $candidates += (Join-Path $driveRoot 'Program Files (x86)\Tencent\微信web开发者工具\cli.bat')
+  $candidates += (Join-Path $driveRoot 'Program Files (x86)\Tencent\微信开发者工具\cli.bat')
+  $candidates += (Join-Path $driveRoot 'Program Files\Tencent\微信web开发者工具\cli.bat')
+  $candidates += (Join-Path $driveRoot 'Program Files\Tencent\微信开发者工具\cli.bat')
 }
 if ($env:LOCALAPPDATA) {
   $candidates += (Join-Path $env:LOCALAPPDATA '微信开发者工具\cli.bat')

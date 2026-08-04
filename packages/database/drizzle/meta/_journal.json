@@ -78,6 +78,13 @@
       "when": 1785740209862,
       "tag": "0010_outstanding_king_cobra",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1785902400000,
+      "tag": "0011_special_process_delegate",
+      "breakpoints": true
     }
   ]
 }

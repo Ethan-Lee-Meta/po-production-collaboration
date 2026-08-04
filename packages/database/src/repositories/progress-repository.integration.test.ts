@@ -1,4 +1,7 @@
-import { V3_RESPONSIBILITIES } from "@po-flow/contracts";
+import {
+  SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+  V3_RESPONSIBILITIES,
+} from "@po-flow/contracts";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -71,7 +74,13 @@ describeWithDatabase("ProgressRepository", () => {
         updatedBy: requiredPerson("jeven"),
       });
     }
-    const [purchaseOrder] = await connection.db
+    await workflows.assignResponsibility({
+      responsibilityKey: SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+      variant: "default",
+      roleKey: "sales",
+      userId: requiredPerson("liu_liang"),
+      updatedBy: requiredPerson("jeven"),
+    });    const [purchaseOrder] = await connection.db
       .insert(purchaseOrders)
       .values({
         customerId: customer.id,

@@ -142,6 +142,7 @@ export async function buildApp(
     await app.register(progressRoutes, {
       prefix: "/api/v1",
       guards: authGuards,
+      identityRepository,
       progressRepository: new ProgressRepository(options.databaseConnection.db),
       workflowRepository: new WorkflowRepository(options.databaseConnection.db),
     });

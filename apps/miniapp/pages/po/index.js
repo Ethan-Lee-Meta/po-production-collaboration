@@ -1,5 +1,4 @@
 const api = require("../../services/api");
-const session = require("../../services/session");
 const {
   poStateLabels,
   progressStateLabels,
@@ -25,14 +24,7 @@ Page({
   },
 
   onLoad(options) {
-    const user = session.getUser();
-    this.setData({
-      purchaseOrderId: options.id || "",
-      canDecide: Boolean(
-        user?.roles?.includes("administrator") ||
-          user?.roles?.includes("sales"),
-      ),
-    });
+    this.setData({ purchaseOrderId: options.id || "", canDecide: false });
     this.loadProgress();
   },
 
@@ -75,6 +67,7 @@ Page({
           tasks,
           fieldCount: tasks.reduce((sum, task) => sum + task.fields.length, 0),
           decision,
+          canDecide: Boolean(progress.canDecideSpecialProcess),
           frontRequired: decision?.frontRequired || false,
           backRequired: decision?.backRequired || false,
           decisionReason: decision?.reason || "",

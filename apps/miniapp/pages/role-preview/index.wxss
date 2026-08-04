@@ -1,0 +1,13 @@
+.role-preview-page { padding-top: 58rpx; }
+.role-preview-title { display: block; margin-top: 14rpx; font-size: 52rpx; }
+.role-preview-copy { display: block; margin-top: 18rpx; color: #75807d; font-size: 23rpx; line-height: 1.7; }
+.role-list { display: flex; flex-direction: column; gap: 14rpx; margin-top: 38rpx; }
+.role-option { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 0; padding: 24rpx; border: 2rpx solid #d8d3c6; color: #18292c; background: #fffdf8; text-align: left; }
+.role-option view { display: flex; min-width: 0; flex-direction: column; gap: 7rpx; }
+.role-option view text:first-child { font-size: 28rpx; font-weight: 700; }
+.role-option view text:last-child, .role-option > text { color: #75807d; font-size: 20rpx; }
+.role-option > text { max-width: 220rpx; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.role-option.selected { border-color: #173a40; color: white; background: #173a40; }
+.role-option.selected view text:last-child, .role-option.selected > text { color: rgba(255, 255, 255, 0.68); }
+.apply-role { margin-top: 32rpx; color: white; background: #173a40; font-size: 26rpx; }
+.end-testing { margin-top: 20rpx; color: #75807d; background: transparent; font-size: 23rpx; }
