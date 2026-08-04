@@ -26,14 +26,14 @@
 | --- | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 当前主仓库 |
 | 当前继续开发分支 | `codex/po-readability` | PR #4 头分支 |
-| 当前应用代码基线 | `9f2d6741d36e726a2bc1f04f25761bb16d3fe69f` | 角色流程测试、特殊工序授权、PO 完成状态和小程序角色切换均在此提交中 |
-| 当前分支 HEAD | `9f2d6741d36e726a2bc1f04f25761bb16d3fe69f` | 已推送至 `origin/codex/po-readability`；后续以 `git rev-parse HEAD` 核对 |
+| 当前应用代码基线 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 已部署应用提交：角色流程、特殊工序、状态更新、解析器运行时与工作流重排序兼容修复 |
+| 当前分支应用 HEAD | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 已推送并部署；后续文档提交可比该应用提交更新 |
 | 线上地址 | `http://47.120.61.170/` | 仅 HTTP/IP，暂作内部验收 |
 | 服务器 | `root@47.120.61.170` | 使用维护人员自己的 SSH 密钥 |
-| 最后一次有部署证据的应用提交 | `581b517d6313a054202fa2460e0f6391df778136` | PR #2 应用提交；本次交接未重新 SSH 核验 |
-| 最后一次有部署证据的 Release | `/srv/po-flow/releases/581b517d6313` | 来自既有部署记录 |
-| 最后一次有部署证据的镜像 | `po-flow:581b517d6313` | 来自既有部署记录 |
-| 最后一次有记录的生产备份 | `/srv/po-flow/backups/20260803T074406Z` | 已记录 SHA256 校验 |
+| 最后一次有部署证据的应用提交 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 2026-08-04 已 SSH 部署并核验 |
+| 最后一次有部署证据的 Release | `/srv/po-flow/releases/f5f23f4adcc4` | 2026-08-04 覆盖部署成功 |
+| 最后一次有部署证据的镜像 | `po-flow:f5f23f4adcc4` | API 与 Worker 均使用此镜像 |
+| 最后一次有记录的生产备份 | `/srv/po-flow/backups/20260804T065749Z` | 数据库与存储 SHA256 均已验证 |
 | 当前电脑本地代码 | `E:\Jianyi\po-flow-local` | Windows 保存代码、WSL2 运行服务 |
 | 完整质量门禁 | `pnpm check` | format、lint、typecheck、tests、build；当前 Windows 工作树的既有 CRLF 行尾会阻断 format 阶段 |
 
@@ -41,16 +41,17 @@
 
 ```bash
 git merge-base --is-ancestor \
-  9f2d6741d36e726a2bc1f04f25761bb16d3fe69f \
+  f5f23f4adcc445231c164aa69ef9bc1229c65b20 \
   HEAD && echo "已包含当前应用基线"
 ```
 
 ### 当前结论
 
-- 当前应用提交 `9f2d6741d36e726a2bc1f04f25761bb16d3fe69f` 已推送到 `origin/codex/po-readability`；本次未重新查询 GitHub 的 PR/CI 状态，继续处理前应按第 14 节核验。
-- 当前电脑的 PostgreSQL、API 和网页已实际启动；API `health/ready` 从 Windows 返回 HTTP 200。
-- 本机已完成三种真实角色流程数据演练：全量交货完成、中间节点部分完成、部分数量到交货；小程序仍须由维护人员在开发者工具人工验收界面与权限。
-- 本次没有部署生产服务器。最后一次有明确生产部署证据仍是 `581b517d...`；PR #3、PR #4 的服务器安装与本提交生产发布均不得默认视为已完成。
+- 应用提交 `f5f23f4adcc445231c164aa69ef9bc1229c65b20` 已推送并部署到 `47.120.61.170`；服务器当前 release 为 `/srv/po-flow/releases/f5f23f4adcc4`，API 与 Worker 均运行 `po-flow:f5f23f4adcc4`。
+- 2026-08-04 部署前与部署后备份均已执行；最新 `/srv/po-flow/backups/20260804T065749Z` 的数据库与存储归档通过 SHA256 校验。
+- 服务器本机 API readiness、公网网页和公网 API 均返回 HTTP 200；PostgreSQL healthy，Worker 无启动错误。
+- 工作流节点重排兼容修复已在服务器真实升级中验证，V3 当前模板的 `special_front` 为序号 8、`special_back` 为序号 9。
+- 从 Windows 归档 release 时，`infra/scripts/*.sh` 必须为 LF 行尾；本次已在新 release 内规范化后部署，仓库新增 `.gitattributes` 防止复发。
 - 小程序 AppID、私有 API 配置和测试会话开关均只用于本机开发，不得提交或用于正式发布。
 ---
 
@@ -69,7 +70,7 @@ main
 | #1 | `codex/production-foundation` → `main` | API、Worker、数据库、认证、V3 工作流、网页、小程序和文件生成基础 | `a12c1e13f765...` |
 | #2 | `codex/global-po-import` → PR #1 | 全局 PO 导入、多文件识别、可编辑预览、自动激活和完整进度 | `9fddd23e3c2f...` |
 | #3 | `codex/operations-and-miniapp-local` → PR #2 | 备份校验、监控、恢复演练、systemd、本机小程序脚本 | `1866b36eb37e...` |
-| #4 | `codex/po-readability` → PR #3 | 字体与布局、悬浮横向滚动条、小程序启动修复、角色流程测试和特殊工序授权 | `9f2d6741d36e...` |
+| #4 | `codex/po-readability` → PR #3 | 网页可读性、小程序角色流程、特殊工序、状态更新及工作流重排兼容 | `f5f23f4adcc...`（已部署） |
 
 合并必须按顺序：PR #1 → PR #2 → PR #3 → PR #4。每次重定向 base 后重新确认冲突、审查和 CI。未经明确授权不要合并或强推。
 
@@ -259,7 +260,7 @@ git log -3 --oneline
 再执行祖先检查：
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/e/Jianyi/po-flow-local && git merge-base --is-ancestor 9f2d6741d36e726a2bc1f04f25761bb16d3fe69f HEAD"
+wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/e/Jianyi/po-flow-local && git merge-base --is-ancestor f5f23f4adcc445231c164aa69ef9bc1229c65b20 HEAD"
 ```
 
 退出码为 0 表示已包含当前应用基线。
@@ -446,7 +447,7 @@ E:\Jianyi\po-flow-local\apps\miniapp
 
 旧逻辑以任务页启动，再异步跳转登录页。热重载或残留会话异常时可能只显示原生导航栏和 TabBar，内容区为空。
 
-应用基线 `9f2d6741...` 已改为：
+应用基线 `f5f23f4...` 已改为：
 
 - 登录页为第一个页面；
 - Token 和用户资料都存在时才进入任务页；
@@ -458,7 +459,7 @@ E:\Jianyi\po-flow-local\apps\miniapp
 
 1. 完全关闭当前微信开发者工具项目；
 2. 拉取最新 `codex/po-readability`；
-3. 确认分支包含 `9f2d6741...`；
+3. 确认分支包含 `f5f23f4...`；
 4. 重新生成本机配置；
 5. 清除全部缓存和 Storage；
 6. 重新导入项目；
@@ -570,7 +571,7 @@ PO_FLOW_OFFSITE_REMOTE=
 如发布 PR #4 全部应用代码，确认目标提交包含：
 
 ```text
-9f2d6741d36e726a2bc1f04f25761bb16d3fe69f
+f5f23f4adcc445231c164aa69ef9bc1229c65b20
 ```
 
 不可变 Release 示例：
@@ -671,13 +672,13 @@ ssh-keygen -t ed25519 \
 | 全仓 format/check | 当前 Windows 工作树受既有 CRLF 阻断 | 在 LF/CI 工作树执行 `pnpm check` |
 | 全仓 API test | 本机 WSL 超时，未取得完整结果 | CI 或干净 Linux 环境重跑 |
 | PR #3 运维脚本 | 既有代码与 CI 记录 | 生产安装前 SSH 核验 |
-| PR #4 / `9f2d674` 生产部署 | 未完成 | 明确授权、备份、部署、验证后记录 |
+| PR #4 / `f5f23f4` 生产部署 | 已部署并验证 | 继续进行人工网页与小程序流程验收 |
 | 域名/HTTPS | 延后 | 正式发布前完成 |
 ---
 
 ## 14. 建议下一步
 
-1. 本机拉取最新 `codex/po-readability`，确认 HEAD 至少为 `9f2d674...`；
+1. 本机拉取最新 `codex/po-readability`，确认应用提交至少包含 `f5f23f4...`；
 2. 启动 PostgreSQL、完整构建 contracts/database/API，确认 API `health/ready` 返回 200；
 3. 微信开发者工具清除缓存并重新编译；管理员验证“选择测试身份”和“特殊工序授权”；
 4. 依次用刘良、毛仓、前整、后整、辅料、船务身份查看任务及更新权限；
@@ -685,7 +686,7 @@ ssh-keygen -t ed25519 \
 6. 在 CI 或干净 Linux/LF 工作树执行 `pnpm check` 和完整 API test，避免当前 Windows CRLF/WSL 超时干扰；
 7. 检查 GitHub PR #4 的最新 CI、审查和基线关系；
 8. 决定 Windows 异地备份拉取脚本放入 PR #4 还是新 PR；
-9. 明确生产部署授权后，备份、部署、验证并形成新的运维记录；
+9. 进行真实网页与小程序流程验收；后续发布前先运行完整 `pnpm check`、检查 CI，并保留备份与回滚记录；
 10. 后续处理域名、HTTPS 和微信正式发布。
 ---
 
@@ -723,7 +724,7 @@ ssh-keygen -t ed25519 \
 ## 17. 交接检查表
 
 - [ ] 能访问仓库并拉取 `codex/po-readability`；
-- [ ] HEAD 至少包含 `9f2d674...`；
+- [ ] 应用提交至少包含 `f5f23f4...`；
 - [ ] PostgreSQL healthy；
 - [ ] `pnpm build` 成功；在 LF/CI 工作树通过完整 `pnpm check`；
 - [ ] API 健康检查 `ready`；
@@ -737,6 +738,6 @@ ssh-keygen -t ed25519 \
 - [ ] 拥有自己的服务器 SSH 密钥；
 - [ ] 理解本地、CI 和生产部署的区别；
 - [ ] 理解 PR 堆叠顺序；
-- [ ] 知道 PR #3/#4 尚未确认生产部署；
+- [ ] 知道 `f5f23f4` 已部署，后续提交未必已随之发布；
 - [ ] 敏感信息通过安全渠道单独交接；
 - [ ] 不提交真实客户文件和数据库备份。
