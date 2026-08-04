@@ -128,7 +128,7 @@ describeWithDatabase("WorkflowRepository", () => {
 
     expect(result).toMatchObject({
       batchVariant: "odd",
-      taskCount: 12,
+      taskCount: 13,
       fieldCount: 53,
       rowVersion: 2,
     });
@@ -148,7 +148,7 @@ describeWithDatabase("WorkflowRepository", () => {
       .where(eq(statusValues.purchaseOrderId, purchaseOrder.id));
 
     expect(snapshots).toHaveLength(1);
-    expect(tasks).toHaveLength(12);
+    expect(tasks).toHaveLength(13);
     expect(fields).toHaveLength(53);
     expect(tasks).toEqual(
       expect.arrayContaining([
