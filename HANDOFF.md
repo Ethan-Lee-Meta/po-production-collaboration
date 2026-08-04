@@ -1,6 +1,6 @@
 # 织序 PO 生产协同项目交接说明
 
-更新日期：2026-08-03 21:04（UTC+8）
+更新日期：2026-08-04（UTC+8）
 
 本文是新电脑、新维护人员、新 Codex 会话或后续开发人员接手项目的入口。开始工作前依次阅读：
 
@@ -26,8 +26,8 @@
 | --- | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 当前主仓库 |
 | 当前继续开发分支 | `codex/po-readability` | PR #4 头分支 |
-| 当前应用代码基线 | `83a9f2584b28b37a09bb80ac8191831328f4c023` | 网页可读性、悬浮滚动条和小程序启动修复均在此提交中 |
-| 当前分支 HEAD | 运行 `git rev-parse HEAD` 获取 | 允许比应用基线多后续纯文档提交 |
+| 当前应用代码基线 | `9f2d6741d36e726a2bc1f04f25761bb16d3fe69f` | 角色流程测试、特殊工序授权、PO 完成状态和小程序角色切换均在此提交中 |
+| 当前分支 HEAD | `9f2d6741d36e726a2bc1f04f25761bb16d3fe69f` | 已推送至 `origin/codex/po-readability`；后续以 `git rev-parse HEAD` 核对 |
 | 线上地址 | `http://47.120.61.170/` | 仅 HTTP/IP，暂作内部验收 |
 | 服务器 | `root@47.120.61.170` | 使用维护人员自己的 SSH 密钥 |
 | 最后一次有部署证据的应用提交 | `581b517d6313a054202fa2460e0f6391df778136` | PR #2 应用提交；本次交接未重新 SSH 核验 |
@@ -35,25 +35,23 @@
 | 最后一次有部署证据的镜像 | `po-flow:581b517d6313` | 来自既有部署记录 |
 | 最后一次有记录的生产备份 | `/srv/po-flow/backups/20260803T074406Z` | 已记录 SHA256 校验 |
 | 当前电脑本地代码 | `E:\Jianyi\po-flow-local` | Windows 保存代码、WSL2 运行服务 |
-| 完整质量门禁 | `pnpm check` | format、lint、typecheck、tests、build |
+| 完整质量门禁 | `pnpm check` | format、lint、typecheck、tests、build；当前 Windows 工作树的既有 CRLF 行尾会阻断 format 阶段 |
 
 确认本地分支至少包含应用基线：
 
 ```bash
 git merge-base --is-ancestor \
-  83a9f2584b28b37a09bb80ac8191831328f4c023 \
+  9f2d6741d36e726a2bc1f04f25761bb16d3fe69f \
   HEAD && echo "已包含当前应用基线"
 ```
 
 ### 当前结论
 
-- PR #1、#2、#3、#4 均为 Open Draft PR，尚未合并到 `main`。
-- 生产服务器最后一次有明确部署证据的是 PR #2 的应用提交 `581b517d...`。
-- PR #3 的备份、监控、恢复演练和小程序本机配置代码已通过 CI，但尚未确认安装到生产服务器。
-- PR #4 的网页可读性、完整进度悬浮滚动条和小程序启动修复已通过 CI，但尚未部署生产服务器。
-- 当前电脑的 PostgreSQL、API 和网页已实际启动，API 健康检查返回 `ready`。
-- 小程序 AppID 和本机 API 配置已生成；空白启动问题已完成代码修复并通过 CI，仍需在当前电脑拉取最新分支后重新编译验收。
-
+- 当前应用提交 `9f2d6741d36e726a2bc1f04f25761bb16d3fe69f` 已推送到 `origin/codex/po-readability`；本次未重新查询 GitHub 的 PR/CI 状态，继续处理前应按第 14 节核验。
+- 当前电脑的 PostgreSQL、API 和网页已实际启动；API `health/ready` 从 Windows 返回 HTTP 200。
+- 本机已完成三种真实角色流程数据演练：全量交货完成、中间节点部分完成、部分数量到交货；小程序仍须由维护人员在开发者工具人工验收界面与权限。
+- 本次没有部署生产服务器。最后一次有明确生产部署证据仍是 `581b517d...`；PR #3、PR #4 的服务器安装与本提交生产发布均不得默认视为已完成。
+- 小程序 AppID、私有 API 配置和测试会话开关均只用于本机开发，不得提交或用于正式发布。
 ---
 
 ## 2. 分支与 PR 链
@@ -71,7 +69,7 @@ main
 | #1 | `codex/production-foundation` → `main` | API、Worker、数据库、认证、V3 工作流、网页、小程序和文件生成基础 | `a12c1e13f765...` |
 | #2 | `codex/global-po-import` → PR #1 | 全局 PO 导入、多文件识别、可编辑预览、自动激活和完整进度 | `9fddd23e3c2f...` |
 | #3 | `codex/operations-and-miniapp-local` → PR #2 | 备份校验、监控、恢复演练、systemd、本机小程序脚本 | `1866b36eb37e...` |
-| #4 | `codex/po-readability` → PR #3 | 字体与布局、悬浮横向滚动条、小程序登录页启动修复 | 应用基线 `83a9f2584b28...` |
+| #4 | `codex/po-readability` → PR #3 | 字体与布局、悬浮横向滚动条、小程序启动修复、角色流程测试和特殊工序授权 | `9f2d6741d36e...` |
 
 合并必须按顺序：PR #1 → PR #2 → PR #3 → PR #4。每次重定向 base 后重新确认冲突、审查和 CI。未经明确授权不要合并或强推。
 
@@ -107,7 +105,9 @@ main
 - 上游放行数量约束；
 - 部分完成、累计更新和超量确认；
 - 前整单双号分配；
-- 刘良特殊工序分支。
+- 特殊工序由明确授权人员处理，默认刘良；管理员始终保留权限，并可改派；
+- 最后交货节点已完成且放行数量达到订单数量时，PO 自动进入 `completed`；部分数量到交货仍保持 `active`；
+- 本机开发环境可由管理员切换真实测试身份，操作仍按选中人员写入任务和审计记录。
 
 ### 已实现解析器
 
@@ -196,14 +196,49 @@ export DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:55432/po_flow
 export STORAGE_ROOT="/mnt/e/Jianyi/po-flow-local/.data/storage"
 export PUBLIC_ORIGIN=http://127.0.0.1:4173
 export SESSION_COOKIE_SECURE=false
+export ROLE_PREVIEW_ENABLED=true  # 仅本机开发角色测试
 ```
 
+### 5.1 2026-08-04 本机角色流程测试
+
+本机开发数据库已执行一次受保护的流程演练。所有账号均为本机测试身份，CLI 不输出密码；生产环境不得运行该演练。
+
+| 场景 | 本地 PO | 批号 | 结果 |
+| --- | --- | --- | --- |
+| 全流程完成 | `LOCAL-DEMO-FULL-20260804005349` | `K22` | 1000/1000 到交货，PO 状态为 `completed` |
+| 中间节点部分完成 | `LOCAL-DEMO-MID-20260804005349` | `K23` | 前整 300/800，后整前段已可处理，PO 保持 `active` |
+| 部分数量到交货 | `LOCAL-DEMO-PARTIAL-FINAL-20260804005349` | `K24` | 300/1000 到交货，PO 保持 `active` |
+
+相关命令：
+
+```bash
+cd /mnt/e/Jianyi/po-flow-local
+source .env.local
+CONFIRM_LOCAL_WORKFLOW_DEMO=true pnpm --filter @po-flow/api workflow:demo
+```
+
+该命令同时补齐本机角色用户、责任人分配和“特殊工序决定”默认授权。它硬性要求 `NODE_ENV=development`、数据库主机为 `localhost` / `127.0.0.1` / `::1`，以及显式确认变量；仍不得在生产服务器运行。
+
+权限规则：
+
+- 管理员可决定特殊工序并可改派责任人；
+- 非管理员只有被单独分配到 `special_process_decision/default` 的用户可决定；
+- 默认人员是营业部刘良（`liu-liang`），迁移 `0011_special_process_delegate.sql` 仅在该账号已存在时写入；`create-workflow-users` 和本机演练会补齐缺失的默认分配；
+- 不再因“营业部”角色或某个销售节点被分配，就自动拥有特殊工序决定权限。
+
+质量记录（2026-08-04）：
+
+- `pnpm typecheck`：全工作区通过；
+- 小程序 `node --test test/*.test.js`：5/5 通过；
+- 三类本机真实流程：已完成并记录实际节点负责人；
+- `pnpm lint`：退出码 0，但保留既有网页 CSS specificity 警告；
+- `pnpm check`：format 阶段被当前 Windows 工作树中大量未改文件的 CRLF 行尾阻断，不能据此声称完整门禁通过；
+- `pnpm --filter @po-flow/api test`：当前 WSL 环境超过 5 分钟未完成而主动停止，未取得完整 API suite 结果。后续应在干净 Linux/CI 环境复核。
 不得提交：
 
 ```text
 .env.local
 .data/
-compose.local.yml
 apps/miniapp/config.local.js
 apps/miniapp/project.private.config.json
 ```
@@ -224,7 +259,7 @@ git log -3 --oneline
 再执行祖先检查：
 
 ```powershell
-wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/e/Jianyi/po-flow-local && git merge-base --is-ancestor 83a9f2584b28b37a09bb80ac8191831328f4c023 HEAD"
+wsl -d Ubuntu-24.04 -- bash -lc "cd /mnt/e/Jianyi/po-flow-local && git merge-base --is-ancestor 9f2d6741d36e726a2bc1f04f25761bb16d3fe69f HEAD"
 ```
 
 退出码为 0 表示已包含当前应用基线。
@@ -302,6 +337,9 @@ curl.exe http://127.0.0.1:18081/api/v1/health/ready
 {"status":"ready","dependencies":[{"name":"database","status":"ready"},{"name":"storage","status":"ready"}]}
 ```
 
+> 使用已构建的 `dist` 启动 API 时，不要设置 `NODE_OPTIONS=--conditions=development`。该条件会让工作区依赖解析到 TypeScript 源文件，并可能报 `packages/database/src/client.js` 缺失。先完整构建，再用普通 `node apps/api/dist/server.js` 启动。
+>
+> Windows 微信开发者工具访问 WSL API 时，`HOST` 应为 `0.0.0.0`；首次启动可能需要约一分钟完成迁移和依赖初始化，等 `health/ready` 返回 `200` 后再打开小程序。
 ### 6.6 启动 Worker
 
 ```bash
@@ -347,7 +385,7 @@ docker compose `
 
 ### 7.1 安全边界
 
-- 已取得真实 AppID，但不写入 Git 和本文；
+- 已取得真实 AppID，但只保留在本机私有配置中，不写入 Git 和本文；
 - AppID 通过参数或本机环境变量传入；
 - AppSecret、上传私钥、SSH 私钥和生产密码不得进入仓库；
 - 本地 HTTP 只用于开发者工具；正式体验版、真机网络和发布仍需要备案 HTTPS 域名。
@@ -376,6 +414,7 @@ config.local.js
 ```javascript
 module.exports = {
   API_BASE_URL: "http://127.0.0.1:18081/api/v1",
+  ROLE_PREVIEW_ENABLED: true, // 仅本机开发测试
 };
 ```
 
@@ -391,11 +430,23 @@ E:\Jianyi\po-flow-local\apps\miniapp
 
 本地设置开启“不校验合法域名、web-view、TLS 版本及 HTTPS 证书”。排障时建议关闭自动热重载，清除全部缓存和 Storage 后重新编译。
 
-### 7.4 空白首页修复
+### 7.4 真实角色流程测试
+
+`ROLE_PREVIEW_ENABLED` 仅是本机小程序入口开关；API 还会同时要求 `NODE_ENV=development` 和 `ROLE_PREVIEW_ENABLED=true`。生产环境无论小程序配置如何都不会注册测试会话接口。
+
+管理员进入“我的”后可见：
+
+- “选择测试身份”：领取目标人员的本机测试会话；任务更新、状态事件和审计记录均以目标人员身份写入；
+- “特殊工序授权”：选择拥有 `progress.write` 的人员，设置唯一的非管理员特殊工序决定人。
+
+切换身份后任务列表不再做前端伪过滤，全部以后端实际 session 和 RBAC 决定可见任务及写入权限。使用“返回管理员身份”恢复原管理员会话。
+
+`apps/miniapp/scripts/open-local-devtools.ps1` 默认指向 `http://127.0.0.1:18081/api/v1` 并会保留角色测试开关；仍需通过参数或环境变量提供真实 AppID。若私有项目配置已存在，可直接执行开发者工具 CLI 的 `open --project`，避免在终端显示 AppID。
+### 7.5 空白首页修复
 
 旧逻辑以任务页启动，再异步跳转登录页。热重载或残留会话异常时可能只显示原生导航栏和 TabBar，内容区为空。
 
-应用基线 `83a9f258...` 已改为：
+应用基线 `9f2d6741...` 已改为：
 
 - 登录页为第一个页面；
 - Token 和用户资料都存在时才进入任务页；
@@ -407,14 +458,14 @@ E:\Jianyi\po-flow-local\apps\miniapp
 
 1. 完全关闭当前微信开发者工具项目；
 2. 拉取最新 `codex/po-readability`；
-3. 确认分支包含 `83a9f258...`；
+3. 确认分支包含 `9f2d6741...`；
 4. 重新生成本机配置；
 5. 清除全部缓存和 Storage；
 6. 重新导入项目；
 7. 使用普通编译，必要时指定 `pages/login/index`；
 8. 登录后验证任务、PO 查询和完整进度。
 
-### 7.5 开发者工具提示
+### 7.6 开发者工具提示
 
 以下警告通常与业务代码无关：
 
@@ -519,7 +570,7 @@ PO_FLOW_OFFSITE_REMOTE=
 如发布 PR #4 全部应用代码，确认目标提交包含：
 
 ```text
-83a9f2584b28b37a09bb80ac8191831328f4c023
+9f2d6741d36e726a2bc1f04f25761bb16d3fe69f
 ```
 
 不可变 Release 示例：
@@ -609,34 +660,33 @@ ssh-keygen -t ed25519 \
 
 | 项目 | 状态 | 下一步 |
 | --- | --- | --- |
-| 本地 PostgreSQL 55432 | 已验证 healthy | 保留 `compose.local.yml` |
-| 本地 API 18081 | 已验证 `ready` | 启动窗口保持运行 |
+| 本地 PostgreSQL 55432 | 已验证 healthy | `compose.local.yml` 已纳入版本控制；真实凭据仍只放 `.env.local` |
+| 本地 API 18081 | 已验证：Windows `health/ready` 为 HTTP 200 | `HOST=0.0.0.0`，等启动完成后再开小程序 |
 | 本地网页 4173 | 已验证可打开 | `Ctrl+F5` 查看最新 UI |
-| 网页悬浮横向滚动条 | 代码和 CI 已验证 | 本地人工验收 |
-| 小程序本机配置 | 已生成 | 不提交私有文件 |
-| 小程序空白首页 | 应用基线已修复并通过 CI | 拉取后清缓存重编译 |
-| `enableUpdateWxAppCode` | 开发者工具渲染层错误 | 不在 `top` Console 调用 `wx.*` |
-| PR #3 运维脚本 | 代码和 CI 已验证 | 生产安装前 SSH 核验 |
-| 当前电脑异地备份 | 方案可行 | Windows 拉取脚本未入库 |
-| PR #4 生产部署 | 未完成 | 明确授权后发布 |
+| 小程序本机配置 | 已生成且项目已重新打开 | 不提交 AppID、私有配置或 `config.local.js` |
+| 小程序真实角色测试 | 代码、本机 API 路由和三种流程数据已验证 | 管理员人工切换刘良、前整、后整、船务验收 UI |
+| 特殊工序授权 | 默认刘良，管理员可改派 | 生产首次迁移后确认 `liu-liang` 账号及默认分配 |
+| PO 完成状态 | 本机全量交货已变为 `completed`；部分交货仍 `active` | 在干净 CI/Linux 环境复核 API integration suite |
+| 全仓 typecheck | 2026-08-04 已通过 | 保持 |
+| 全仓 format/check | 当前 Windows 工作树受既有 CRLF 阻断 | 在 LF/CI 工作树执行 `pnpm check` |
+| 全仓 API test | 本机 WSL 超时，未取得完整结果 | CI 或干净 Linux 环境重跑 |
+| PR #3 运维脚本 | 既有代码与 CI 记录 | 生产安装前 SSH 核验 |
+| PR #4 / `9f2d674` 生产部署 | 未完成 | 明确授权、备份、部署、验证后记录 |
 | 域名/HTTPS | 延后 | 正式发布前完成 |
-
 ---
 
 ## 14. 建议下一步
 
-1. 本机拉取最新 `codex/po-readability`；
-2. 确认 HEAD 包含应用基线 `83a9f258...`；
-3. 微信开发者工具完全关闭后重新导入；
-4. 清除全部缓存，从 `pages/login/index` 编译；
-5. 验证登录、空态、PO 查询和完整进度；
-6. 浏览器验证悬浮横向滚动条；
-7. 修复本地发现的问题并运行 `pnpm check`；
+1. 本机拉取最新 `codex/po-readability`，确认 HEAD 至少为 `9f2d674...`；
+2. 启动 PostgreSQL、完整构建 contracts/database/API，确认 API `health/ready` 返回 200；
+3. 微信开发者工具清除缓存并重新编译；管理员验证“选择测试身份”和“特殊工序授权”；
+4. 依次用刘良、毛仓、前整、后整、辅料、船务身份查看任务及更新权限；
+5. 在浏览器验收 PO 总览、完整进度与悬浮横向滚动条；
+6. 在 CI 或干净 Linux/LF 工作树执行 `pnpm check` 和完整 API test，避免当前 Windows CRLF/WSL 超时干扰；
+7. 检查 GitHub PR #4 的最新 CI、审查和基线关系；
 8. 决定 Windows 异地备份拉取脚本放入 PR #4 还是新 PR；
-9. 明确生产部署授权；
-10. 备份、部署、验证并形成新的运维记录；
-11. 后续处理域名、HTTPS 和微信正式发布。
-
+9. 明确生产部署授权后，备份、部署、验证并形成新的运维记录；
+10. 后续处理域名、HTTPS 和微信正式发布。
 ---
 
 ## 15. 开发规则
@@ -673,15 +723,17 @@ ssh-keygen -t ed25519 \
 ## 17. 交接检查表
 
 - [ ] 能访问仓库并拉取 `codex/po-readability`；
-- [ ] HEAD 包含应用基线 `83a9f258...`；
+- [ ] HEAD 至少包含 `9f2d674...`；
 - [ ] PostgreSQL healthy；
-- [ ] `pnpm build` 和 `pnpm check` 成功；
+- [ ] `pnpm build` 成功；在 LF/CI 工作树通过完整 `pnpm check`；
 - [ ] API 健康检查 `ready`；
 - [ ] Worker 启动；
 - [ ] 网页可登录；
 - [ ] 完整进度横向滚动条可用；
 - [ ] 小程序进入登录页；
 - [ ] 小程序可登录并显示任务或明确空态；
+- [ ] 管理员可选择真实测试身份，并验证各角色仅能更新其任务；
+- [ ] 特殊工序默认刘良可处理，管理员改派后权限立即生效；
 - [ ] 拥有自己的服务器 SSH 密钥；
 - [ ] 理解本地、CI 和生产部署的区别；
 - [ ] 理解 PR 堆叠顺序；
