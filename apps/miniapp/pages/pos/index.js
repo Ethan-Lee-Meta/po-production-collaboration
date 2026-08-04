@@ -23,13 +23,25 @@ function sortPurchaseOrders(orders, sortKey) {
   const deadline = (order) => order.exFactoryDate || "9999-12-31";
   switch (sortKey) {
     case "ex_factory_asc":
-      return sorted.sort((left, right) => deadline(left).localeCompare(deadline(right)));
+      return sorted.sort((left, right) =>
+        deadline(left).localeCompare(deadline(right)),
+      );
     case "ex_factory_desc":
-      return sorted.sort((left, right) => deadline(right).localeCompare(deadline(left)));
+      return sorted.sort((left, right) =>
+        deadline(right).localeCompare(deadline(left)),
+      );
     case "batch_asc":
-      return sorted.sort((left, right) => String(left.batchNumber).localeCompare(String(right.batchNumber), undefined, { numeric: true }));
+      return sorted.sort((left, right) =>
+        String(left.batchNumber).localeCompare(
+          String(right.batchNumber),
+          undefined,
+          { numeric: true },
+        ),
+      );
     default:
-      return sorted.sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)));
+      return sorted.sort((left, right) =>
+        String(right.updatedAt).localeCompare(String(left.updatedAt)),
+      );
   }
 }
 
@@ -97,7 +109,10 @@ Page({
     const sortIndex = Number(event.detail.value);
     this.setData({
       sortIndex,
-      purchaseOrders: sortPurchaseOrders(this.data.purchaseOrders, sortOptions[sortIndex].key),
+      purchaseOrders: sortPurchaseOrders(
+        this.data.purchaseOrders,
+        sortOptions[sortIndex].key,
+      ),
     });
   },
 
@@ -106,7 +121,12 @@ Page({
   },
 
   resetFilters() {
-    this.setData({ customerIndex: 0, stateIndex: 0, sortIndex: 0, keyword: "" });
+    this.setData({
+      customerIndex: 0,
+      stateIndex: 0,
+      sortIndex: 0,
+      keyword: "",
+    });
     this.loadPurchaseOrders();
   },
 
@@ -129,7 +149,10 @@ Page({
         shipDateLabel: po.exFactoryDate?.slice(5) || "--",
       }));
       this.setData({
-        purchaseOrders: sortPurchaseOrders(purchaseOrders, sortOptions[this.data.sortIndex].key),
+        purchaseOrders: sortPurchaseOrders(
+          purchaseOrders,
+          sortOptions[this.data.sortIndex].key,
+        ),
       });
     } catch (error) {
       this.setData({ error: error.message });

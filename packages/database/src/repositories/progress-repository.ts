@@ -38,6 +38,12 @@ interface ProgressActor extends WorkflowActor {
   isAdmin: boolean;
 }
 
+const conditionalStageKeys = new Set([
+  "special_back",
+  "special_front",
+  "special_back_post",
+]);
+
 function activeFields(
   definition: WorkflowSnapshotDefinition,
   task: StageTask,
@@ -94,7 +100,7 @@ function calculateTaskProgress(
 }
 
 function isConditionalStage(stageKey: string): boolean {
-  return stageKey === "special_front" || stageKey === "special_back";
+  return conditionalStageKeys.has(stageKey);
 }
 
 function conditionalRequired(
@@ -104,12 +110,7 @@ function conditionalRequired(
   if (!isConditionalStage(stageKey)) {
     return true;
   }
-  if (!decision) {
-    return undefined;
-  }
-  return stageKey === "special_front"
-    ? decision.frontRequired
-    : decision.backRequired;
+  return decision?.required;
 }
 
 export class ProgressRepository {
@@ -451,14 +452,15 @@ export class ProgressRepository {
         throw new SpecialProcessDecisionLockedError();
       }
 
+      const required = input.frontRequired || input.backRequired;
       const now = new Date();
       const [decision] = currentDecision
         ? await transaction
             .update(specialProcessDecisions)
             .set({
-              required: input.frontRequired || input.backRequired,
-              frontRequired: input.frontRequired,
-              backRequired: input.backRequired,
+              required,
+              frontRequired: required,
+              backRequired: required,
               reason: input.reason,
               version: currentDecision.version + 1,
               decidedBy: actor.id,
@@ -472,9 +474,9 @@ export class ProgressRepository {
             .values({
               purchaseOrderId,
               workflowSnapshotId: snapshotId,
-              required: input.frontRequired || input.backRequired,
-              frontRequired: input.frontRequired,
-              backRequired: input.backRequired,
+              required,
+              frontRequired: required,
+              backRequired: required,
               reason: input.reason,
               decidedBy: actor.id,
             })
@@ -510,6 +512,7 @@ export class ProgressRepository {
         entityId: decision.id,
         oldValue: currentDecision
           ? {
+              required: currentDecision.required,
               frontRequired: currentDecision.frontRequired,
               backRequired: currentDecision.backRequired,
               version: currentDecision.version,

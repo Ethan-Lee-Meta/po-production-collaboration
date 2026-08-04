@@ -9,7 +9,7 @@ import {
 } from "../schema/workflow.js";
 
 export const V3_TEMPLATE_CODE = "ORDER_PROGRESS_V3";
-export const V3_TEMPLATE_VERSION = 1;
+export const V3_TEMPLATE_VERSION = 2;
 
 function required<T>(rows: readonly T[], label: string): T {
   const row = rows[0];

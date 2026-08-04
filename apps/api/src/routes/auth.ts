@@ -105,9 +105,10 @@ export async function authRoutes(
       "/miniapp/test-identities",
       { preHandler: rolePreviewGuards },
       async () => ({
-        items: await options.repository.listActiveUsersWithPermission(
-          "progress.write",
-        ),
+        items:
+          await options.repository.listActiveUsersWithPermission(
+            "progress.write",
+          ),
       }),
     );
     app.post<{ Body: unknown }>(
@@ -115,9 +116,10 @@ export async function authRoutes(
       { preHandler: rolePreviewGuards },
       async (request) => {
         const body = rolePreviewBodySchema.parse(request.body);
-        const eligible = await options.repository.listActiveUsersWithPermission(
-          "progress.write",
-        );
+        const eligible =
+          await options.repository.listActiveUsersWithPermission(
+            "progress.write",
+          );
         if (!eligible.some((user) => user.id === body.userId)) {
           throw new Error("Requested test identity is not eligible");
         }

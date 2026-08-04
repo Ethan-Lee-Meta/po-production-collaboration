@@ -482,6 +482,7 @@ export class WorkflowRepository {
     );
     const [decision] = await this.database
       .select({
+        required: specialProcessDecisions.required,
         frontRequired: specialProcessDecisions.frontRequired,
         backRequired: specialProcessDecisions.backRequired,
         reason: specialProcessDecisions.reason,

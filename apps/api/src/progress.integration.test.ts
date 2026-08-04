@@ -186,7 +186,7 @@ describeWithDatabase("progress API", () => {
 
   it("activates V3 and gives administrators a customer-separated overview", async () => {
     const { activated } = await createAndActivate();
-    expect(activated).toMatchObject({ taskCount: 12, fieldCount: 53 });
+    expect(activated).toMatchObject({ taskCount: 13, fieldCount: 53 });
 
     const response = await app.inject({
       method: "GET",
@@ -230,7 +230,7 @@ describeWithDatabase("progress API", () => {
       headers: { cookie: liuAuth.cookie, "x-client-kind": "miniapp" },
     });
     expect(completeProgress.statusCode).toBe(200);
-    expect(completeProgress.json().tasks).toHaveLength(12);
+    expect(completeProgress.json().tasks).toHaveLength(13);
     expect(
       completeProgress
         .json()

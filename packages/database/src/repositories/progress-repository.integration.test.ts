@@ -80,7 +80,8 @@ describeWithDatabase("ProgressRepository", () => {
       roleKey: "sales",
       userId: requiredPerson("liu_liang"),
       updatedBy: requiredPerson("jeven"),
-    });    const [purchaseOrder] = await connection.db
+    });
+    const [purchaseOrder] = await connection.db
       .insert(purchaseOrders)
       .values({
         customerId: customer.id,
@@ -283,7 +284,40 @@ describeWithDatabase("ProgressRepository", () => {
     ).resolves.toMatchObject({ field: { numericValue: 1_001 } });
   });
 
-  it("skips both special-process branches and continues when none are needed", async () => {
+  it("normalizes one special-process choice and opens the three-stage chain", async () => {
+    const backFinishing = await task("back_finishing");
+    await connection.db
+      .update(purchaseOrderStageTasks)
+      .set({ state: "partial", releasedQuantity: 500 })
+      .where(eq(purchaseOrderStageTasks.id, backFinishing.id));
+
+    const decision = await progress.decideSpecialProcess(
+      purchaseOrderId,
+      {
+        expectedVersion: 0,
+        frontRequired: true,
+        backRequired: false,
+      },
+      progressActor("liu_liang"),
+    );
+
+    expect(decision).toMatchObject({
+      required: true,
+      frontRequired: true,
+      backRequired: true,
+    });
+    await expect(task("special_back")).resolves.toMatchObject({
+      state: "ready",
+    });
+    await expect(task("special_front")).resolves.toMatchObject({
+      state: "locked",
+    });
+    await expect(task("special_back_post")).resolves.toMatchObject({
+      state: "locked",
+    });
+  });
+
+  it("skips the complete special-process chain and continues when none are needed", async () => {
     const backFinishing = await task("back_finishing");
     await connection.db
       .update(purchaseOrderStageTasks)
@@ -301,28 +335,31 @@ describeWithDatabase("ProgressRepository", () => {
       progressActor("liu_liang"),
     );
 
-    await expect(task("special_front")).resolves.toMatchObject({
-      state: "skipped",
-      releasedQuantity: 500,
-    });
-    await expect(task("special_back")).resolves.toMatchObject({
-      state: "skipped",
-      releasedQuantity: 500,
-    });
+    for (const stageKey of [
+      "special_back",
+      "special_front",
+      "special_back_post",
+    ]) {
+      await expect(task(stageKey)).resolves.toMatchObject({
+        state: "skipped",
+        releasedQuantity: 500,
+      });
+    }
     await expect(task("sales_samples")).resolves.toMatchObject({
       state: "ready",
     });
     const skippedValues = await connection.db
       .select()
       .from(statusValues)
-      .where(
-        and(
-          eq(statusValues.purchaseOrderId, purchaseOrderId),
-          eq(statusValues.stageKey, "special_front"),
-        ),
-      );
-    expect(skippedValues.every((value) => value.state === "skipped")).toBe(
-      true,
-    );
+      .where(eq(statusValues.purchaseOrderId, purchaseOrderId));
+    expect(
+      skippedValues
+        .filter((value) =>
+          ["special_back", "special_front", "special_back_post"].includes(
+            value.stageKey,
+          ),
+        )
+        .every((value) => value.state === "skipped"),
+    ).toBe(true);
   });
 });

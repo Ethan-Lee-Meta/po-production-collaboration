@@ -53,7 +53,9 @@ Page({
     if (!selected) return;
     this.setData({ saving: true, error: "" });
     try {
-      await api.put("/workflow/special-process-delegate", { userId: selected.id });
+      await api.put("/workflow/special-process-delegate", {
+        userId: selected.id,
+      });
       wx.showToast({ title: "特殊工序授权已保存", icon: "success" });
       await this.loadSettings();
     } catch (error) {

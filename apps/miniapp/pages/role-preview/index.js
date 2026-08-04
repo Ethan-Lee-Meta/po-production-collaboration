@@ -34,7 +34,8 @@ Page({
       (user?.roles?.includes("administrator")
         ? { accessToken: session.getAccessToken(), user }
         : null);
-    const enabled = config.ROLE_PREVIEW_ENABLED && Boolean(adminSession?.accessToken);
+    const enabled =
+      config.ROLE_PREVIEW_ENABLED && Boolean(adminSession?.accessToken);
     if (!enabled) {
       this.setData({
         enabled: false,
@@ -63,7 +64,9 @@ Page({
         identities,
         selectedUserId:
           identities.find((identity) => identity.id === this.data.currentUserId)
-            ?.id || identities[0]?.id || "",
+            ?.id ||
+          identities[0]?.id ||
+          "",
       });
     } catch (error) {
       this.setData({ error: error.message });

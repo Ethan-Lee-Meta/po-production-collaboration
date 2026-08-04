@@ -144,9 +144,7 @@ Page({
     if (!field || field.updating || !this.data.task?.canEdit) return;
     const invalidNumber = field.type === "number" && Number(field.draft) <= 0;
     const invalidBoolean =
-      field.type === "boolean" &&
-      field.draft !== true &&
-      field.draft !== false;
+      field.type === "boolean" && field.draft !== true && field.draft !== false;
     const invalidText =
       field.type !== "number" &&
       field.type !== "boolean" &&

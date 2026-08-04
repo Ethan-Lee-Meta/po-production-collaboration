@@ -160,7 +160,8 @@ Page({
       if (error.code === "CONFLICT") {
         wx.showModal({
           title: "流程状态已变化",
-          content: "特殊工序决定可能已被更新或流程已经进入特殊工序，请刷新后确认。",
+          content:
+            "特殊工序决定可能已被更新或流程已经进入特殊工序，请刷新后确认。",
           showCancel: false,
           success: () => this.loadProgress(),
         });

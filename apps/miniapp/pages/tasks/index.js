@@ -53,13 +53,25 @@ function sortTasks(tasks, sortKey) {
   const deadline = (task) => task.exFactoryDate || "9999-12-31";
   switch (sortKey) {
     case "ex_factory_desc":
-      return sorted.sort((left, right) => deadline(right).localeCompare(deadline(left)));
+      return sorted.sort((left, right) =>
+        deadline(right).localeCompare(deadline(left)),
+      );
     case "updated_desc":
-      return sorted.sort((left, right) => String(right.updatedAt).localeCompare(String(left.updatedAt)));
+      return sorted.sort((left, right) =>
+        String(right.updatedAt).localeCompare(String(left.updatedAt)),
+      );
     case "batch_asc":
-      return sorted.sort((left, right) => String(left.batchNumber).localeCompare(String(right.batchNumber), undefined, { numeric: true }));
+      return sorted.sort((left, right) =>
+        String(left.batchNumber).localeCompare(
+          String(right.batchNumber),
+          undefined,
+          { numeric: true },
+        ),
+      );
     default:
-      return sorted.sort((left, right) => deadline(left).localeCompare(deadline(right)));
+      return sorted.sort((left, right) =>
+        deadline(left).localeCompare(deadline(right)),
+      );
   }
 }
 
@@ -88,7 +100,12 @@ Page({
     const user = session.getUser();
     if (!token || !user) {
       session.clear();
-      this.setData({ user: null, userRoleLabel: "", loading: false, error: "" });
+      this.setData({
+        user: null,
+        userRoleLabel: "",
+        loading: false,
+        error: "",
+      });
       wx.reLaunch({ url: "/pages/login/index" });
       return;
     }
@@ -140,7 +157,12 @@ Page({
   },
 
   resetFilters() {
-    this.setData({ customerIndex: 0, stageIndex: 0, sortIndex: 0, keyword: "" });
+    this.setData({
+      customerIndex: 0,
+      stageIndex: 0,
+      sortIndex: 0,
+      keyword: "",
+    });
     this.loadTasks();
   },
 
@@ -154,7 +176,10 @@ Page({
       this.setData({
         customers: [
           { id: "", label: "全部客户" },
-          ...response.items.map((customer) => ({ id: customer.id, label: `${customer.code} · ${customer.name}` })),
+          ...response.items.map((customer) => ({
+            id: customer.id,
+            label: `${customer.code} · ${customer.name}`,
+          })),
         ],
       });
     } catch (error) {
@@ -183,7 +208,9 @@ Page({
         percent: progressPercent(task),
         shipDateLabel: task.exFactoryDate?.slice(5) || "--",
       }));
-      this.setData({ tasks: sortTasks(tasks, sortOptions[this.data.sortIndex].key) });
+      this.setData({
+        tasks: sortTasks(tasks, sortOptions[this.data.sortIndex].key),
+      });
     } catch (error) {
       this.setData({ error: error.message });
     } finally {
@@ -192,6 +219,8 @@ Page({
   },
 
   openTask(event) {
-    wx.navigateTo({ url: `/pages/task/index?id=${event.currentTarget.dataset.id}` });
+    wx.navigateTo({
+      url: `/pages/task/index?id=${event.currentTarget.dataset.id}`,
+    });
   },
 });

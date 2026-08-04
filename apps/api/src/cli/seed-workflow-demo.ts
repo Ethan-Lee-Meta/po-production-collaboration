@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 
 import {
-  SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,  type V3FieldDefinition,
+  SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+  type V3FieldDefinition,
 } from "@po-flow/contracts";
 import {
   createDatabase,
@@ -88,7 +89,10 @@ const workflows = new WorkflowRepository(connection.db);
 const progress = new ProgressRepository(connection.db);
 const purchaseOrders = new PurchaseOrderRepository(connection.db);
 const personIds = new Map<string, string>();
-const runId = new Date().toISOString().replace(/[-:.TZ]/g, "").slice(0, 14);
+const runId = new Date()
+  .toISOString()
+  .replace(/[-:.TZ]/g, "")
+  .slice(0, 14);
 
 function actor(userId: string) {
   return {
@@ -201,7 +205,8 @@ async function createScenario(
     },
     actor(requiredPerson("liu-liang")),
   );
-  if (!purchaseOrder) throw new Error("Local test PO creation did not return a record");
+  if (!purchaseOrder)
+    throw new Error("Local test PO creation did not return a record");
   await workflows.activatePurchaseOrder(
     purchaseOrder.id,
     purchaseOrder.rowVersion,
@@ -216,7 +221,9 @@ async function fillStage(
   quantity: number,
 ) {
   const snapshot = await workflows.findPurchaseOrderProgress(purchaseOrderId);
-  const task = snapshot?.tasks.find((candidate) => candidate.stageKey === stageKey);
+  const task = snapshot?.tasks.find(
+    (candidate) => candidate.stageKey === stageKey,
+  );
   if (!task?.assigneeUserId) {
     throw new Error(`No assigned task for ${stageKey}`);
   }
@@ -238,7 +245,12 @@ async function fillStage(
             value: textValue(field),
             expectedVersion: field.status.version,
           };
-    await progress.updateField(task.id, field.key, input, actor(task.assigneeUserId));
+    await progress.updateField(
+      task.id,
+      field.key,
+      input,
+      actor(task.assigneeUserId),
+    );
   }
 }
 
@@ -279,7 +291,11 @@ try {
   await seedWorkflowV3(connection.db);
   await provisionWorkflowUsers();
 
-  const full = await createScenario("FULL", "【本地流程测试】全流程完成", 1_000);
+  const full = await createScenario(
+    "FULL",
+    "【本地流程测试】全流程完成",
+    1_000,
+  );
   await decideNoSpecialProcess(full);
   for (const stageKey of [
     "production_order",
@@ -321,7 +337,18 @@ try {
     "shipping",
     "delivery",
   ]) {
-    await fillStage(partialFinal, stageKey, stageKey === "production_order" || stageKey === "yarn_arrival" || stageKey === "accessories_arrival" || stageKey === "sales_samples" || stageKey === "shipping" || stageKey === "delivery" ? 1_000 : 300);
+    await fillStage(
+      partialFinal,
+      stageKey,
+      stageKey === "production_order" ||
+        stageKey === "yarn_arrival" ||
+        stageKey === "accessories_arrival" ||
+        stageKey === "sales_samples" ||
+        stageKey === "shipping" ||
+        stageKey === "delivery"
+        ? 1_000
+        : 300,
+    );
   }
 
   process.stdout.write(

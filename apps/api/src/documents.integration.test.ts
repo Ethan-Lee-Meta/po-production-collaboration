@@ -77,7 +77,7 @@ describeWithDatabase("document generation API", () => {
       publicOrigin: "http://127.0.0.1:4173",
       sessionCookieSecure: false,
       sessionTtlHours: 8,
-  rolePreviewEnabled: false,
+      rolePreviewEnabled: false,
       uploadMaxBytes: 25 * 1024 * 1024,
     };
     storage = new LocalFileStorage(storageRoot);
