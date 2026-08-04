@@ -33,6 +33,16 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
       updatedByName: "管理员",
       value: "PO-100",
     },
+    {
+      fieldKey: "production_order_opened_at",
+      manuallyCompleted: false,
+      numericValue: 0,
+      stageKey: "production_order",
+      state: "ready",
+      updatedAt: null,
+      updatedByName: null,
+      value: 0,
+    },
   ],
   freightMethodOriginal: "Sea",
   freightMethodZh: "海运",
@@ -45,11 +55,21 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
     {
       completedAt: "2026-08-01T00:00:00Z",
       releasedQuantity: 251,
-      roleKey: "sales",
+      roleKey: "administrator",
       sequence: 1,
       stageKey: "po_setup",
-      stageLabel: "营业建档",
+      stageLabel: "PO 建档",
       state: "complete",
+      updatedAt: "2026-08-01T00:00:00Z",
+    },
+    {
+      completedAt: null,
+      releasedQuantity: 0,
+      roleKey: "sales",
+      sequence: 2,
+      stageKey: "production_order",
+      stageLabel: "开生产单",
+      state: "ready",
       updatedAt: "2026-08-01T00:00:00Z",
     },
   ],
@@ -57,7 +77,7 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
 };
 
 describe("progress workbooks", () => {
-  it("writes all V3 fields and a detail sheet for internal progress", async () => {
+  it("matches the three-row V3 layout and leaves untouched fields blank", async () => {
     const generated = await generateProgressWorkbook({
       batchId: "30000000-0000-4000-8000-000000000001",
       dataCutoffAt: "2026-08-02T00:00:00Z",
@@ -67,27 +87,34 @@ describe("progress workbooks", () => {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(Uint8Array.from(generated.buffer).buffer);
 
-    expect(workbook.worksheets.map(({ name }) => name)).toEqual([
-      "完整进度",
-      "状态明细",
-    ]);
-    const summary = workbook.getWorksheet("完整进度");
-    if (!summary) throw new Error("Expected internal summary sheet");
-    expect(summary.columnCount).toBe(71);
-    expect(workbook.getWorksheet("状态明细")?.rowCount).toBe(54);
-    expect(summary.views[0]).toMatchObject({
-      activeCell: "F2",
+    expect(workbook.worksheets.map(({ name }) => name)).toEqual(["表一"]);
+    const sheet = workbook.getWorksheet("表一");
+    if (!sheet) throw new Error("Expected internal progress sheet");
+    expect(sheet.columnCount).toBe(53);
+    expect(sheet.rowCount).toBe(4);
+    expect(sheet.getCell("AD1").text).toBe("特殊工序");
+    expect(sheet.getCell("A2").text).toBe("营业-Jeven");
+    expect(sheet.getCell("A3").text).toBe("图片");
+    expect(sheet.getCell("B4").text).toBe("K1");
+    expect(sheet.getCell("J4").text).toBe("");
+    expect(sheet.views[0]).toMatchObject({
+      activeCell: "G4",
       state: "frozen",
-      topLeftCell: "F2",
-      xSplit: 5,
-      ySplit: 1,
+      topLeftCell: "G4",
+      xSplit: 6,
+      ySplit: 3,
     });
-    expect(summary.getCell("A2").alignment.horizontal).toBe("center");
-    expect(summary.getCell("F2").alignment.horizontal).toBe("left");
-    expect(summary.getCell("A2").border.left?.style).toBe("thin");
+    expect(sheet.getColumn(1).width).toBe(10.625);
+    expect(sheet.getCell("A2").fill).toMatchObject({
+      fgColor: { argb: "FF30C0B4" },
+      pattern: "solid",
+      type: "pattern",
+    });
+    expect(sheet.getCell("A3").border.left?.style).toBe("thin");
+    expect(sheet.getCell("B4").border.left?.style).toBe("thin");
   });
 
-  it("round-trips customer comments using hidden immutable IDs", async () => {
+  it("matches the customer V3 layout and round-trips hidden comment IDs", async () => {
     const batchId = "30000000-0000-4000-8000-000000000001";
     const generated = await generateProgressWorkbook({
       batchId,
@@ -97,26 +124,28 @@ describe("progress workbooks", () => {
     });
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(Uint8Array.from(generated.buffer).buffer);
-    const sheet = workbook.getWorksheet("客户进度");
+    const sheet = workbook.getWorksheet("表二");
     if (!sheet) throw new Error("Expected customer progress sheet");
     expect(sheet.views[0]).toMatchObject({
-      activeCell: "F2",
+      activeCell: "E2",
       state: "frozen",
-      topLeftCell: "F2",
-      xSplit: 5,
+      topLeftCell: "E2",
+      xSplit: 4,
       ySplit: 1,
     });
-    expect(sheet.getRow(2).height ?? 0).toBeGreaterThanOrEqual(50);
-    expect(sheet.getRow(2).height ?? 1000).toBeLessThanOrEqual(72);
+    expect(sheet.getCell("I1").fill).toMatchObject({
+      fgColor: { argb: "FF92D050" },
+      pattern: "solid",
+      type: "pattern",
+    });
+    expect(sheet.getColumn(1).width).toBe(12.125);
     expect(sheet.getColumn(16).hidden).toBe(true);
-    expect(sheet.getCell("B2").alignment.horizontal).toBe("center");
-    expect(sheet.getCell("I2").alignment.horizontal).toBe("left");
-    expect(sheet.getCell("P2").alignment.wrapText).not.toBe(true);
+    expect(sheet.getCell("K2").text).toBe("administrator");
+    expect(sheet.getCell("L2").text).toBe("PO 建档");
     expect(sheet.getCell("B2").border.left?.style).toBe("thin");
-    expect(sheet.getColumn(2).width ?? 0).toBeGreaterThanOrEqual(9);
+
     sheet.getCell("O2").value = "请更新交期";
     const updated = Buffer.from(await workbook.xlsx.writeBuffer());
-
     await expect(parseCustomerCommentsWorkbook(updated)).resolves.toEqual([
       {
         batchId,
