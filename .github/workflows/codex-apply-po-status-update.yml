@@ -1,0 +1,288 @@
+name: Apply PO status update
+
+on:
+  push:
+    branches:
+      - codex/po-readability
+    paths:
+      - .github/workflows/codex-apply-po-status-update.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: codex/po-readability
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Apply workflow and test updates
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path: str, old: str, new: str) -> None:
+              file = Path(path)
+              text = file.read_text()
+              if old not in text:
+                  raise SystemExit(f"Expected source block not found in {path}: {old[:80]!r}")
+              file.write_text(text.replace(old, new, 1))
+
+          replace_once(
+              "packages/database/src/repositories/progress-repository.ts",
+              '''interface ProgressActor extends WorkflowActor {
+            isAdmin: boolean;
+          }
+
+          function activeFields(''',
+              '''interface ProgressActor extends WorkflowActor {
+            isAdmin: boolean;
+          }
+
+          const conditionalStageKeys = new Set([
+            "special_back",
+            "special_front",
+            "special_back_post",
+          ]);
+
+          function activeFields(''',
+          )
+
+          replace_once(
+              "packages/database/src/repositories/progress-repository.ts",
+              '''function isConditionalStage(stageKey: string): boolean {
+            return stageKey === "special_front" || stageKey === "special_back";
+          }
+
+          function conditionalRequired(
+            stageKey: string,
+            decision: typeof specialProcessDecisions.$inferSelect | undefined,
+          ): boolean | undefined {
+            if (!isConditionalStage(stageKey)) {
+              return true;
+            }
+            if (!decision) {
+              return undefined;
+            }
+            return stageKey === "special_front"
+              ? decision.frontRequired
+              : decision.backRequired;
+          }''',
+              '''function isConditionalStage(stageKey: string): boolean {
+            return conditionalStageKeys.has(stageKey);
+          }
+
+          function conditionalRequired(
+            stageKey: string,
+            decision: typeof specialProcessDecisions.$inferSelect | undefined,
+          ): boolean | undefined {
+            if (!isConditionalStage(stageKey)) {
+              return true;
+            }
+            return decision?.required;
+          }''',
+          )
+
+          replace_once(
+              "packages/database/src/repositories/progress-repository.ts",
+              '''      const now = new Date();
+                const [decision] = currentDecision''',
+              '''      const required = input.frontRequired || input.backRequired;
+                const now = new Date();
+                const [decision] = currentDecision''',
+          )
+
+          progress_path = Path("packages/database/src/repositories/progress-repository.ts")
+          progress = progress_path.read_text()
+          progress = progress.replace(
+              '''              required: input.frontRequired || input.backRequired,
+                        frontRequired: input.frontRequired,
+                        backRequired: input.backRequired,''',
+              '''              required,
+                        frontRequired: required,
+                        backRequired: required,''',
+          )
+          if progress.count("frontRequired: required") != 2:
+              raise SystemExit("Expected both special-process persistence branches to be normalized")
+          progress = progress.replace(
+              '''          ? {
+                        frontRequired: currentDecision.frontRequired,''',
+              '''          ? {
+                        required: currentDecision.required,
+                        frontRequired: currentDecision.frontRequired,''',
+              1,
+          )
+          progress = progress.replace(
+              '''        newValue: {
+                      frontRequired: decision.frontRequired,''',
+              '''        newValue: {
+                      required: decision.required,
+                      frontRequired: decision.frontRequired,''',
+              1,
+          )
+          progress_path.write_text(progress)
+
+          replace_once(
+              "packages/database/src/repositories/workflow-repository.ts",
+              '''    const [decision] = await this.database
+                .select({
+                  frontRequired: specialProcessDecisions.frontRequired,''',
+              '''    const [decision] = await this.database
+                .select({
+                  required: specialProcessDecisions.required,
+                  frontRequired: specialProcessDecisions.frontRequired,''',
+          )
+
+          replace_once(
+              "packages/database/src/seeds/workflow-v3.ts",
+              'export const V3_TEMPLATE_VERSION = 1;',
+              'export const V3_TEMPLATE_VERSION = 2;',
+          )
+
+          replace_once(
+              "apps/api/src/progress.integration.test.ts",
+              'expect(activated).toMatchObject({ taskCount: 12, fieldCount: 53 });',
+              'expect(activated).toMatchObject({ taskCount: 13, fieldCount: 53 });',
+          )
+          replace_once(
+              "apps/api/src/progress.integration.test.ts",
+              'expect(completeProgress.json().tasks).toHaveLength(12);',
+              'expect(completeProgress.json().tasks).toHaveLength(13);',
+          )
+
+          test_path = Path(
+              "packages/database/src/repositories/progress-repository.integration.test.ts"
+          )
+          test = test_path.read_text().replace(
+              '    });    const [purchaseOrder] = await connection.db',
+              '    });\n    const [purchaseOrder] = await connection.db',
+          )
+          start = test.index(
+              '  it("skips both special-process branches and continues when none are needed"'
+          )
+          end = test.rindex("\n});")
+          replacement = '''  it("normalizes one special-process choice and opens the three-stage chain", async () => {
+            const backFinishing = await task("back_finishing");
+            await connection.db
+              .update(purchaseOrderStageTasks)
+              .set({ state: "partial", releasedQuantity: 500 })
+              .where(eq(purchaseOrderStageTasks.id, backFinishing.id));
+
+            const decision = await progress.decideSpecialProcess(
+              purchaseOrderId,
+              {
+                expectedVersion: 0,
+                frontRequired: true,
+                backRequired: false,
+              },
+              progressActor("liu_liang"),
+            );
+
+            expect(decision).toMatchObject({
+              required: true,
+              frontRequired: true,
+              backRequired: true,
+            });
+            await expect(task("special_back")).resolves.toMatchObject({
+              state: "ready",
+            });
+            await expect(task("special_front")).resolves.toMatchObject({
+              state: "locked",
+            });
+            await expect(task("special_back_post")).resolves.toMatchObject({
+              state: "locked",
+            });
+          });
+
+          it("skips the complete special-process chain and continues when none are needed", async () => {
+            const backFinishing = await task("back_finishing");
+            await connection.db
+              .update(purchaseOrderStageTasks)
+              .set({ state: "partial", releasedQuantity: 500 })
+              .where(eq(purchaseOrderStageTasks.id, backFinishing.id));
+
+            await progress.decideSpecialProcess(
+              purchaseOrderId,
+              {
+                expectedVersion: 0,
+                frontRequired: false,
+                backRequired: false,
+                reason: "此款不需要特殊工序",
+              },
+              progressActor("liu_liang"),
+            );
+
+            for (const stageKey of [
+              "special_back",
+              "special_front",
+              "special_back_post",
+            ]) {
+              await expect(task(stageKey)).resolves.toMatchObject({
+                state: "skipped",
+                releasedQuantity: 500,
+              });
+            }
+            await expect(task("sales_samples")).resolves.toMatchObject({
+              state: "ready",
+            });
+            const skippedValues = await connection.db
+              .select()
+              .from(statusValues)
+              .where(eq(statusValues.purchaseOrderId, purchaseOrderId));
+            expect(
+              skippedValues
+                .filter((value) =>
+                  ["special_back", "special_front", "special_back_post"].includes(
+                    value.stageKey,
+                  ),
+                )
+                .every((value) => value.state === "skipped"),
+            ).toBe(true);
+          });'''
+          test_path.write_text(test[:start] + replacement + test[end:])
+          PY
+
+      - name: Format workspace
+        run: pnpm exec biome format --write .
+
+      - name: Verify workspace
+        run: pnpm check
+
+      - name: Publish applied changes
+        shell: bash
+        run: |
+          rm .github/workflows/codex-apply-po-status-update.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "complete special process and status update changes"
+          git push origin HEAD:codex/po-readability
