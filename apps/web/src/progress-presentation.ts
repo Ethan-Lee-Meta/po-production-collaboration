@@ -172,5 +172,7 @@ function refreshPresentation(): void {
 installStyles();
 const observer = new MutationObserver(() => refreshPresentation());
 observer.observe(document.body, { childList: true, subtree: true });
-window.addEventListener("hashchange", () => window.setTimeout(refreshPresentation));
+window.addEventListener("hashchange", () =>
+  window.setTimeout(refreshPresentation),
+);
 refreshPresentation();
