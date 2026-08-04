@@ -16,6 +16,12 @@ function statusClass(state) {
   return `status-${state || "ready"}`;
 }
 
+function booleanDraft(field) {
+  if (field.status?.value === true) return true;
+  if (field.status?.value === false) return false;
+  return null;
+}
+
 Page({
   data: {
     taskId: "",
@@ -55,7 +61,7 @@ Page({
             field.type === "number"
               ? ""
               : field.type === "boolean"
-                ? field.status?.value === true
+                ? booleanDraft(field)
                 : (field.status?.value ?? ""),
           inputType: fieldInputType(field),
           updating: false,
