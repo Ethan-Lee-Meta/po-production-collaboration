@@ -1,39 +1,85 @@
 <view class="po-progress-page">
-  <view wx:if="{{loading}}" class="empty">正在读取完整进度...</view>
+  <view wx:if="{{loading && !purchaseOrder}}" class="empty">正在读取完整进度...</view>
   <text wx:elif="{{error && !purchaseOrder}}" class="error-line page-error">{{error}}</text>
   <block wx:elif="{{purchaseOrder}}">
     <view class="po-progress-head">
-      <view class="customer-line"><text>{{purchaseOrder.customerCode}}</text><text>{{purchaseOrder.customerName}}</text></view>
+      <view class="customer-line">
+        <text>{{purchaseOrder.customerCode}}</text>
+        <text>{{purchaseOrder.customerName}}</text>
+      </view>
       <text class="po-batch">{{purchaseOrder.batchNumber}} · {{purchaseOrder.poNumber}}</text>
       <text class="po-desc">{{purchaseOrder.descriptionZh}}</text>
       <text class="po-context">{{purchaseOrder.customerStyle}} · {{purchaseOrder.colorZh}} · {{purchaseOrder.destinationCountry}}</text>
-      <view class="po-numbers"><view><text>订单</text><text>{{purchaseOrder.orderedQuantity}}</text></view><view><text>出货</text><text>{{purchaseOrder.exFactoryDate}}</text></view><view><text>状态</text><text>{{purchaseOrder.stateLabel}}</text></view></view>
+      <view class="po-numbers">
+        <view><text>订单</text><text>{{purchaseOrder.orderedQuantity}}</text></view>
+        <view><text>出货</text><text>{{purchaseOrder.exFactoryDate}}</text></view>
+        <view><text>状态</text><text>{{purchaseOrder.stateLabel}}</text></view>
+      </view>
     </view>
 
-    <view wx:if="{{noWorkflow}}" class="no-workflow"><text>尚未激活生产流程</text><text>由管理员在网页版确认 PO 后激活 V3 流程。</text></view>
+    <view wx:if="{{noWorkflow}}" class="no-workflow">
+      <text>尚未激活生产流程</text>
+      <text>由管理员在网页版确认 PO 后激活 V3 流程。</text>
+    </view>
     <block wx:else>
-      <view class="progress-count"><text>12 个生产节点</text><text>{{fieldCount}} 个原表状态</text></view>
+      <view class="progress-count">
+        <text>{{taskCount}} 个生产阶段</text>
+        <text>{{fieldCount}} 个原表状态</text>
+      </view>
+
+      <view class="decision-summary {{decision ? (specialRequired ? 'required' : 'skipped') : 'pending'}}">
+        <view>
+          <text>特殊工序</text>
+          <text>{{decisionLabel}}</text>
+        </view>
+        <text wx:if="{{decision && decision.decidedAt}}">{{decisionUpdatedLabel}}</text>
+      </view>
 
       <view wx:if="{{canDecide}}" class="decision-panel">
         <text class="eyebrow">SPECIAL PROCESS</text>
         <text class="decision-title">特殊工序决定</text>
-        <view><text>埋夹 02（分配前整）</text><switch color="#173a40" checked="{{frontRequired}}" bindchange="setFrontRequired" /></view>
-        <view><text>其他特殊工序（分配后整）</text><switch color="#173a40" checked="{{backRequired}}" bindchange="setBackRequired" /></view>
-        <textarea value="{{decisionReason}}" maxlength="1000" placeholder="说明（不需要时必填）" bindinput="bindDecisionReason" />
-        <button loading="{{savingDecision}}" bindtap="saveDecision">保存特殊工序决定</button>
+        <text class="decision-copy">只保留一个选择。选择“需要”后，后整特殊前段 → 埋夹 02 → 后整特殊后段将按顺序全部启用。</text>
+        <view class="decision-switch">
+          <view>
+            <text>需要特殊工序</text>
+            <text>{{specialRequired ? '三个阶段全部启用' : '三个阶段全部跳过'}}</text>
+          </view>
+          <switch color="#173a40" checked="{{specialRequired}}" bindchange="setSpecialRequired" />
+        </view>
+        <textarea
+          value="{{decisionReason}}"
+          maxlength="1000"
+          placeholder="决定说明（选择不需要时必填）"
+          bindinput="bindDecisionReason"
+        />
+        <button loading="{{savingDecision}}" disabled="{{savingDecision}}" bindtap="saveDecision">保存特殊工序决定</button>
       </view>
 
       <view class="stage-list">
         <view wx:for="{{tasks}}" wx:key="id" class="stage-card state-{{item.state}}">
           <button class="stage-head" data-sequence="{{item.sequence}}" bindtap="toggleStage">
             <text class="stage-index">{{item.sequence}}</text>
-            <view><text>{{item.stageLabel}}</text><text>{{item.assigneeName || '未分配'}} · {{item.stateLabel}}</text></view>
-            <view><text>{{item.releasedQuantity}} / {{item.orderedQuantity}}</text><text>{{expandedSequence === item.sequence ? '收起' : '展开'}}</text></view>
+            <view>
+              <text>{{item.stageLabel}}</text>
+              <text>{{item.assigneeName || '未分配'}} · {{item.stateLabel}}</text>
+            </view>
+            <view>
+              <text>{{item.releasedQuantity}} / {{item.orderedQuantity}}</text>
+              <text>{{expandedSequence === item.sequence ? '收起' : '展开'}}</text>
+            </view>
           </button>
           <view wx:if="{{expandedSequence === item.sequence}}" class="status-list">
-            <view wx:for="{{item.fields}}" wx:for-item="field" wx:key="key" class="status-row {{field.applicable === false ? 'inactive' : ''}}">
+            <view
+              wx:for="{{item.fields}}"
+              wx:for-item="field"
+              wx:key="key"
+              class="status-row {{field.applicable === false ? 'inactive' : ''}}"
+            >
               <text>{{field.column}}</text>
-              <view><text>{{field.label}}</text><text>{{field.updatedLabel}}</text></view>
+              <view>
+                <text>{{field.label}}</text>
+                <text>{{field.updatedLabel}} · {{field.stateLabel}}</text>
+              </view>
               <text>{{field.displayValue}}</text>
             </view>
           </view>
