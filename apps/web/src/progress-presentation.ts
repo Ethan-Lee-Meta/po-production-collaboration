@@ -122,15 +122,17 @@ function updateQueuePresentation(): void {
   const elapsed = Date.now() - queueFirstSeenAt;
   const delayed = elapsed >= QUEUE_WARNING_AFTER_MS;
 
-  queued.forEach((status) =>
-    setText(status, delayed ? "后台生成服务未响应" : "等待后台文件服务"),
-  );
-  processing.forEach((status) => setText(status, "正在生成文件"));
+  queued.forEach((status) => {
+    setText(status, delayed ? "后台生成服务未响应" : "等待后台文件服务");
+  });
+  processing.forEach((status) => {
+    setText(status, "正在生成文件");
+  });
   section
     .querySelectorAll<HTMLButtonElement>(".generation-list button:disabled")
-    .forEach((button) =>
-      setText(button, delayed ? "请检查 Worker" : "后台处理中"),
-    );
+    .forEach((button) => {
+      setText(button, delayed ? "请检查 Worker" : "后台处理中");
+    });
 
   note.classList.toggle("generation-queue-delayed", delayed);
   setText(
