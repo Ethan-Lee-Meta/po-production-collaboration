@@ -174,6 +174,38 @@ function commentsSummary(purchaseOrder: DocumentPurchaseOrderSnapshot): string {
     .join("\n");
 }
 
+function customerRowValues(
+  purchaseOrder: DocumentPurchaseOrderSnapshot,
+  batchId: string,
+): (string | number)[] {
+  const current = meaningfulCurrentTask(purchaseOrder.tasks);
+  return [
+    nonEmptyText(purchaseOrder.extraData.image),
+    purchaseOrder.batchNumber,
+    purchaseOrder.poNumber,
+    purchaseOrder.customerStyle,
+    purchaseOrder.orderedQuantity,
+    nonEmptyText(purchaseOrder.colorOriginal ?? purchaseOrder.colorZh),
+    nonEmptyText(
+      purchaseOrder.freightMethodOriginal ?? purchaseOrder.freightMethodZh,
+    ),
+    nonEmptyText(purchaseOrder.exFactoryDate),
+    nonEmptyText(
+      purchaseOrder.descriptionOriginal ?? purchaseOrder.descriptionZh,
+    ),
+    progressDescription(purchaseOrder),
+    nonEmptyText(current?.roleKey),
+    nonEmptyText(current?.stageLabel),
+    nonEmptyText(current?.updatedAt),
+    commentsSummary(purchaseOrder),
+    "",
+    batchId,
+    purchaseOrder.customerId,
+    purchaseOrder.id,
+    purchaseOrder.currentVersion,
+  ];
+}
+
 function styleInternalHeaderCell(
   cell: ExcelJS.Cell,
   options: { teal: boolean; blackText?: boolean },
@@ -300,6 +332,18 @@ function styleCustomerHeader(sheet: ExcelJS.Worksheet): void {
   }
 }
 
+function addCustomerCompatibilitySheet(
+  workbook: ExcelJS.Workbook,
+  input: GenerateProgressWorkbookInput,
+): void {
+  const sheet = workbook.addWorksheet("客户进度");
+  sheet.state = "veryHidden";
+  sheet.addRow([...CUSTOMER_HEADERS]);
+  for (const purchaseOrder of input.purchaseOrders) {
+    sheet.addRow(customerRowValues(purchaseOrder, input.batchId));
+  }
+}
+
 function addCustomerProgress(
   workbook: ExcelJS.Workbook,
   input: GenerateProgressWorkbookInput,
@@ -325,32 +369,7 @@ function addCustomerProgress(
   styleCustomerHeader(sheet);
 
   for (const purchaseOrder of input.purchaseOrders) {
-    const current = meaningfulCurrentTask(purchaseOrder.tasks);
-    const row = sheet.addRow([
-      nonEmptyText(purchaseOrder.extraData.image),
-      purchaseOrder.batchNumber,
-      purchaseOrder.poNumber,
-      purchaseOrder.customerStyle,
-      purchaseOrder.orderedQuantity,
-      nonEmptyText(purchaseOrder.colorOriginal ?? purchaseOrder.colorZh),
-      nonEmptyText(
-        purchaseOrder.freightMethodOriginal ?? purchaseOrder.freightMethodZh,
-      ),
-      nonEmptyText(purchaseOrder.exFactoryDate),
-      nonEmptyText(
-        purchaseOrder.descriptionOriginal ?? purchaseOrder.descriptionZh,
-      ),
-      progressDescription(purchaseOrder),
-      nonEmptyText(current?.roleKey),
-      nonEmptyText(current?.stageLabel),
-      nonEmptyText(current?.updatedAt),
-      commentsSummary(purchaseOrder),
-      "",
-      input.batchId,
-      purchaseOrder.customerId,
-      purchaseOrder.id,
-      purchaseOrder.currentVersion,
-    ]);
+    const row = sheet.addRow(customerRowValues(purchaseOrder, input.batchId));
     row.height = 56;
     for (let column = 1; column <= CUSTOMER_HEADERS.length; column += 1) {
       styleDataCell(row.getCell(column), [9, 10, 14, 15].includes(column));
@@ -364,6 +383,7 @@ function addCustomerProgress(
     sheet.getColumn(column).hidden = true;
     sheet.getColumn(column).width = 3;
   }
+  addCustomerCompatibilitySheet(workbook, input);
 }
 
 export async function generateProgressWorkbook(
