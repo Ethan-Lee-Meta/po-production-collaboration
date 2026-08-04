@@ -10,11 +10,13 @@ Page({
     purchaseOrderId: "",
     purchaseOrder: null,
     tasks: [],
+    taskCount: 0,
     fieldCount: 0,
     decision: null,
+    decisionLabel: "尚未决定",
+    decisionUpdatedLabel: "",
     canDecide: false,
-    frontRequired: false,
-    backRequired: false,
+    specialRequired: false,
     decisionReason: "",
     expandedSequence: 0,
     noWorkflow: false,
@@ -54,28 +56,50 @@ Page({
           fields: task.fields.map((field) => ({
             ...field,
             displayValue: statusValue(field),
+            stateLabel:
+              progressStateLabels[field.status?.state] ||
+              field.status?.state ||
+              "未开始",
             updatedLabel: field.status?.updatedAt
-              ? field.status.updatedAt.slice(5, 16).replace("T", " ")
+              ? field.status.updatedAt.slice(0, 16).replace("T", " ")
               : "尚未更新",
           })),
         }));
         const decision = progress.specialProcessDecision;
+        const specialRequired = Boolean(
+          decision?.required ||
+            decision?.frontRequired ||
+            decision?.backRequired,
+        );
         const current = tasks.find((task) =>
           ["ready", "partial"].includes(task.state),
         );
         this.setData({
           tasks,
+          taskCount: tasks.length,
           fieldCount: tasks.reduce((sum, task) => sum + task.fields.length, 0),
           decision,
+          decisionLabel: decision
+            ? specialRequired
+              ? "需要：三个特殊工序阶段全部启用"
+              : "不需要：三个特殊工序阶段全部跳过"
+            : "尚未决定",
+          decisionUpdatedLabel: decision?.decidedAt
+            ? decision.decidedAt.slice(0, 16).replace("T", " ")
+            : "",
           canDecide: Boolean(progress.canDecideSpecialProcess),
-          frontRequired: decision?.frontRequired || false,
-          backRequired: decision?.backRequired || false,
+          specialRequired,
           decisionReason: decision?.reason || "",
           expandedSequence: current?.sequence || 1,
         });
       } catch (error) {
         if (error.statusCode === 404) {
-          this.setData({ noWorkflow: true, tasks: [], fieldCount: 0 });
+          this.setData({
+            noWorkflow: true,
+            tasks: [],
+            taskCount: 0,
+            fieldCount: 0,
+          });
         } else {
           throw error;
         }
@@ -94,12 +118,8 @@ Page({
     });
   },
 
-  setFrontRequired(event) {
-    this.setData({ frontRequired: event.detail.value });
-  },
-
-  setBackRequired(event) {
-    this.setData({ backRequired: event.detail.value });
+  setSpecialRequired(event) {
+    this.setData({ specialRequired: event.detail.value });
   },
 
   bindDecisionReason(event) {
@@ -109,14 +129,16 @@ Page({
   async saveDecision() {
     if (this.data.savingDecision) return;
     const reason = this.data.decisionReason.trim();
-    if (!this.data.frontRequired && !this.data.backRequired && !reason) {
+    if (!this.data.specialRequired && !reason) {
       wx.showToast({ title: "不需要特殊工序时请填写说明", icon: "none" });
       return;
     }
     const confirmed = await new Promise((resolve) => {
       wx.showModal({
         title: "确认特殊工序",
-        content: `埋夹 02：${this.data.frontRequired ? "需要" : "不需要"}；其他特殊工序：${this.data.backRequired ? "需要" : "不需要"}`,
+        content: this.data.specialRequired
+          ? "确认需要特殊工序？后整特殊前段、埋夹 02、后整特殊后段将按顺序全部启用。"
+          : "确认不需要特殊工序？上述三个阶段将全部跳过。",
         success: (result) => resolve(result.confirm),
       });
     });
@@ -127,15 +149,24 @@ Page({
         `/purchase-orders/${this.data.purchaseOrderId}/special-process-decision`,
         {
           expectedVersion: this.data.decision?.version || 0,
-          frontRequired: this.data.frontRequired,
-          backRequired: this.data.backRequired,
+          frontRequired: this.data.specialRequired,
+          backRequired: this.data.specialRequired,
           ...(reason ? { reason } : {}),
         },
       );
-      wx.showToast({ title: "决定已保存", icon: "success" });
       await this.loadProgress();
+      wx.showToast({ title: "特殊工序决定已更新", icon: "success" });
     } catch (error) {
-      this.setData({ error: error.message });
+      if (error.code === "CONFLICT") {
+        wx.showModal({
+          title: "流程状态已变化",
+          content: "特殊工序决定可能已被更新或流程已经进入特殊工序，请刷新后确认。",
+          showCancel: false,
+          success: () => this.loadProgress(),
+        });
+      } else {
+        this.setData({ error: error.message });
+      }
     } finally {
       this.setData({ savingDecision: false });
     }
