@@ -1,7 +1,8 @@
-import { V3_FIELDS, V3_STAGES } from "@po-flow/contracts";
+import { V3_FIELDS } from "@po-flow/contracts";
 import ExcelJS from "exceljs";
 
 import type {
+  DocumentFieldSnapshot,
   DocumentPurchaseOrderSnapshot,
   DocumentTaskSnapshot,
   GeneratedWorkbook,
@@ -12,46 +13,154 @@ const XLSX_MEDIA_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 const COLORS = {
-  amber: "FFE4B25C",
-  cream: "FFF7F3E9",
-  green: "FF123D3B",
-  line: "FFD8D2C4",
-  mint: "FFDDECE5",
+  black: "FF000000",
+  customerGreen: "FF92D050",
+  internalTeal: "FF30C0B4",
   white: "FFFFFFFF",
 };
 
-function valueForWorkbook(value: unknown): string | number | boolean {
-  if (value === null || value === undefined) return "";
-  if (["string", "number", "boolean"].includes(typeof value)) {
-    return value as string | number | boolean;
-  }
-  return JSON.stringify(value);
+const INTERNAL_COLUMN_WIDTHS = [
+  10.625, 10.625, 10.625, 10.625, 10.625, 10.625, 10.625, 10.625,
+  12.875, 12.875, 12.875, 10.875, 10.875, 11.375, 11.375, 11.375,
+  11.375, 11.375, 11.375, 11.375, 11.375, 12.875, 11.375, 9.375, 9.375,
+  9.375, 9.375, 9.375, 9.375, 16.375, 16.375, 7.625, 7.625, 7.625,
+  15.625, 17.125, 17.125, 11.375, 11.375, 7.625, 7.625, 7.625, 7.625,
+  7.625, 7.625, 9.5, 9.5, 9.5, 15, 13.875, 8.875, 12.25, 8.875,
+] as const;
+
+const CUSTOMER_HEADERS = [
+  "Image",
+  "Factory No.",
+  "PO No.",
+  "ITEM No.",
+  "QTY",
+  "Color",
+  "SEA/AIR",
+  "XF DATE",
+  "Description",
+  "Current Progress",
+  "Current Role",
+  "Current Node",
+  "Last Updated",
+  "Comments Summary",
+  "New Comments",
+  "__Export Batch ID",
+  "__Customer ID",
+  "__PO ID",
+  "__PO Version",
+] as const;
+
+const CUSTOMER_COLUMN_WIDTHS = [
+  12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125,
+  12.125, 16.125, 12, 12.5, 12.375, 20, 15.125,
+] as const;
+
+const EMPTY_PROGRESS_TEXT = new Set([
+  "",
+  "0",
+  "--",
+  "未分配",
+  "未决定",
+  "未激活",
+  "等待上游",
+]);
+
+const THIN_BLACK_BORDER: Partial<ExcelJS.Borders> = {
+  bottom: { style: "thin", color: { argb: COLORS.black } },
+  left: { style: "thin", color: { argb: COLORS.black } },
+  right: { style: "thin", color: { argb: COLORS.black } },
+  top: { style: "thin", color: { argb: COLORS.black } },
+};
+
+function fill(color: string): ExcelJS.FillPattern {
+  return {
+    fgColor: { argb: color },
+    pattern: "solid",
+    type: "pattern",
+  };
 }
 
 function fieldMap(purchaseOrder: DocumentPurchaseOrderSnapshot) {
   return new Map(purchaseOrder.fields.map((field) => [field.fieldKey, field]));
 }
 
-function currentTask(
+function nonEmptyText(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  const text = typeof value === "string" ? value.trim() : String(value);
+  return EMPTY_PROGRESS_TEXT.has(text) ? "" : text;
+}
+
+function workbookFieldValue(
+  field: DocumentFieldSnapshot | undefined,
+): string | number {
+  if (!field) return "";
+  const untouched =
+    field.updatedAt === null && ["locked", "ready"].includes(field.state);
+  if (untouched) return "";
+  if (typeof field.value === "boolean") {
+    if (field.value) return "完成";
+    return field.updatedAt ? "未完成" : "";
+  }
+  if (typeof field.value === "number") {
+    return field.value === 0 && !field.updatedAt ? "" : field.value;
+  }
+  if (field.value === null || field.value === undefined) {
+    if (field.numericValue === null || field.numericValue === 0) return "";
+    return field.numericValue;
+  }
+  if (typeof field.value === "string") return nonEmptyText(field.value);
+  return JSON.stringify(field.value);
+}
+
+function baseFieldValue(
+  purchaseOrder: DocumentPurchaseOrderSnapshot,
+  key: string,
+): string | number {
+  const values: Record<string, string | number> = {
+    color: nonEmptyText(purchaseOrder.colorOriginal ?? purchaseOrder.colorZh),
+    ex_factory_date: nonEmptyText(purchaseOrder.exFactoryDate),
+    factory_number: nonEmptyText(purchaseOrder.batchNumber),
+    freight_method: nonEmptyText(
+      purchaseOrder.freightMethodOriginal ?? purchaseOrder.freightMethodZh,
+    ),
+    image: nonEmptyText(purchaseOrder.extraData.image),
+    item_number: nonEmptyText(purchaseOrder.customerStyle),
+    order_quantity: purchaseOrder.orderedQuantity,
+    order_received_at: nonEmptyText(purchaseOrder.orderDate),
+    po_number: nonEmptyText(purchaseOrder.poNumber),
+  };
+  return values[key] ?? "";
+}
+
+function internalFieldValue(
+  purchaseOrder: DocumentPurchaseOrderSnapshot,
+  fieldKey: string,
+): string | number {
+  const recorded = workbookFieldValue(fieldMap(purchaseOrder).get(fieldKey));
+  if (recorded !== "") return recorded;
+  return baseFieldValue(purchaseOrder, fieldKey);
+}
+
+function meaningfulCurrentTask(
   tasks: readonly DocumentTaskSnapshot[],
 ): DocumentTaskSnapshot | undefined {
-  return (
-    tasks.find((task) => ["ready", "partial"].includes(task.state)) ??
-    tasks.find((task) => task.state === "locked") ??
-    tasks.at(-1)
-  );
+  const partial = tasks.find((task) => task.state === "partial");
+  if (partial) return partial;
+  return [...tasks]
+    .filter((task) => ["complete", "closed"].includes(task.state))
+    .sort((left, right) => right.sequence - left.sequence)[0];
 }
 
 function progressDescription(
   purchaseOrder: DocumentPurchaseOrderSnapshot,
 ): string {
-  if (purchaseOrder.tasks.length === 0) return "生产流程未激活";
   const completedTasks = purchaseOrder.tasks.filter((task) =>
     ["complete", "closed", "skipped"].includes(task.state),
   ).length;
   const completedFields = purchaseOrder.fields.filter((field) =>
     ["complete", "closed", "skipped"].includes(field.state),
   ).length;
+  if (completedTasks === 0 && completedFields === 0) return "";
   return `${completedTasks}/${purchaseOrder.tasks.length} 个节点完成；${completedFields}/${purchaseOrder.fields.length} 个小状态完成`;
 }
 
@@ -65,308 +174,176 @@ function commentsSummary(purchaseOrder: DocumentPurchaseOrderSnapshot): string {
     .join("\n");
 }
 
-function styleHeader(row: ExcelJS.Row): void {
-  row.height = 28;
-  row.eachCell((cell) => {
-    cell.font = { bold: true, color: { argb: COLORS.white }, size: 10 };
-    cell.fill = {
-      type: "pattern",
-      pattern: "solid",
-      fgColor: { argb: COLORS.green },
+function styleInternalHeaderCell(
+  cell: ExcelJS.Cell,
+  options: { teal: boolean; blackText?: boolean },
+): void {
+  cell.fill = fill(options.teal ? COLORS.internalTeal : COLORS.white);
+  cell.font = {
+    bold: true,
+    color: { argb: options.blackText ? COLORS.black : COLORS.white },
+    name: "Arial",
+    size: 10,
+  };
+  cell.alignment = {
+    horizontal: "center",
+    vertical: "middle",
+    wrapText: true,
+  };
+  cell.border = THIN_BLACK_BORDER;
+}
+
+function styleDataCell(cell: ExcelJS.Cell, leftAligned = false): void {
+  cell.font = { color: { argb: COLORS.black }, name: "Arial", size: 9 };
+  cell.alignment = {
+    horizontal: leftAligned ? "left" : "center",
+    vertical: "middle",
+    wrapText: leftAligned,
+  };
+  cell.border = THIN_BLACK_BORDER;
+}
+
+function addInternalProgress(
+  workbook: ExcelJS.Workbook,
+  input: GenerateProgressWorkbookInput,
+): void {
+  const sheet = workbook.addWorksheet("表一");
+  sheet.views = [
+    {
+      activeCell: "G4",
+      state: "frozen",
+      topLeftCell: "G4",
+      xSplit: 6,
+      ySplit: 3,
+    },
+  ];
+  sheet.pageSetup = {
+    fitToPage: true,
+    fitToWidth: 1,
+    orientation: "landscape",
+    paperSize: 9,
+  };
+  sheet.pageSetup.printTitlesRow = "1:3";
+
+  sheet.mergeCells("AD1:AS1");
+  sheet.getCell("AD1").value = "特殊工序";
+
+  const roleGroups = [
+    ["A2:I2", "营业-Jeven"],
+    ["J2", "营业-刘良"],
+    ["K2", "毛仓-薛旺革"],
+    ["L2:O2", "前整-彭加伟-单号"],
+    ["P2:S2", "前整-柯小君-双号"],
+    ["T2:U2", "后整/洪总"],
+    ["V2", "辅料/唐德兵"],
+    ["W2:AC2", "后整/洪总"],
+    ["AD2", "前整-彭加伟-单号"],
+    ["AE2", "前整-柯小君-双号"],
+    ["AF2:AS2", "后整/洪总"],
+    ["AT2:AX2", "营业-刘良"],
+    ["AY2:AZ2", "船务-lisa"],
+    ["BA2", "洪总"],
+  ] as const;
+  for (const [range, label] of roleGroups) {
+    if (range.includes(":")) sheet.mergeCells(range);
+    sheet.getCell(range.split(":")[0] ?? range).value = label;
+  }
+
+  V3_FIELDS.forEach((field, index) => {
+    sheet.getCell(3, index + 1).value = field.label;
+  });
+
+  sheet.getRow(1).height = 35;
+  sheet.getRow(2).height = 34;
+  sheet.getRow(3).height = 30;
+  for (let column = 1; column <= V3_FIELDS.length; column += 1) {
+    styleInternalHeaderCell(sheet.getCell(1, column), {
+      blackText: true,
+      teal: false,
+    });
+    styleInternalHeaderCell(sheet.getCell(2, column), { teal: true });
+    styleInternalHeaderCell(sheet.getCell(3, column), { teal: true });
+    sheet.getColumn(column).width = INTERNAL_COLUMN_WIDTHS[column - 1] ?? 10;
+  }
+
+  for (const purchaseOrder of input.purchaseOrders) {
+    const row = sheet.addRow(
+      V3_FIELDS.map((field) => internalFieldValue(purchaseOrder, field.key)),
+    );
+    row.height = 27;
+    for (let column = 1; column <= V3_FIELDS.length; column += 1) {
+      styleDataCell(row.getCell(column));
+    }
+  }
+}
+
+function styleCustomerHeader(sheet: ExcelJS.Worksheet): void {
+  const row = sheet.getRow(1);
+  row.height = 30;
+  for (let column = 1; column <= CUSTOMER_HEADERS.length; column += 1) {
+    const cell = row.getCell(column);
+    cell.font = {
+      bold: true,
+      color: { argb: COLORS.black },
+      name: "Arial",
+      size: 10,
     };
+    cell.fill = fill(
+      column >= 9 && column <= 15 ? COLORS.customerGreen : COLORS.white,
+    );
     cell.alignment = {
       horizontal: "center",
       vertical: "middle",
       wrapText: true,
     };
-    cell.border = {
-      top: { style: "thin", color: { argb: COLORS.line } },
-      bottom: { style: "thin", color: { argb: COLORS.line } },
-      left: { style: "thin", color: { argb: COLORS.line } },
-      right: { style: "thin", color: { argb: COLORS.line } },
-    };
-  });
-}
-
-interface DataSheetStyleOptions {
-  autoFilterLastColumn?: number;
-  descriptionColumns?: readonly number[];
-  hiddenColumns?: readonly number[];
-  imageColumn?: number;
-}
-
-function displayText(value: ExcelJS.CellValue): string {
-  if (value === null || value === undefined) return "";
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-}
-
-function styleDataSheet(
-  sheet: ExcelJS.Worksheet,
-  options: DataSheetStyleOptions = {},
-): void {
-  const descriptionColumns = new Set(options.descriptionColumns ?? []);
-  const hiddenColumns = new Set(options.hiddenColumns ?? []);
-  const autoFilterLastColumn =
-    options.autoFilterLastColumn ?? Math.max(1, sheet.columnCount);
-  sheet.views = [
-    {
-      activeCell: "F2",
-      state: "frozen",
-      topLeftCell: "F2",
-      xSplit: 5,
-      ySplit: 1,
-    },
-  ];
-  sheet.autoFilter = {
-    from: "A1",
-    to: sheet.getCell(1, autoFilterLastColumn).address,
-  };
-  styleHeader(sheet.getRow(1));
-
-  for (const columnNumber of hiddenColumns) {
-    const column = sheet.getColumn(columnNumber);
-    column.hidden = true;
-    column.width = 3;
+    cell.border = THIN_BLACK_BORDER;
   }
-
-  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
-    const row = sheet.getRow(rowNumber);
-    let descriptionLines = 1;
-    for (const columnNumber of descriptionColumns) {
-      const value = displayText(row.getCell(columnNumber).value);
-      const lines = value
-        .split(/\r?\n/)
-        .reduce(
-          (total, line) => total + Math.max(1, Math.ceil(line.length / 42)),
-          0,
-        );
-      descriptionLines = Math.max(descriptionLines, lines);
-    }
-    row.height = Math.min(
-      72,
-      Math.max(options.imageColumn ? 50 : 22, 18 + (descriptionLines - 1) * 14),
-    );
-    row.eachCell({ includeEmpty: false }, (cell, columnNumber) => {
-      const text = displayText(cell.value);
-      if (!text) return;
-      const isDescription = descriptionColumns.has(columnNumber);
-      cell.alignment = {
-        horizontal: isDescription ? "left" : "center",
-        vertical: "middle",
-        wrapText: isDescription,
-      };
-      cell.border = {
-        top: { style: "thin", color: { argb: COLORS.line } },
-        bottom: { style: "thin", color: { argb: COLORS.line } },
-        left: { style: "thin", color: { argb: COLORS.line } },
-        right: { style: "thin", color: { argb: COLORS.line } },
-      };
-      if (rowNumber % 2 === 0) {
-        cell.fill = {
-          type: "pattern",
-          pattern: "solid",
-          fgColor: { argb: COLORS.cream },
-        };
-      }
-    });
-  }
-
-  for (
-    let columnNumber = 1;
-    columnNumber <= sheet.columnCount;
-    columnNumber += 1
-  ) {
-    if (hiddenColumns.has(columnNumber)) continue;
-    if (columnNumber === options.imageColumn) {
-      sheet.getColumn(columnNumber).width = 12;
-      continue;
-    }
-    let longest = 0;
-    for (let rowNumber = 1; rowNumber <= sheet.rowCount; rowNumber += 1) {
-      const text = displayText(sheet.getCell(rowNumber, columnNumber).value);
-      const longestLine = Math.max(
-        0,
-        ...text.split(/\r?\n/).map((line) => line.length),
-      );
-      longest = Math.max(longest, longestLine);
-    }
-    const maximum = descriptionColumns.has(columnNumber) ? 42 : 22;
-    sheet.getColumn(columnNumber).width = Math.min(
-      maximum,
-      Math.max(9, longest + 2),
-    );
-  }
-}
-
-function addInternalSummary(
-  workbook: ExcelJS.Workbook,
-  input: GenerateProgressWorkbookInput,
-): void {
-  const sheet = workbook.addWorksheet("完整进度");
-  const baseHeaders = [
-    "客户代码",
-    "客户名称",
-    "批号",
-    "PO号",
-    "客款号",
-    "中文款式描述",
-    "原始款式描述",
-    "中文颜色",
-    "目的国家",
-    "出货方式",
-    "订单日期",
-    "出厂日期",
-    "订单数量",
-    "PO状态",
-    "当前角色",
-    "当前节点",
-    "当前进度",
-    "最后更新",
-  ];
-  sheet.addRow([
-    ...baseHeaders,
-    ...V3_FIELDS.map((field) => `${field.column} ${field.label}`),
-  ]);
-  for (const purchaseOrder of input.purchaseOrders) {
-    const current = currentTask(purchaseOrder.tasks);
-    const values = fieldMap(purchaseOrder);
-    sheet.addRow([
-      purchaseOrder.customerCode,
-      purchaseOrder.customerName,
-      purchaseOrder.batchNumber,
-      purchaseOrder.poNumber,
-      purchaseOrder.customerStyle,
-      purchaseOrder.descriptionZh,
-      purchaseOrder.descriptionOriginal ?? "",
-      purchaseOrder.colorZh,
-      purchaseOrder.destinationCountry,
-      purchaseOrder.freightMethodZh ??
-        purchaseOrder.freightMethodOriginal ??
-        "",
-      purchaseOrder.orderDate,
-      purchaseOrder.exFactoryDate,
-      purchaseOrder.orderedQuantity,
-      purchaseOrder.state,
-      current?.roleKey ?? "",
-      current?.stageLabel ?? "未激活",
-      progressDescription(purchaseOrder),
-      current?.updatedAt ?? purchaseOrder.updatedAt,
-      ...V3_FIELDS.map((field) =>
-        valueForWorkbook(values.get(field.key)?.value),
-      ),
-    ]);
-  }
-  styleDataSheet(sheet, {
-    descriptionColumns: [6, 7],
-  });
-}
-
-function addInternalDetail(
-  workbook: ExcelJS.Workbook,
-  input: GenerateProgressWorkbookInput,
-): void {
-  const sheet = workbook.addWorksheet("状态明细");
-  sheet.addRow([
-    "客户代码",
-    "批号",
-    "PO号",
-    "节点序号",
-    "角色",
-    "节点",
-    "列号",
-    "小状态",
-    "类型",
-    "当前值",
-    "状态",
-    "手动完成",
-    "更新时间",
-    "更新人",
-  ]);
-  const definitionByKey = new Map(V3_FIELDS.map((field) => [field.key, field]));
-  const stageByKey = new Map<string, (typeof V3_STAGES)[number]>(
-    V3_STAGES.map((stage) => [stage.key, stage]),
-  );
-  for (const purchaseOrder of input.purchaseOrders) {
-    const values = fieldMap(purchaseOrder);
-    for (const definition of V3_FIELDS) {
-      const value = values.get(definition.key);
-      const stage = stageByKey.get(definition.stageKey);
-      sheet.addRow([
-        purchaseOrder.customerCode,
-        purchaseOrder.batchNumber,
-        purchaseOrder.poNumber,
-        stage?.sequence ?? "",
-        stage?.roleKey ?? "",
-        stage?.label ?? definition.stageKey,
-        definition.column,
-        definition.label,
-        definition.type,
-        valueForWorkbook(value?.value),
-        value?.state ?? "未激活",
-        value?.manuallyCompleted ? "是" : "否",
-        value?.updatedAt ?? "",
-        value?.updatedByName ?? "",
-      ]);
-    }
-    for (const value of purchaseOrder.fields) {
-      if (!definitionByKey.has(value.fieldKey)) {
-        throw new Error(
-          `Unknown workflow field in snapshot: ${value.fieldKey}`,
-        );
-      }
-    }
-  }
-  styleDataSheet(sheet, {
-    descriptionColumns: [],
-  });
 }
 
 function addCustomerProgress(
   workbook: ExcelJS.Workbook,
   input: GenerateProgressWorkbookInput,
 ): void {
-  const sheet = workbook.addWorksheet("客户进度");
-  sheet.addRow([
-    "Image",
-    "Factory No.",
-    "PO No.",
-    "ITEM No.",
-    "QTY",
-    "Color",
-    "SEA/AIR",
-    "XF DATE",
-    "Description",
-    "Current Progress",
-    "Current Role",
-    "Current Node",
-    "Last Updated",
-    "Comments Summary",
-    "New Comments",
-    "__Export Batch ID",
-    "__Customer ID",
-    "__PO ID",
-    "__PO Version",
-  ]);
+  const sheet = workbook.addWorksheet("表二");
+  sheet.views = [
+    {
+      activeCell: "E2",
+      state: "frozen",
+      topLeftCell: "E2",
+      xSplit: 4,
+      ySplit: 1,
+    },
+  ];
+  sheet.pageSetup = {
+    fitToPage: true,
+    fitToWidth: 1,
+    orientation: "landscape",
+    paperSize: 9,
+  };
+  sheet.pageSetup.printTitlesRow = "1:1";
+  sheet.addRow([...CUSTOMER_HEADERS]);
+  styleCustomerHeader(sheet);
+
   for (const purchaseOrder of input.purchaseOrders) {
-    const current = currentTask(purchaseOrder.tasks);
-    sheet.addRow([
-      valueForWorkbook(purchaseOrder.extraData.image),
+    const current = meaningfulCurrentTask(purchaseOrder.tasks);
+    const row = sheet.addRow([
+      nonEmptyText(purchaseOrder.extraData.image),
       purchaseOrder.batchNumber,
       purchaseOrder.poNumber,
       purchaseOrder.customerStyle,
       purchaseOrder.orderedQuantity,
-      purchaseOrder.colorZh,
-      purchaseOrder.freightMethodZh ??
-        purchaseOrder.freightMethodOriginal ??
-        "",
-      purchaseOrder.exFactoryDate,
-      purchaseOrder.descriptionZh,
+      nonEmptyText(purchaseOrder.colorOriginal ?? purchaseOrder.colorZh),
+      nonEmptyText(
+        purchaseOrder.freightMethodOriginal ?? purchaseOrder.freightMethodZh,
+      ),
+      nonEmptyText(purchaseOrder.exFactoryDate),
+      nonEmptyText(
+        purchaseOrder.descriptionOriginal ?? purchaseOrder.descriptionZh,
+      ),
       progressDescription(purchaseOrder),
-      current?.roleKey ?? "",
-      current?.stageLabel ?? "未激活",
-      current?.updatedAt ?? purchaseOrder.updatedAt,
+      nonEmptyText(current?.roleKey),
+      nonEmptyText(current?.stageLabel),
+      nonEmptyText(current?.updatedAt),
       commentsSummary(purchaseOrder),
       "",
       input.batchId,
@@ -374,18 +351,19 @@ function addCustomerProgress(
       purchaseOrder.id,
       purchaseOrder.currentVersion,
     ]);
+    row.height = 56;
+    for (let column = 1; column <= CUSTOMER_HEADERS.length; column += 1) {
+      styleDataCell(row.getCell(column), [9, 10, 14, 15].includes(column));
+    }
   }
-  styleDataSheet(sheet, {
-    autoFilterLastColumn: 15,
-    descriptionColumns: [9, 14, 15],
-    hiddenColumns: [16, 17, 18, 19],
-    imageColumn: 1,
+
+  CUSTOMER_COLUMN_WIDTHS.forEach((width, index) => {
+    sheet.getColumn(index + 1).width = width;
   });
-  sheet.getColumn(15).fill = {
-    type: "pattern",
-    pattern: "solid",
-    fgColor: { argb: COLORS.mint },
-  };
+  for (let column = 16; column <= 19; column += 1) {
+    sheet.getColumn(column).hidden = true;
+    sheet.getColumn(column).width = 3;
+  }
 }
 
 export async function generateProgressWorkbook(
@@ -400,17 +378,19 @@ export async function generateProgressWorkbook(
   ) {
     throw new Error("Customer progress workbooks cannot mix customers.");
   }
+
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "PO Flow";
   workbook.created = new Date(input.dataCutoffAt);
   workbook.modified = new Date(input.dataCutoffAt);
   workbook.properties.date1904 = false;
+
   if (input.templateKey === "internal-progress-v1") {
-    addInternalSummary(workbook, input);
-    addInternalDetail(workbook, input);
+    addInternalProgress(workbook, input);
   } else {
     addCustomerProgress(workbook, input);
   }
+
   const bytes = await workbook.xlsx.writeBuffer({ useStyles: true });
   const date = input.dataCutoffAt.slice(0, 10);
   const prefix =
