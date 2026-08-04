@@ -34,7 +34,7 @@ describe("V3 workflow manifest", () => {
     );
   });
 
-  it("preserves all actual people and the twelve logical stages", () => {
+  it("preserves all actual people and the thirteen logical stages", () => {
     expect(V3_RESPONSIBILITIES.map(({ person }) => person)).toEqual([
       "Jeven",
       "刘良",
@@ -53,14 +53,15 @@ describe("V3 workflow manifest", () => {
       "back_preparation",
       "accessories_arrival",
       "back_finishing",
-      "special_front",
       "special_back",
+      "special_front",
+      "special_back_post",
       "sales_samples",
       "shipping",
       "delivery",
     ]);
     expect(V3_STAGES.map(({ sequence }) => sequence)).toEqual(
-      Array.from({ length: 12 }, (_, index) => index + 1),
+      Array.from({ length: 13 }, (_, index) => index + 1),
     );
   });
 
@@ -79,7 +80,7 @@ describe("V3 workflow manifest", () => {
     });
   });
 
-  it("keeps parity and special-process routing explicit", () => {
+  it("keeps parity and the complete special-process route explicit", () => {
     expect(
       V3_FIELDS.filter(
         ({ stageKey, variant }) =>
@@ -94,7 +95,12 @@ describe("V3 workflow manifest", () => {
     ).toEqual(["P", "Q", "R", "S"]);
     expect(
       V3_STAGES.filter((stage) => "conditional" in stage).map(({ key }) => key),
-    ).toEqual(["special_front", "special_back"]);
+    ).toEqual(["special_back", "special_front", "special_back_post"]);
+    expect(
+      V3_FIELDS.filter(({ stageKey }) => stageKey === "special_back").map(
+        ({ column }) => column,
+      ),
+    ).toEqual(["AF", "AG", "AH", "AI", "AJ", "AK"]);
     expect(
       V3_FIELDS.filter(({ stageKey }) => stageKey === "special_front").map(
         ({ column, variant }) => ({ column, variant }),
@@ -103,6 +109,11 @@ describe("V3 workflow manifest", () => {
       { column: "AD", variant: "odd" },
       { column: "AE", variant: "even" },
     ]);
+    expect(
+      V3_FIELDS.filter(({ stageKey }) => stageKey === "special_back_post").map(
+        ({ column }) => column,
+      ),
+    ).toEqual(["AL", "AM", "AN", "AO", "AP", "AQ", "AR", "AS"]);
   });
 
   it("pins the customer progress export columns", () => {
