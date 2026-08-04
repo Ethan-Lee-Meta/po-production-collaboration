@@ -1,5 +1,5 @@
 <view class="safe-page detail-page">
-  <view wx:if="{{loading}}" class="empty">正在读取任务...</view>
+  <view wx:if="{{loading && !task}}" class="empty">正在读取任务...</view>
   <text wx:elif="{{error && !task}}" class="error-line">{{error}}</text>
   <block wx:elif="{{task}}">
     <view class="po-head">
@@ -7,111 +7,168 @@
         <text>{{task.customerCode}}</text>
         <text>{{task.customerName}}</text>
       </view>
-      <text class="batch">{{task.batchNumber}} · {{task.stageLabel}}</text>
+      <view class="batch-line">
+        <text class="batch">{{task.batchNumber}} · {{task.stageLabel}}</text>
+        <text class="task-state {{'state-' + task.state}}">{{task.stateLabel}}</text>
+      </view>
       <text class="description">{{task.descriptionZh}}</text>
       <text class="po-meta">PO {{task.poNumber}} · {{task.customerStyle}} · {{task.colorZh}}</text>
       <text class="po-meta">{{task.destinationCountry}} · {{task.exFactoryDate}} 出货</text>
     </view>
 
+    <view wx:if="{{lastUpdate}}" class="update-success">
+      <view>
+        <text>{{lastUpdate.title}}</text>
+        <text>{{lastUpdate.message}}</text>
+      </view>
+      <text>{{lastUpdate.releasedQuantity}} / {{lastUpdate.orderedQuantity}}</text>
+    </view>
+
     <view class="release-panel">
-      <text>订单数量</text>
-      <text>{{task.orderedQuantity}}</text>
-      <text>本节点已放行 {{task.releasedQuantity}} 件</text>
+      <view>
+        <text>订单数量</text>
+        <text>{{task.orderedQuantity}}</text>
+      </view>
+      <view>
+        <text>本节点已放行</text>
+        <text>{{task.releasedQuantity}}</text>
+      </view>
+      <view class="release-progress">
+        <view style="width: {{task.progressPercent}}%;"></view>
+      </view>
+      <text class="release-caption">完成度 {{task.progressPercent}}% · 更新后会立即刷新当前状态</text>
     </view>
 
     <view class="field-heading">
-      <text>{{task.stageLabel}} · 全部状态</text>
-      <text>{{fields.length}} 项，可任意顺序更新</text>
+      <view>
+        <text>{{task.stageLabel}} · 状态更新</text>
+        <text>点击一个状态，在当前卡片内展开更新</text>
+      </view>
+      <view class="field-summary">
+        <text>完成 {{fieldSummary.complete}}</text>
+        <text wx:if="{{fieldSummary.partial}}">部分 {{fieldSummary.partial}}</text>
+        <text>待处理 {{fieldSummary.pending}}</text>
+      </view>
+    </view>
+
+    <view wx:if="{{!task.canEdit}}" class="readonly-hint">
+      当前节点不可编辑。可能尚未轮到该节点，或任务未分配给当前账号。
     </view>
 
     <view class="field-list">
-      <view wx:for="{{fields}}" wx:key="key" class="field-card">
-        <view class="field-meta">
-          <text>{{item.column || item.type}}</text>
-          <text>{{item.status.updatedAt || '尚未更新'}}</text>
-        </view>
-        <view class="field-title">
-          <text>{{item.label}}</text>
-          <text wx:if="{{item.required}}">必填</text>
-        </view>
-
-        <view wx:if="{{item.type === 'boolean'}}" class="boolean-actions">
-          <button
-            disabled="{{!task.canEdit || item.updating}}"
-            data-index="{{index}}"
-            data-value="false"
-            bindtap="setBoolean"
-          >未完成</button>
-          <button
-            class="done"
-            disabled="{{!task.canEdit || item.updating}}"
-            data-index="{{index}}"
-            data-value="true"
-            bindtap="setBoolean"
-          >完成</button>
+      <view
+        wx:for="{{fields}}"
+        wx:key="key"
+        class="field-card {{item.statusClass}} {{item.justUpdated ? 'just-updated' : ''}} {{selectedFieldIndex === index ? 'selected' : ''}}"
+      >
+        <view class="field-summary-row" data-index="{{index}}" bindtap="selectField">
+          <view class="field-order">
+            <text>{{item.column || item.type}}</text>
+            <view class="status-dot"></view>
+          </view>
+          <view class="field-main">
+            <view class="field-title">
+              <text>{{item.label}}</text>
+              <text wx:if="{{item.required}}">必填</text>
+            </view>
+            <text class="current-value">当前：{{item.displayValue}}</text>
+            <text class="updated-at">{{item.updatedLabel}}</text>
+          </view>
+          <view class="field-state">
+            <text>{{item.statusLabel}}</text>
+            <text wx:if="{{item.type !== 'image'}}">{{selectedFieldIndex === index ? '收起' : '更新'}}</text>
+          </view>
         </view>
 
-        <view wx:elif="{{item.type === 'image'}}" class="readonly-image">
-          <text>{{item.status.value || '图片由管理员在网页端维护'}}</text>
-        </view>
+        <view wx:if="{{selectedFieldIndex === index}}" class="inline-editor">
+          <view class="editor-heading">
+            <view>
+              <text>更新 {{item.label}}</text>
+              <text wx:if="{{item.type === 'number'}}">填写本次新增数量，系统自动累计</text>
+              <text wx:elif="{{item.type === 'boolean'}}">选择状态后再提交</text>
+              <text wx:else>修改后提交，页面会立即显示新状态</text>
+            </view>
+            <text>{{item.statusLabel}}</text>
+          </view>
 
-        <view wx:elif="{{item.type === 'date'}}" class="field-input-line">
-          <picker
-            mode="date"
-            value="{{item.draft}}"
-            disabled="{{!task.canEdit}}"
-            data-index="{{index}}"
-            bindchange="bindDatePicker"
-          >
-            <view class="date-picker">{{item.draft || '选择日期'}}</view>
-          </picker>
-          <button
-            disabled="{{!task.canEdit || item.updating || !item.draft}}"
-            loading="{{item.updating}}"
-            data-index="{{index}}"
-            bindtap="saveFromButton"
-          >保存</button>
-        </view>
+          <view wx:if="{{item.type === 'boolean'}}" class="boolean-actions">
+            <button
+              class="{{item.draft === false ? 'active pending' : ''}}"
+              disabled="{{!task.canEdit || item.updating}}"
+              data-index="{{index}}"
+              data-value="false"
+              bindtap="setBoolean"
+            >未完成</button>
+            <button
+              class="{{item.draft === true ? 'active done' : ''}}"
+              disabled="{{!task.canEdit || item.updating}}"
+              data-index="{{index}}"
+              data-value="true"
+              bindtap="setBoolean"
+            >完成</button>
+          </view>
 
-        <view wx:else class="field-input-line">
-          <input
-            type="{{item.inputType}}"
-            value="{{item.draft}}"
-            disabled="{{!task.canEdit}}"
-            placeholder="{{item.type === 'number' ? '本次新增' : '请输入' + item.label}}"
-            data-index="{{index}}"
-            bindinput="bindDraft"
-          />
-          <text wx:if="{{item.unit}}">{{item.unit}}</text>
-          <button
-            disabled="{{!task.canEdit || item.updating}}"
-            loading="{{item.updating}}"
-            data-index="{{index}}"
-            bindtap="saveFromButton"
-          >保存</button>
-        </view>
+          <view wx:elif="{{item.type === 'date'}}" class="editor-input-line">
+            <picker
+              mode="date"
+              value="{{item.draft}}"
+              disabled="{{!task.canEdit || item.updating}}"
+              data-index="{{index}}"
+              bindchange="bindDatePicker"
+            >
+              <view class="date-picker">{{item.draft || '选择日期'}}</view>
+            </picker>
+          </view>
 
-        <view wx:if="{{item.type === 'number'}}" class="quantity-foot">
-          <text>累计 {{item.status.numericValue || 0}}</text>
+          <view wx:else class="editor-input-line">
+            <input
+              type="{{item.inputType}}"
+              value="{{item.draft}}"
+              disabled="{{!task.canEdit || item.updating}}"
+              placeholder="{{item.type === 'number' ? '本次新增数量' : '请输入' + item.label}}"
+              data-index="{{index}}"
+              bindinput="bindDraft"
+            />
+            <text wx:if="{{item.unit}}">{{item.unit}}</text>
+          </view>
+
+          <view wx:if="{{item.type === 'number'}}" class="quantity-context">
+            <view><text>当前累计</text><text>{{item.status.numericValue || 0}} {{item.unit || ''}}</text></view>
+            <view><text>订单数量</text><text>{{task.orderedQuantity}} 件</text></view>
+            <view><text>当前放行</text><text>{{task.releasedQuantity}} 件</text></view>
+          </view>
+
+          <label class="editor-note">
+            <text>本次更新备注（选填）</text>
+            <textarea
+              value="{{note}}"
+              maxlength="1000"
+              placeholder="异常、数量差异、工厂名或其他说明"
+              bindinput="bindNote"
+            />
+          </label>
+
+          <view class="editor-actions">
+            <button disabled="{{item.updating}}" bindtap="closeEditor">取消</button>
+            <button
+              class="save"
+              disabled="{{!task.canEdit || item.updating}}"
+              loading="{{item.updating}}"
+              bindtap="saveSelected"
+            >提交更新</button>
+          </view>
+
           <button
-            wx:if="{{task.canEdit}}"
+            wx:if="{{item.type === 'number' && task.canEdit}}"
+            class="manual-complete"
             data-index="{{index}}"
             bindtap="beginManualComplete"
-          >按当前数量完成</button>
+          >实际数量不足，按当前累计数量完成</button>
         </view>
       </view>
     </view>
 
-    <label class="task-note">
-      <text>本次更新备注</text>
-      <textarea
-        value="{{note}}"
-        maxlength="1000"
-        placeholder="异常、数量差异或说明（选填）"
-        bindinput="bindNote"
-      />
-    </label>
-    <text wx:if="{{error}}" class="error-line">{{error}}</text>
+    <text wx:if="{{error}}" class="error-line page-error">{{error}}</text>
   </block>
 </view>
 
@@ -119,7 +176,7 @@
   <view class="manual-modal">
     <text class="eyebrow">MANUAL COMPLETE</text>
     <text class="manual-title">按当前数量完成</text>
-    <text class="manual-copy">实际数量会保留，流程按完整订单量继续放行。请填写原因。</text>
+    <text class="manual-copy">实际累计数量会保留，流程按完整订单量继续放行。此操作必须填写原因。</text>
     <textarea
       value="{{manualReason}}"
       maxlength="1000"
@@ -127,8 +184,13 @@
       bindinput="bindManualReason"
     />
     <view>
-      <button bindtap="cancelManualComplete">取消</button>
-      <button class="confirm" bindtap="confirmManualComplete">确认完成</button>
+      <button disabled="{{manualSaving}}" bindtap="cancelManualComplete">取消</button>
+      <button
+        class="confirm"
+        loading="{{manualSaving}}"
+        disabled="{{manualSaving}}"
+        bindtap="confirmManualComplete"
+      >确认完成</button>
     </view>
   </view>
 </view>
