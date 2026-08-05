@@ -79,12 +79,11 @@ export class TranslationRepository {
     }
     const query = options.query?.trim();
     if (query) {
-      conditions.push(
-        or(
-          ilike(translationEntries.sourceText, `%${query}%`),
-          ilike(translationEntries.targetText, `%${query}%`),
-        )!,
+      const queryCondition = or(
+        ilike(translationEntries.sourceText, `%${query}%`),
+        ilike(translationEntries.targetText, `%${query}%`),
       );
+      if (queryCondition) conditions.push(queryCondition);
     }
     return this.database
       .select()

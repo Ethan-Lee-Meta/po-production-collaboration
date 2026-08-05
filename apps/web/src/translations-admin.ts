@@ -57,8 +57,13 @@ class ApiError extends Error {
   }
 }
 
-const root = document.querySelector<HTMLDivElement>("#translation-app");
-if (!root) throw new Error("Translation application root is missing");
+function requireRoot(): HTMLDivElement {
+  const element = document.querySelector<HTMLDivElement>("#translation-app");
+  if (!element) throw new Error("Translation application root is missing");
+  return element;
+}
+
+const root = requireRoot();
 
 let entries: TranslationEntry[] = [];
 let missing: MissingTranslation[] = [];
