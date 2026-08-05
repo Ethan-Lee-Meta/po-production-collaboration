@@ -185,24 +185,63 @@ export class WorkflowRepository {
     roleKey: string;
     userId: string;
     updatedBy: string;
+    audit?: WorkflowActor;
+    reason?: string;
   }) {
-    const [assignment] = await this.database
-      .insert(workflowResponsibilityAssignments)
-      .values(input)
-      .onConflictDoUpdate({
-        target: [
-          workflowResponsibilityAssignments.responsibilityKey,
-          workflowResponsibilityAssignments.variant,
-        ],
-        set: {
+    return this.database.transaction(async (transaction) => {
+      const [current] = await transaction
+        .select()
+        .from(workflowResponsibilityAssignments)
+        .where(
+          and(
+            eq(
+              workflowResponsibilityAssignments.responsibilityKey,
+              input.responsibilityKey,
+            ),
+            eq(workflowResponsibilityAssignments.variant, input.variant),
+          ),
+        )
+        .for("update")
+        .limit(1);
+
+      const [assignment] = await transaction
+        .insert(workflowResponsibilityAssignments)
+        .values({
+          responsibilityKey: input.responsibilityKey,
+          variant: input.variant,
           roleKey: input.roleKey,
           userId: input.userId,
           updatedBy: input.updatedBy,
-          updatedAt: new Date(),
-        },
-      })
-      .returning();
-    return assignment;
+        })
+        .onConflictDoUpdate({
+          target: [
+            workflowResponsibilityAssignments.responsibilityKey,
+            workflowResponsibilityAssignments.variant,
+          ],
+          set: {
+            roleKey: input.roleKey,
+            userId: input.userId,
+            updatedBy: input.updatedBy,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+
+      if (assignment && input.audit) {
+        await transaction.insert(auditEvents).values({
+          action: "workflow.responsibility-assigned",
+          actorId: input.audit.id,
+          entityId: assignment.id,
+          entityType: "workflow_responsibility_assignment",
+          newValue: assignment,
+          oldValue: current ?? null,
+          reason: input.reason ?? "更新流程负责人",
+          requestId: input.audit.requestId,
+          sourceClient: input.audit.sourceClient,
+        });
+      }
+      return assignment;
+    });
   }
 
   async specialProcessDelegate() {

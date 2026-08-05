@@ -224,6 +224,8 @@ export async function progressRoutes(
         roleKey: "special_process_delegate",
         userId: body.userId,
         updatedBy: actor.id,
+        audit: actor,
+        reason: "后台管理更新特殊工序负责人",
       });
       return {
         delegate: await options.workflowRepository.specialProcessDelegate(),

@@ -13,6 +13,7 @@ import {
 describe("web domain", () => {
   it("accepts only registered routes", () => {
     expect(routeFromHash("#/progress")).toBe("progress");
+    expect(routeFromHash("#/admin")).toBe("admin");
     expect(routeFromHash("#unknown")).toBe("overview");
   });
 
@@ -26,6 +27,12 @@ describe("web domain", () => {
     ]);
     expect(canAccessRoute("imports", permissions)).toBe(false);
     expect(canAccessRoute("documents", permissions)).toBe(false);
+    expect(canAccessRoute("admin", permissions)).toBe(false);
+    expect(
+      routesForPermissions([...permissions, "system.admin"]).map(
+        ({ key }) => key,
+      ),
+    ).toContain("admin");
   });
 
   it("omits empty filters from API queries", () => {

@@ -6,11 +6,13 @@ import type {
   DocumentTemplateKey,
   GenerationBatch,
   ListResponse,
+  MissingTranslation,
   PurchaseOrder,
   PurchaseOrderDocumentData,
   PurchaseOrderDocumentDataRecord,
   PurchaseOrderProgress,
   SourceFileRecord,
+  SpecialProcessDelegateResponse,
   TradeProfile,
   TradeProfileData,
   WorkflowTask,
@@ -87,6 +89,28 @@ export const api = {
     request<AuthSession>("/auth/login", json("POST", { username, password })),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   customers: () => request<ListResponse<Customer>>("/customers"),
+  updateCustomer: (
+    id: string,
+    body: {
+      active: boolean;
+      aliases: string[];
+      defaultCurrency: string | null;
+      expectedVersion: number;
+      name: string;
+      reason: string;
+    },
+  ) => request<Customer>(`/customers/${id}`, json("PUT", body)),
+  missingTranslations: (query = "") =>
+    request<ListResponse<MissingTranslation>>(`/translations/missing${query}`),
+  specialProcessDelegate: () =>
+    request<SpecialProcessDelegateResponse>(
+      "/workflow/special-process-delegate",
+    ),
+  updateSpecialProcessDelegate: (userId: string) =>
+    request<{ delegate: SpecialProcessDelegateResponse["delegate"] }>(
+      "/workflow/special-process-delegate",
+      json("PUT", { userId }),
+    ),
   purchaseOrders: (query = "") =>
     request<ListResponse<PurchaseOrder>>(`/purchase-orders${query}`),
   purchaseOrder: (id: string) =>
@@ -183,6 +207,16 @@ export const api = {
     request<TradeProfile>(
       "/trade-profiles",
       json("POST", { customerId, data, kind }),
+    ),
+  updateTradeProfile: (
+    id: string,
+    data: TradeProfileData,
+    expectedVersion: number,
+    reason: string,
+  ) =>
+    request<TradeProfile>(
+      `/trade-profiles/${id}`,
+      json("PUT", { data, expectedVersion, reason }),
     ),
   importComments: (file: File) => {
     const form = new FormData();

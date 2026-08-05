@@ -21,4 +21,8 @@ await Promise.all([
     new URL("src/translations-admin.css", import.meta.url),
     new URL("dist/assets/translations-admin.css", import.meta.url),
   ),
+  copyFile(
+    new URL("src/admin-page.css", import.meta.url),
+    new URL("dist/assets/admin-page.css", import.meta.url),
+  ),
 ]);
