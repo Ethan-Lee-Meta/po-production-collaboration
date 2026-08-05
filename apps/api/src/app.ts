@@ -15,6 +15,7 @@ import {
   TestPurchaseOrderDeletionRepository,
   TranslationRepository,
   WorkflowRepository,
+  WorkflowTaskPaginationRepository,
 } from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
@@ -151,6 +152,9 @@ export async function buildApp(
       guards: authGuards,
       identityRepository,
       progressRepository: new ProgressRepository(options.databaseConnection.db),
+      taskPaginationRepository: new WorkflowTaskPaginationRepository(
+        options.databaseConnection.db,
+      ),
       workflowRepository: new WorkflowRepository(options.databaseConnection.db),
     });
     await app.register(documentDataRoutes, {
