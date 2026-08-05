@@ -11,6 +11,7 @@ import {
   IdentityRepository,
   ImportRepository,
   ProgressRepository,
+  PurchaseOrderListPaginationRepository,
   PurchaseOrderRepository,
   RecordListPaginationRepository,
   TestPurchaseOrderDeletionRepository,
@@ -148,6 +149,9 @@ export async function buildApp(
         options.databaseConnection.db,
       ),
       guards: authGuards,
+      paginationRepository: new PurchaseOrderListPaginationRepository(
+        options.databaseConnection.db,
+      ),
       repository: new PurchaseOrderRepository(options.databaseConnection.db),
       storage: options.fileStorage,
     });
