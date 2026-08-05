@@ -1815,10 +1815,85 @@ function bindDocumentSelection(): void {
 
 async function renderDocuments(): Promise<void> {
   renderLoading("文件中心");
-  const generationResponse = await api.documents();
+  const generationResponse = await api.documents("?limit=30");
+  generationHistoryItems = generationResponse.items;
+  generationHistoryNextCursor = generationResponse.nextCursor ?? null;
+  generationHistoryTotalCount = Math.max(
+    generationResponse.totalCount ?? generationResponse.items.length,
+    generationResponse.items.length,
+  );
   state.purchaseOrders = [];
   state.documentFilters = {};
   state.selectedDocumentPurchaseOrderIds = new Set();
+  let documentPoNextCursor: string | null = null;
+  let documentPoTotalCount = 0;
+  let documentPoQuery: Record<string, string | number | null | undefined> = {
+    limit: 100,
+  };
+
+  const loadDocumentPurchaseOrders = async (reset: boolean): Promise<void> => {
+    if (!reset && !documentPoNextCursor) return;
+    const selection = document.querySelector<HTMLElement>(
+      "#document-selection",
+    );
+    const button = selection?.querySelector<HTMLButtonElement>(
+      "[data-action=load-more-document-pos]",
+    );
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在加载...";
+    }
+    try {
+      const response = await api.purchaseOrders(
+        buildQuery({
+          ...documentPoQuery,
+          cursor: reset ? null : documentPoNextCursor,
+        }),
+      );
+      if (reset) {
+        state.purchaseOrders = response.items;
+        state.selectedDocumentPurchaseOrderIds = new Set(
+          response.items.map(({ id }) => id),
+        );
+      } else {
+        const knownIds = new Set(state.purchaseOrders.map(({ id }) => id));
+        const appended = response.items.filter(({ id }) => !knownIds.has(id));
+        state.purchaseOrders = [...state.purchaseOrders, ...appended];
+        for (const { id } of appended) {
+          state.selectedDocumentPurchaseOrderIds.add(id);
+        }
+      }
+      documentPoNextCursor = response.nextCursor ?? null;
+      documentPoTotalCount = Math.max(
+        response.totalCount ?? state.purchaseOrders.length,
+        state.purchaseOrders.length,
+      );
+      renderDocumentPurchaseOrders();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "继续加载并勾选";
+      }
+    }
+  };
+
+  const renderDocumentPurchaseOrders = (): void => {
+    const selection = document.querySelector<HTMLElement>(
+      "#document-selection",
+    );
+    if (!selection) return;
+    const loadMore = documentPoNextCursor
+      ? '<button class="button button-secondary" data-action="load-more-document-pos" type="button">继续加载并勾选</button>'
+      : "";
+    selection.innerHTML = `${documentSelectionList(state.purchaseOrders)}<div class="filter-actions"><small>已加载 ${state.purchaseOrders.length} / 共 ${documentPoTotalCount} 张 PO${documentPoNextCursor ? "，还有更多筛选结果" : "，已全部加载"}</small>${loadMore}</div>`;
+    bindDocumentSelection();
+    selection
+      .querySelector<HTMLButtonElement>("[data-action=load-more-document-pos]")
+      ?.addEventListener("click", () => void loadDocumentPurchaseOrders(false));
+    updateDocumentSelectionSummary();
+  };
+
   workspace().innerHTML = `
     ${pageHeading("05", "DOCUMENT STUDIO · 文件生成", "文件中心", "先筛选 PO，再选择需要生成的文件；不可用功能会明确标注。")}
     <section class="document-layout">
@@ -1833,46 +1908,41 @@ async function renderDocuments(): Promise<void> {
         <button data-action="generate-document" data-template="source-archive-v1"><span>07</span><div><b>原始 PO 打包</b><small>原文件去重 ZIP + manifest.xlsx 归档清单</small></div><i class="available">ZIP</i></button>
       </div>
     </section>
-    <section class="generation-history"><header><div><p class="section-code">GENERATED FILES</p><h2>生成记录</h2></div><button class="button button-secondary" data-action="refresh-generations">刷新状态</button></header><form class="comments-import" id="comments-import-form"><div><b>回导客户 Comments</b><span>上传填写过 New Comments 的客户进度 XLSX，历史内容只追加、不覆盖。</span></div><label><input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span>选择 XLSX</span></label><button class="button button-secondary" type="submit">导入 Comments</button></form><div id="generation-results">${generationRows(generationResponse.items)}</div></section>`;
+    <section class="generation-history"><header><div><p class="section-code">GENERATED FILES</p><h2>生成记录</h2></div><button class="button button-secondary" data-action="refresh-generations">刷新状态</button></header><form class="comments-import" id="comments-import-form"><div><b>回导客户 Comments</b><span>上传填写过 New Comments 的客户进度 XLSX，历史内容只追加、不覆盖。</span></div><label><input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span>选择 XLSX</span></label><button class="button button-secondary" type="submit">导入 Comments</button></form><div id="generation-results"></div></section>`;
+  renderGenerationHistoryResults();
   document
     .querySelector<HTMLFormElement>("#document-filter")
     ?.addEventListener("submit", async (event) => {
       event.preventDefault();
       const data = new FormData(event.currentTarget as HTMLFormElement);
       const dateType = String(data.get("dateType"));
-      try {
-        const response = await api.purchaseOrders(
-          buildQuery({
-            customerId: String(data.get("customerId") ?? ""),
-            state: String(data.get("state") ?? ""),
-            [`${dateType}From`]: String(data.get("from") ?? ""),
-            [`${dateType}To`]: String(data.get("to") ?? ""),
-            keyword: String(data.get("keyword") ?? ""),
-            limit: 100,
-          }),
-        );
-        state.purchaseOrders = response.items;
-        state.selectedDocumentPurchaseOrderIds = new Set(
-          response.items.map(({ id }) => id),
-        );
-        state.documentFilters = {
-          customerId: String(data.get("customerId") ?? ""),
-          state: String(data.get("state") ?? ""),
-          dateType,
-          from: String(data.get("from") ?? ""),
-          to: String(data.get("to") ?? ""),
-          keyword: String(data.get("keyword") ?? ""),
-        };
-        const selection = document.querySelector<HTMLElement>(
-          "#document-selection",
-        );
-        if (selection)
-          selection.innerHTML = documentSelectionList(response.items);
-        bindDocumentSelection();
-        updateDocumentSelectionSummary();
-      } catch (error) {
-        toast(errorMessage(error), "error");
-      }
+      const customerId = String(data.get("customerId") ?? "");
+      const stateValue = String(data.get("state") ?? "");
+      const from = String(data.get("from") ?? "");
+      const to = String(data.get("to") ?? "");
+      const keyword = String(data.get("keyword") ?? "");
+      documentPoQuery = {
+        customerId,
+        state: stateValue,
+        [`${dateType}From`]: from,
+        [`${dateType}To`]: to,
+        keyword,
+        limit: 100,
+      };
+      state.documentFilters = {
+        customerId,
+        state: stateValue,
+        dateType,
+        from,
+        to,
+        keyword,
+      };
+      documentPoNextCursor = null;
+      documentPoTotalCount = 0;
+      state.purchaseOrders = [];
+      state.selectedDocumentPurchaseOrderIds = new Set();
+      renderDocumentPurchaseOrders();
+      await loadDocumentPurchaseOrders(true);
     });
   document
     .querySelectorAll<HTMLElement>("[data-action=generate-document]")
@@ -1960,15 +2030,67 @@ function bindGenerationDownloads(): void {
     });
 }
 
-async function refreshGenerationHistory(): Promise<void> {
+let generationHistoryItems: GenerationBatch[] = [];
+let generationHistoryNextCursor: string | null = null;
+let generationHistoryTotalCount = 0;
+
+function renderGenerationHistoryResults(): void {
+  const target = document.querySelector<HTMLElement>("#generation-results");
+  if (!target) return;
+  const loadMore = generationHistoryNextCursor
+    ? '<button class="button button-secondary" data-action="load-more-generations" type="button">继续加载</button>'
+    : "";
+  target.innerHTML = `<header><p><b>${generationHistoryItems.length}</b> / ${generationHistoryTotalCount} 个生成批次</p><div class="filter-actions"><small>${generationHistoryNextCursor ? "还有更早的生成记录" : "已加载全部生成记录"}</small>${loadMore}</div></header>${generationRows(generationHistoryItems)}`;
+  bindGenerationDownloads();
+  target
+    .querySelector<HTMLButtonElement>("[data-action=load-more-generations]")
+    ?.addEventListener("click", () => void loadGenerationHistoryPage(false));
+}
+
+async function loadGenerationHistoryPage(reset: boolean): Promise<void> {
+  if (!reset && !generationHistoryNextCursor) return;
+  const target = document.querySelector<HTMLElement>("#generation-results");
+  const button = target?.querySelector<HTMLButtonElement>(
+    "[data-action=load-more-generations]",
+  );
+  if (button) {
+    button.disabled = true;
+    button.textContent = "正在加载...";
+  }
   try {
-    const response = await api.documents();
-    const target = document.querySelector<HTMLElement>("#generation-results");
-    if (target) target.innerHTML = generationRows(response.items);
-    bindGenerationDownloads();
+    const response = await api.documents(
+      buildQuery({
+        cursor: reset ? null : generationHistoryNextCursor,
+        limit: 30,
+      }),
+    );
+    if (reset) {
+      generationHistoryItems = response.items;
+    } else {
+      const knownIds = new Set(generationHistoryItems.map(({ id }) => id));
+      generationHistoryItems = [
+        ...generationHistoryItems,
+        ...response.items.filter(({ id }) => !knownIds.has(id)),
+      ];
+    }
+    generationHistoryNextCursor = response.nextCursor ?? null;
+    generationHistoryTotalCount = Math.max(
+      response.totalCount ?? generationHistoryItems.length,
+      generationHistoryItems.length,
+    );
+    renderGenerationHistoryResults();
   } catch (error) {
     toast(errorMessage(error), "error");
+    if (button) {
+      button.disabled = false;
+      button.textContent = "继续加载";
+    }
   }
+}
+
+async function refreshGenerationHistory(): Promise<void> {
+  generationHistoryNextCursor = null;
+  await loadGenerationHistoryPage(true);
 }
 
 async function waitForGeneration(batch: GenerationBatch): Promise<void> {
