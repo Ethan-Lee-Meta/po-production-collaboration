@@ -157,10 +157,7 @@ describeWithDatabase("RecordListPaginationRepository", () => {
       limit: 2,
     });
     expect(first.total).toBe(3);
-    expect(first.items.map(({ id }) => id)).toEqual([
-      ids.import4,
-      ids.import3,
-    ]);
+    expect(first.items.map(({ id }) => id)).toEqual([ids.import4, ids.import3]);
     expect(first.nextCursor).not.toBeNull();
 
     const second = await repository.listImports({
