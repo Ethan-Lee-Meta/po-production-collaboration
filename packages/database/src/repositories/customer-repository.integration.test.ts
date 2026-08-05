@@ -5,8 +5,8 @@ import { createDatabase, type DatabaseConnection } from "../client.js";
 import { migrateDatabase } from "../migration.js";
 import { auditEvents, customers, users } from "../schema/index.js";
 import {
-  CustomerConflictError,
   CustomerRepository,
+  CustomerVersionConflictError,
 } from "./customer-repository.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -92,7 +92,7 @@ describeWithDatabase("CustomerRepository", () => {
         },
         actor(),
       ),
-    ).rejects.toBeInstanceOf(CustomerConflictError);
+    ).rejects.toBeInstanceOf(CustomerVersionConflictError);
 
     await expect(
       connection.db
