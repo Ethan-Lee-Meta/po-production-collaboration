@@ -250,6 +250,8 @@ export interface ListResponse<T> {
   items: T[];
   nextCursor?: string | null;
   totalCount?: number;
+  detailCount?: number;
+  totalQuantity?: number;
 }
 
 export interface GenerationBatch {

@@ -890,40 +890,114 @@ function progressMatrix(groups: ProgressGroup[]): string {
 
 async function renderProgress(): Promise<void> {
   renderLoading("完整生产进度");
-  const response = await api.tasks(
-    buildQuery({ scope: taskScope(), bucket: "all", limit: 200 }),
+  const pageSize = 20;
+  let currentQuery: Record<string, string | number | null | undefined> = {
+    scope: taskScope(),
+    bucket: "all",
+    pageBy: "purchase-order",
+    limit: pageSize,
+  };
+  const initial = await api.tasks(buildQuery(currentQuery));
+  state.tasks = initial.items;
+  let nextCursor = initial.nextCursor ?? null;
+  let totalCount = Math.max(
+    initial.totalCount ?? groupTasks(initial.items).length,
+    groupTasks(initial.items).length,
   );
-  state.tasks = response.items;
-  const groups = groupTasks(response.items);
+  let detailCount = Math.max(
+    initial.detailCount ?? initial.items.length,
+    initial.items.length,
+  );
+  let totalQuantity = initial.totalQuantity ?? 0;
+
+  const loadPage = async (reset: boolean): Promise<void> => {
+    if (!reset && !nextCursor) return;
+    const result = document.querySelector<HTMLElement>("#progress-results");
+    const button = result?.querySelector<HTMLButtonElement>(
+      "[data-action=load-more-progress]",
+    );
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在加载...";
+    }
+    result?.classList.add("loading-results");
+    try {
+      const response = await api.tasks(
+        buildQuery({
+          ...currentQuery,
+          cursor: reset ? null : nextCursor,
+        }),
+      );
+      if (reset) {
+        state.tasks = response.items;
+      } else {
+        const knownIds = new Set(state.tasks.map(({ id }) => id));
+        state.tasks = [
+          ...state.tasks,
+          ...response.items.filter(({ id }) => !knownIds.has(id)),
+        ];
+      }
+      nextCursor = response.nextCursor ?? null;
+      totalCount = Math.max(
+        response.totalCount ?? groupTasks(state.tasks).length,
+        groupTasks(state.tasks).length,
+      );
+      detailCount = Math.max(
+        response.detailCount ?? state.tasks.length,
+        state.tasks.length,
+      );
+      totalQuantity = response.totalQuantity ?? totalQuantity;
+      renderResults();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "继续加载";
+      }
+    } finally {
+      result?.classList.remove("loading-results");
+    }
+  };
+
+  const renderResults = (): void => {
+    const result = document.querySelector<HTMLElement>("#progress-results");
+    if (!result) return;
+    const groups = groupTasks(state.tasks);
+    const loadMore = nextCursor
+      ? '<button class="button button-secondary" data-action="load-more-progress" type="button">继续加载</button>'
+      : "";
+    result.innerHTML = `<header><p><b>${groups.length}</b> / ${totalCount} 张 PO · ${state.tasks.length} / ${detailCount} 个节点 · 总数量 ${formatQuantity(totalQuantity)}</p><div class="filter-actions"><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div>${loadMore}</div></header>${progressMatrix(groups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(groups)}</details>`;
+    bindProgressButtons();
+    result
+      .querySelector<HTMLButtonElement>("[data-action=load-more-progress]")
+      ?.addEventListener("click", () => void loadPage(false));
+  };
+
   workspace().innerHTML = `
     ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", "查看每张 PO 的 13 个节点和 53 个小状态。", '<button class="button button-secondary heading-action" data-action="export-internal-progress">导出内部进度表</button>')}
     ${filterForm("progress")}
-    <section id="progress-results" class="results-panel progress-results"><header><p><b>${groups.length}</b> 张 PO · ${response.items.length} 个节点</p><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div></header>${progressMatrix(groups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(groups)}</details></section>`;
-  bindProgressButtons();
+    <section id="progress-results" class="results-panel progress-results"></section>`;
+  renderResults();
   bindFilterForm(async (form) => {
     const data = new FormData(form);
-    try {
-      const filtered = await api.tasks(
-        buildQuery({
-          scope: taskScope(),
-          bucket: String(data.get("bucket") ?? "all"),
-          customerId: String(data.get("customerId") ?? ""),
-          purchaseOrderState: String(data.get("purchaseOrderState") ?? ""),
-          exFactoryDateFrom: String(data.get("exFactoryDateFrom") ?? ""),
-          exFactoryDateTo: String(data.get("exFactoryDateTo") ?? ""),
-          keyword: String(data.get("keyword") ?? ""),
-          limit: 200,
-        }),
-      );
-      state.tasks = filtered.items;
-      const nextGroups = groupTasks(filtered.items);
-      const result = document.querySelector<HTMLElement>("#progress-results");
-      if (result)
-        result.innerHTML = `<header><p><b>${nextGroups.length}</b> 张 PO · ${filtered.items.length} 个节点</p><small>当前筛选结果</small></header>${progressMatrix(nextGroups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(nextGroups)}</details>`;
-      bindProgressButtons();
-    } catch (error) {
-      toast(errorMessage(error), "error");
-    }
+    currentQuery = {
+      scope: taskScope(),
+      bucket: String(data.get("bucket") ?? "all"),
+      customerId: String(data.get("customerId") ?? ""),
+      purchaseOrderState: String(data.get("purchaseOrderState") ?? ""),
+      exFactoryDateFrom: String(data.get("exFactoryDateFrom") ?? ""),
+      exFactoryDateTo: String(data.get("exFactoryDateTo") ?? ""),
+      keyword: String(data.get("keyword") ?? ""),
+      pageBy: "purchase-order",
+      limit: pageSize,
+    };
+    nextCursor = null;
+    state.tasks = [];
+    totalCount = 0;
+    detailCount = 0;
+    totalQuantity = 0;
+    renderResults();
+    await loadPage(true);
   });
   document
     .querySelector("[data-action=export-internal-progress]")
