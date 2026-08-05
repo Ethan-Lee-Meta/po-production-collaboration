@@ -12,6 +12,7 @@ import {
   ImportRepository,
   ProgressRepository,
   PurchaseOrderRepository,
+  TranslationRepository,
   WorkflowRepository,
 } from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
@@ -35,6 +36,7 @@ import { healthRoutes } from "./routes/health.js";
 import { importRoutes } from "./routes/imports.js";
 import { progressRoutes } from "./routes/progress.js";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.js";
+import { translationRoutes } from "./routes/translations.js";
 
 export interface BuildAppOptions {
   config: AppConfig;
@@ -150,6 +152,11 @@ export async function buildApp(
       prefix: "/api/v1",
       guards: authGuards,
       repository: new DocumentDataRepository(options.databaseConnection.db),
+    });
+    await app.register(translationRoutes, {
+      prefix: "/api/v1/translations",
+      guards: authGuards,
+      repository: new TranslationRepository(options.databaseConnection.db),
     });
     if (options.fileStorage) {
       await app.register(importRoutes, {
