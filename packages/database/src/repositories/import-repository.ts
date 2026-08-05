@@ -2,7 +2,7 @@ import {
   type ImportReviewDraft,
   importReviewDraftSchema,
 } from "@po-flow/contracts";
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
@@ -90,6 +90,45 @@ function postgresErrorCode(error: unknown): string | undefined {
   return "cause" in error ? postgresErrorCode(error.cause) : undefined;
 }
 
+type ImportListState =
+  | "uploaded"
+  | "queued"
+  | "processing"
+  | "review"
+  | "accepted"
+  | "rejected";
+
+interface ImportListOptions {
+  customerId?: string | undefined;
+  state?: ImportListState | undefined;
+  cursor?: { createdAt: Date; id: string } | undefined;
+  limit: number;
+}
+
+function importListConditions(
+  options: ImportListOptions,
+  includeCursor: boolean,
+): SQL[] {
+  const conditions: SQL[] = [];
+  if (options.customerId) {
+    conditions.push(eq(sourceFiles.customerId, options.customerId));
+  }
+  if (options.state) {
+    conditions.push(eq(sourceFiles.state, options.state));
+  }
+  if (includeCursor && options.cursor) {
+    const cursorCondition = or(
+      lt(sourceFiles.createdAt, options.cursor.createdAt),
+      and(
+        eq(sourceFiles.createdAt, options.cursor.createdAt),
+        lt(sourceFiles.id, options.cursor.id),
+      ),
+    );
+    if (cursorCondition) conditions.push(cursorCondition);
+  }
+  return conditions;
+}
+
 function parsedDraftKeys(metadata: Record<string, unknown>): readonly string[] {
   if (!Array.isArray(metadata.drafts)) {
     return [];
@@ -159,39 +198,8 @@ export class ImportRepository {
     return new Set(records.map(({ storageKey }) => storageKey));
   }
 
-  async list(options: {
-    customerId?: string | undefined;
-    state?:
-      | "uploaded"
-      | "queued"
-      | "processing"
-      | "review"
-      | "accepted"
-      | "rejected"
-      | undefined;
-    cursor?: { createdAt: Date; id: string } | undefined;
-    limit: number;
-  }) {
-    const cursorCondition = options.cursor
-      ? or(
-          lt(sourceFiles.createdAt, options.cursor.createdAt),
-          and(
-            eq(sourceFiles.createdAt, options.cursor.createdAt),
-            lt(sourceFiles.id, options.cursor.id),
-          ),
-        )
-      : undefined;
-    const customerCondition = options.customerId
-      ? eq(sourceFiles.customerId, options.customerId)
-      : undefined;
-    const stateCondition = options.state
-      ? eq(sourceFiles.state, options.state)
-      : undefined;
-    const conditions = [
-      customerCondition,
-      stateCondition,
-      cursorCondition,
-    ].filter((condition) => condition !== undefined);
+  async list(options: ImportListOptions) {
+    const conditions = importListConditions(options, true);
     return this.database
       .select(sourceFileSelection)
       .from(sourceFiles)
@@ -199,6 +207,15 @@ export class ImportRepository {
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(sourceFiles.createdAt), desc(sourceFiles.id))
       .limit(options.limit + 1);
+  }
+
+  async count(options: ImportListOptions): Promise<number> {
+    const conditions = importListConditions(options, false);
+    const [result] = await this.database
+      .select({ totalCount: sql<number>`count(*)::int` })
+      .from(sourceFiles)
+      .where(conditions.length > 0 ? and(...conditions) : undefined);
+    return result?.totalCount ?? 0;
   }
 
   async queue(input: QueueSourceFileInput, actor: ImportActor) {

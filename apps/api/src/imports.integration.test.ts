@@ -283,6 +283,7 @@ describeWithDatabase("source-file import API", () => {
     expect(list.json()).toMatchObject({
       items: [{ id: sourceFileId, customerCode: "WALLIS", state: "queued" }],
       nextCursor: null,
+      totalCount: 1,
     });
 
     const detail = await app.inject({
@@ -295,6 +296,41 @@ describeWithDatabase("source-file import API", () => {
       id: sourceFileId,
       customerId: wallisId,
     });
+  });
+
+  it("paginates import history while preserving the filtered total", async () => {
+    for (const [index, suffix] of ["A", "B", "C"].entries()) {
+      const response = await upload({
+        content: Buffer.from(`%PDF-1.7\nimport page ${suffix}`),
+        filename: `page-${index + 1}.pdf`,
+      });
+      expect(response.statusCode).toBe(202);
+    }
+
+    const first = await app.inject({
+      method: "GET",
+      url: "/api/v1/imports?state=queued&limit=2",
+      headers: { cookie: auth.cookie },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json();
+    expect(firstBody.items).toHaveLength(2);
+    expect(firstBody.totalCount).toBe(3);
+    expect(firstBody.nextCursor).toEqual(expect.any(String));
+
+    const second = await app.inject({
+      method: "GET",
+      url: `/api/v1/imports?state=queued&limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+      headers: { cookie: auth.cookie },
+    });
+    expect(second.statusCode).toBe(200);
+    const secondBody = second.json();
+    expect(secondBody.items).toHaveLength(1);
+    expect(secondBody.totalCount).toBe(3);
+    expect(secondBody.nextCursor).toBeNull();
+    expect(firstBody.items.map(({ id }: { id: string }) => id)).not.toContain(
+      secondBody.items[0].id,
+    );
   });
 
   it("accepts a reviewed import and activates its production workflow", async () => {

@@ -258,18 +258,23 @@ export async function importRoutes(
     { preHandler: readGuards },
     async (request) => {
       const query = parse(listQuerySchema, request.query);
-      const rows = await options.repository.list({
+      const repositoryFilters = {
         customerId: query.customerId,
         cursor: decodeCursor(query.cursor),
         limit: query.limit,
         state: query.state,
-      });
+      };
+      const [rows, totalCount] = await Promise.all([
+        options.repository.list(repositoryFilters),
+        options.repository.count(repositoryFilters),
+      ]);
       const hasMore = rows.length > query.limit;
       const items = rows.slice(0, query.limit);
       const last = items.at(-1);
       return {
         items: items.map(publicSourceFile),
         nextCursor: hasMore && last ? encodeCursor(last) : null,
+        totalCount,
       };
     },
   );

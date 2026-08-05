@@ -1659,35 +1659,93 @@ void showImportReview;
 
 async function renderImports(): Promise<void> {
   renderLoading("导入记录");
-  const response = await api.imports(buildQuery({ limit: 50 }));
+  const pageSize = 50;
+  let currentQuery: Record<string, string | number | null | undefined> = {
+    limit: pageSize,
+  };
+  const initial = await api.imports(buildQuery(currentQuery));
+  let items = initial.items;
+  let nextCursor = initial.nextCursor ?? null;
+  let totalCount = Math.max(
+    initial.totalCount ?? initial.items.length,
+    initial.items.length,
+  );
+
+  const loadPage = async (reset: boolean): Promise<void> => {
+    if (!reset && !nextCursor) return;
+    const result = document.querySelector<HTMLElement>("#import-results");
+    const button = result?.querySelector<HTMLButtonElement>(
+      "[data-action=load-more-imports]",
+    );
+    if (button) {
+      button.disabled = true;
+      button.textContent = "正在加载...";
+    }
+    result?.classList.add("loading-results");
+    try {
+      const response = await api.imports(
+        buildQuery({
+          ...currentQuery,
+          cursor: reset ? null : nextCursor,
+        }),
+      );
+      if (reset) {
+        items = response.items;
+      } else {
+        const knownIds = new Set(items.map(({ id }) => id));
+        items = [
+          ...items,
+          ...response.items.filter(({ id }) => !knownIds.has(id)),
+        ];
+      }
+      nextCursor = response.nextCursor ?? null;
+      totalCount = Math.max(response.totalCount ?? items.length, items.length);
+      renderHistory();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+      if (button) {
+        button.disabled = false;
+        button.textContent = "继续加载";
+      }
+    } finally {
+      result?.classList.remove("loading-results");
+    }
+  };
+
+  const renderHistory = (): void => {
+    const result = document.querySelector<HTMLElement>("#import-results");
+    if (!result) return;
+    const loadMore = nextCursor
+      ? '<button class="button button-secondary" data-action="load-more-imports" type="button">继续加载</button>'
+      : "";
+    result.innerHTML = `<header><p><b>${items.length}</b> / ${totalCount} 个来源文件</p><div class="filter-actions"><small>${nextCursor ? "还有更多导入记录" : "已加载全部导入记录"}</small>${loadMore}</div></header>${importRows(items)}`;
+    bindImportButtons();
+    result
+      .querySelector<HTMLButtonElement>("[data-action=load-more-imports]")
+      ?.addEventListener("click", () => void loadPage(false));
+  };
+
   workspace().innerHTML = `
     ${pageHeading("04", "SOURCE FILES · 原始 PO", "PO 导入", "上传 PDF 或 XLSX 后自动识别客户；完全相同文件不能重复导入。")}
     <section class="import-workspace">
       <form class="upload-panel" data-import-upload-form>${importUploadFields()}</form>
       <aside class="import-rules"><p class="section-code">IMPORT RULES</p><h3>系统会自动处理</h3><ol><li><span>01</span>计算 SHA-256，拒绝完全相同文件</li><li><span>02</span>读取内容，自动识别客户和解析器</li><li><span>03</span>识别失败时转入人工核对</li><li><span>04</span>保留原始文件与每次操作日志</li></ol></aside>
     </section>
-    <section class="import-history"><header><div><p class="section-code">HISTORY</p><h2>导入记录</h2></div></header>${filterForm("imports")}<div id="import-results">${importRows(response.items)}</div></section>`;
-  bindImportButtons();
+    <section class="import-history"><header><div><p class="section-code">HISTORY</p><h2>导入记录</h2></div></header>${filterForm("imports")}<div id="import-results"></div></section>`;
+  renderHistory();
   const uploadForm = workspace().querySelector<HTMLFormElement>(
     "[data-import-upload-form]",
   );
   if (uploadForm) bindImportUploadForm(uploadForm);
   bindFilterForm(async (form) => {
     const data = new FormData(form);
-    try {
-      const filtered = await api.imports(
-        buildQuery({
-          customerId: String(data.get("customerId") ?? ""),
-          state: String(data.get("state") ?? ""),
-          limit: 50,
-        }),
-      );
-      const result = document.querySelector<HTMLElement>("#import-results");
-      if (result) result.innerHTML = importRows(filtered.items);
-      bindImportButtons();
-    } catch (error) {
-      toast(errorMessage(error), "error");
-    }
+    currentQuery = {
+      customerId: String(data.get("customerId") ?? ""),
+      state: String(data.get("state") ?? ""),
+      limit: pageSize,
+    };
+    nextCursor = null;
+    await loadPage(true);
   });
 }
 
