@@ -1,0 +1,116 @@
+name: Apply phase 2 main integration v5
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-2
+    paths:
+      - .github/workflows/apply-phase2-main-integration-v5.yml
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-2
+          fetch-depth: 0
+
+      - name: Connect administrator route to main shell
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          main_path = Path("apps/web/src/main.ts")
+          text = main_path.read_text(encoding="utf-8")
+
+          old_import = 'import { ApiError, api } from "./api.js";\n'
+          if old_import not in text:
+              raise SystemExit("API import marker missing")
+          text = text.replace(
+              old_import,
+              'import { renderAdminPage } from "./admin-page.js";\n' + old_import,
+              1,
+          )
+
+          old_signature = '  name: "overview" | "purchase-orders" | "progress" | "imports" | "documents",'
+          if old_signature not in text:
+              raise SystemExit("Icon signature marker missing")
+          text = text.replace(old_signature, '  name: RouteKey,', 1)
+
+          paths_start = text.index("  const paths = {")
+          paths_end_marker = '\n  };\n  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;'
+          paths_end = text.index(paths_end_marker, paths_start)
+          admin_icon = '''
+            admin:
+              '<path d="M12 2a3 3 0 0 1 3 3v1.1a7.2 7.2 0 0 1 1.7 1l1-.6a3 3 0 0 1 4.1 1.1 3 3 0 0 1-1.1 4.1l-1 .6c.1.6.1 1.3 0 1.9l1 .6a3 3 0 0 1 1.1 4.1 3 3 0 0 1-4.1 1.1l-1-.6a7.2 7.2 0 0 1-1.7 1V21a3 3 0 0 1-6 0v-1.1a7.2 7.2 0 0 1-1.7-1l-1 .6a3 3 0 0 1-4.1-1.1 3 3 0 0 1 1.1-4.1l1-.6a7.8 7.8 0 0 1 0-1.9l-1-.6A3 3 0 0 1 2.2 7a3 3 0 0 1 4.1-1.1l1 .6a7.2 7.2 0 0 1 1.7-1V5a3 3 0 0 1 3-3Zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/>','''
+          text = text[:paths_end] + admin_icon + text[paths_end:]
+
+          case_start = text.index('case "documents":')
+          line_start = text.rfind("\n", 0, case_start) + 1
+          indent = text[line_start:case_start]
+          break_end = text.index("break;", case_start) + len("break;")
+          admin_case = (
+              f'\n{indent}case "admin":\n'
+              f'{indent}  await renderAdminPage({{\n'
+              f'{indent}    customers: state.customers,\n'
+              f'{indent}    root: workspace(),\n'
+              f'{indent}    session: state.session,\n'
+              f'{indent}    toast,\n'
+              f'{indent}  }});\n'
+              f'{indent}  break;'
+          )
+          text = text[:break_end] + admin_case + text[break_end:]
+          main_path.write_text(text, encoding="utf-8", newline="")
+
+          admin_path = Path("apps/web/src/admin-page.ts")
+          admin_text = admin_path.read_text(encoding="utf-8")
+          old_state = '${poStateLabel(po.state)}'
+          if old_state not in admin_text:
+              raise SystemExit("PO state label marker missing")
+          admin_text = admin_text.replace(old_state, '${poStateLabel[po.state]}', 1)
+          admin_path.write_text(admin_text, encoding="utf-8", newline="")
+          PY
+
+      - name: Format and verify web workspace
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.18.0 --activate
+          pnpm install --frozen-lockfile
+          pnpm exec biome format --write \
+            apps/web/src/admin-page.ts \
+            apps/web/src/admin-page.css \
+            apps/web/src/api.ts \
+            apps/web/src/domain.ts \
+            apps/web/src/main.ts \
+            apps/web/src/types.ts \
+            apps/web/test/domain.test.ts \
+            apps/web/build.mjs \
+            apps/web/index.html
+          pnpm --filter @po-flow/web typecheck
+          pnpm --filter @po-flow/web test
+          pnpm --filter @po-flow/web build
+
+      - name: Remove temporary updater workflows
+        run: |
+          rm -f \
+            .github/workflows/apply-phase2-admin-shell.yml \
+            .github/workflows/apply-phase2-admin-shell-v2.yml \
+            .github/workflows/apply-phase2-main-integration.yml \
+            .github/workflows/apply-phase2-main-integration-v2.yml \
+            .github/workflows/apply-phase2-main-integration-v3.yml \
+            .github/workflows/apply-phase2-main-integration-v4.yml \
+            .github/workflows/apply-phase2-main-integration-v5.yml
+
+      - name: Commit administrator workspace integration
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: connect unified administrator workspace"
+          git push origin HEAD:codex/integration-hardening-phase-2
