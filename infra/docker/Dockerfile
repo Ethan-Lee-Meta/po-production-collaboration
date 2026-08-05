@@ -1,7 +1,9 @@
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:f32b81066cde10a75dbac96646099533316d94bac4150c55da1636e1f0ffdc46
+ARG APP_COMMIT_SHA=unknown
 
 FROM ${NODE_IMAGE} AS build
 
+ARG APP_COMMIT_SHA
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 USER root
@@ -25,8 +27,9 @@ ARG NPM_REGISTRY=https://registry.npmjs.org
 RUN pnpm install --frozen-lockfile --registry="$NPM_REGISTRY"
 
 COPY apps/api/src ./apps/api/src
-COPY apps/web/index.html apps/web/build.mjs ./apps/web/
+COPY apps/web/index.html apps/web/translations.html apps/web/build.mjs apps/web/clean.mjs ./apps/web/
 COPY apps/web/src ./apps/web/src
+COPY apps/worker/clean.mjs ./apps/worker/clean.mjs
 COPY apps/worker/src ./apps/worker/src
 COPY packages/contracts/src ./packages/contracts/src
 COPY packages/database/src ./packages/database/src
@@ -38,13 +41,18 @@ COPY packages/observability/src ./packages/observability/src
 COPY packages/po-parsers/src ./packages/po-parsers/src
 RUN pnpm --filter @po-flow/api... build
 RUN pnpm --filter @po-flow/web... build
+RUN printf '{"commit":"%s"}\n' "$APP_COMMIT_SHA" > /workspace/apps/web/dist/release.json
 RUN pnpm --filter @po-flow/worker... build
 RUN pnpm --filter @po-flow/api deploy --prod --legacy /opt/po-flow-api
 RUN pnpm --filter @po-flow/worker deploy --prod --legacy /opt/po-flow-worker
 
 FROM ${NODE_IMAGE} AS runtime
 
+ARG APP_COMMIT_SHA
 ENV NODE_ENV=production
+ENV APP_COMMIT_SHA=$APP_COMMIT_SHA
+LABEL org.opencontainers.image.source="https://github.com/Ethan-Lee-Meta/po-production-collaboration"
+LABEL org.opencontainers.image.revision=$APP_COMMIT_SHA
 USER root
 RUN rm -rf /opt/po-flow-api /opt/po-flow-worker /opt/po-flow-web
 WORKDIR /opt/po-flow-api

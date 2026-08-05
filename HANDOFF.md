@@ -1,6 +1,6 @@
 # 建意 PO 生产协同项目交接说明
 
-更新日期：2026-08-04（UTC+8）
+更新日期：2026-08-05（UTC+8）
 
 本文是新电脑、新维护人员、新 Codex 会话或后续开发人员接手项目的入口。开始工作前依次阅读：
 
@@ -25,9 +25,9 @@
 | 项目 | 当前值 | 说明 |
 | --- | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 当前主仓库 |
-| 当前继续开发分支 | `codex/po-readability` | PR #4 头分支 |
-| 当前应用代码基线 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 已部署应用提交：角色流程、特殊工序、状态更新、解析器运行时与工作流重排序兼容修复 |
-| 当前分支应用 HEAD | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 已推送并部署；后续文档提交可比该应用提交更新 |
+| 当前继续开发分支 | `codex/integration-hardening-phase-1` | PR #9：生产打包与部署可验证性完善 |
+| 当前 GitHub `main` 基线 | `6b0693c7b5313bc6dfbc0ac1065c881c323d0b4e` | 已包含翻译词库、统一内部进度导出、建意品牌和管理员删除测试 PO；尚无生产部署证据 |
+| 当前阶段候选分支 | `codex/integration-hardening-phase-1` | 以 PR #9 最新提交为准；不得描述为已部署 |
 | 线上地址 | `http://47.120.61.170/` | 仅 HTTP/IP，暂作内部验收 |
 | 服务器 | `root@47.120.61.170` | 使用维护人员自己的 SSH 密钥 |
 | 最后一次有部署证据的应用提交 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 2026-08-04 已 SSH 部署并核验 |
@@ -35,24 +35,25 @@
 | 最后一次有部署证据的镜像 | `po-flow:f5f23f4adcc4` | API 与 Worker 均使用此镜像 |
 | 最后一次有记录的生产备份 | `/srv/po-flow/backups/20260804T065749Z` | 数据库与存储 SHA256 均已验证 |
 | 当前电脑本地代码 | `E:\Jianyi\po-flow-local` | Windows 保存代码、WSL2 运行服务 |
-| 完整质量门禁 | `pnpm check` | format、lint、typecheck、tests、build；当前 Windows 工作树的既有 CRLF 行尾会阻断 format 阶段 |
+| 完整质量门禁 | `pnpm check` + 生产 Docker 构建与容器冒烟测试 | CI 同时验证 API、Worker、主网页、翻译页面、静态资源 404 和镜像提交标识 |
 
 确认本地分支至少包含应用基线：
 
 ```bash
 git merge-base --is-ancestor \
-  f5f23f4adcc445231c164aa69ef9bc1229c65b20 \
-  HEAD && echo "已包含当前应用基线"
+  6b0693c7b5313bc6dfbc0ac1065c881c323d0b4e \
+  HEAD && echo "已包含当前 GitHub main 基线"
 ```
 
 ### 当前结论
 
-- 应用提交 `f5f23f4adcc445231c164aa69ef9bc1229c65b20` 已推送并部署到 `47.120.61.170`；服务器当前 release 为 `/srv/po-flow/releases/f5f23f4adcc4`，API 与 Worker 均运行 `po-flow:f5f23f4adcc4`。
-- 2026-08-04 部署前与部署后备份均已执行；最新 `/srv/po-flow/backups/20260804T065749Z` 的数据库与存储归档通过 SHA256 校验。
-- 服务器本机 API readiness、公网网页和公网 API 均返回 HTTP 200；PostgreSQL healthy，Worker 无启动错误。
-- 工作流节点重排兼容修复已在服务器真实升级中验证，V3 当前模板的 `special_front` 为序号 8、`special_back` 为序号 9。
-- 从 Windows 归档 release 时，`infra/scripts/*.sh` 必须为 LF 行尾；本次已在新 release 内规范化后部署，仓库新增 `.gitattributes` 防止复发。
-- 小程序 AppID、私有 API 配置和测试会话开关均只用于本机开发，不得提交或用于正式发布。
+- GitHub `main` 当前代码基线为 `6b0693c7b5313bc6dfbc0ac1065c881c323d0b4e`；该提交之后的阶段 1 修改在 PR #9 中验证，尚未合并，也未部署生产。
+- 最后一次有明确服务器部署证据的应用仍是 `f5f23f4adcc445231c164aa69ef9bc1229c65b20`，release 为 `/srv/po-flow/releases/f5f23f4adcc4`，镜像为 `po-flow:f5f23f4adcc4`。
+- 线上 `http://47.120.61.170/` 的实际功能必须按服务器运行提交判断，不能仅根据 GitHub `main` 推断。
+- PR #9 修复生产 Docker 构建遗漏的网页源文件，并新增主网页、翻译页面、资源清单、镜像提交 SHA、API、Worker 和 PostgreSQL 的容器级验证。
+- 管理员继续保留特殊工序决定权，同时指定负责人也可决定；后续阶段不得删除该权限。
+- 生产部署前必须生成并校验数据库与文件备份；阶段 1 只完善代码与验证，不自动部署公网。
+
 ---
 
 ## 2. 分支与 PR 链
@@ -84,7 +85,7 @@ main
 - 生产总览、PO 管理、完整进度、PO 导入和文件中心；
 - 多文件 PDF/XLSX 上传、自动客户识别和可编辑导入预览；
 - PO 修改、取消、版本、货期和审计；
-- 12 个生产节点和 53 个状态字段；
+- 13 个生产节点和 53 个状态字段；
 - 内部完整进度和客户进度 XLSX；
 - Comments 轮次导出与幂等回导；
 - 商业发票、装箱单、清关发票和毛料计算表；
@@ -100,7 +101,7 @@ main
 
 ### 工作流
 
-- 12 个严格顺序节点；
+- 13 个严格顺序节点；
 - 8 位责任人；
 - 53 个状态字段；
 - 上游放行数量约束；
@@ -493,7 +494,7 @@ Cannot read property 'enableUpdateWxAppCode' of undefined
 - 视口底部增加悬浮横向滚动条；
 - 悬浮条与真实表格双向同步；
 - 筛选重绘后自动重新绑定；
-- 最右侧准确显示第 12 节点和出厂日期；
+- 最右侧准确显示第 13 节点和出厂日期；
 - 左右按钮支持按页移动；
 - 详情弹窗打开时隐藏悬浮条。
 
@@ -577,7 +578,8 @@ f5f23f4adcc445231c164aa69ef9bc1229c65b20
 不可变 Release 示例：
 
 ```bash
-RELEASE=$(git rev-parse --short=12 HEAD)
+FULL_SHA=$(git rev-parse HEAD)
+RELEASE=${FULL_SHA:0:12}
 
 git archive --format=tar HEAD | \
   ssh -i ~/.ssh/po_flow_deploy_ed25519 root@47.120.61.170 \
@@ -586,6 +588,7 @@ git archive --format=tar HEAD | \
 
 ssh -i ~/.ssh/po_flow_deploy_ed25519 root@47.120.61.170 \
   "docker build \
+   --build-arg APP_COMMIT_SHA=$FULL_SHA \
    -f /srv/po-flow/releases/$RELEASE/infra/docker/Dockerfile \
    -t po-flow:$RELEASE \
    /srv/po-flow/releases/$RELEASE"
@@ -606,6 +609,10 @@ ssh -i ~/.ssh/po_flow_deploy_ed25519 root@47.120.61.170 \
 
 ```bash
 curl --fail http://47.120.61.170/api/v1/health/ready
+curl --fail http://47.120.61.170/translations.html | grep -F 'id="translation-app"'
+curl --fail http://47.120.61.170/release.json
+curl --silent --output /dev/null --write-out '%{http_code}\n' \
+  http://47.120.61.170/assets/definitely-missing.js  # 必须为 404
 
 ssh -i ~/.ssh/po_flow_deploy_ed25519 root@47.120.61.170 \
   'readlink -f /srv/po-flow/current; \

@@ -69,3 +69,139 @@ jobs:
 
       - name: Verify workspace
         run: pnpm check
+
+  production-image:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Build clean production image
+        run: |
+          docker build \
+            --build-arg APP_COMMIT_SHA="$GITHUB_SHA" \
+            --tag "po-flow-ci:$GITHUB_SHA" \
+            --file infra/docker/Dockerfile \
+            .
+
+      - name: Verify image metadata and web artifacts
+        run: |
+          set -Eeuo pipefail
+          image="po-flow-ci:$GITHUB_SHA"
+          revision=$(
+            docker image inspect \
+              --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+              "$image"
+          )
+          test "$revision" = "$GITHUB_SHA"
+          container_id=$(docker create "$image")
+          trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+          mkdir -p .ci-web
+          docker cp "$container_id:/opt/po-flow-web/." .ci-web/
+          bash infra/scripts/verify-web-artifacts.sh "$PWD/.ci-web" "$GITHUB_SHA"
+
+      - name: Smoke test production containers and routes
+        run: |
+          set -Eeuo pipefail
+          image="po-flow-ci:$GITHUB_SHA"
+          network="po-flow-ci-$GITHUB_RUN_ID"
+          cleanup() {
+            docker rm -f \
+              po-flow-web-smoke \
+              po-flow-worker-smoke \
+              po-flow-api-smoke \
+              po-flow-postgres-smoke >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          cleanup
+          docker network create "$network" >/dev/null
+
+          docker run --detach \
+            --name po-flow-web-smoke \
+            --publish 127.0.0.1:18081:80 \
+            --volume "$PWD/.ci-web:/srv/po-flow/current/apps/web/dist:ro" \
+            --volume "$PWD/infra/nginx/po-flow.conf:/etc/nginx/conf.d/default.conf:ro" \
+            nginx:alpine >/dev/null
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:18081/ >/tmp/po-flow-index.html; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:18081/translations.html \
+            >/tmp/po-flow-translations.html
+          curl --fail --silent http://127.0.0.1:18081/release.json \
+            >/tmp/po-flow-release.json
+          grep -Fq 'id="app"' /tmp/po-flow-index.html
+          grep -Fq 'id="translation-app"' /tmp/po-flow-translations.html
+          grep -Fq "$GITHUB_SHA" /tmp/po-flow-release.json
+          test "$({ curl --silent --output /dev/null --write-out '%{http_code}' \
+            http://127.0.0.1:18081/assets/definitely-missing.js; })" = "404"
+          curl --fail --silent http://127.0.0.1:18081/purchase-orders \
+            | grep -Fq 'id="app"'
+
+          docker run --detach \
+            --name po-flow-postgres-smoke \
+            --network "$network" \
+            --env POSTGRES_DB=po_flow \
+            --env POSTGRES_USER=po_flow \
+            --env POSTGRES_PASSWORD=po_flow \
+            postgres:17-alpine >/dev/null
+          for attempt in $(seq 1 40); do
+            if docker exec po-flow-postgres-smoke pg_isready -U po_flow -d po_flow >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec po-flow-postgres-smoke pg_isready -U po_flow -d po_flow
+
+          common_env=(
+            --env NODE_ENV=production
+            --env LOG_LEVEL=warn
+            --env HOST=0.0.0.0
+            --env PORT=8080
+            --env DATABASE_URL=postgresql://po_flow:po_flow@po-flow-postgres-smoke:5432/po_flow
+            --env STORAGE_ROOT=/tmp/storage
+            --env PUBLIC_ORIGIN=https://po-flow.example.invalid
+            --env SESSION_COOKIE_SECURE=true
+          )
+          docker run --detach \
+            --name po-flow-api-smoke \
+            --network "$network" \
+            --publish 127.0.0.1:18080:8080 \
+            --read-only \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            "${common_env[@]}" \
+            "$image" >/dev/null
+
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:18080/api/v1/health/ready \
+              >/tmp/po-flow-ready.json; then
+              break
+            fi
+            if [[ $(docker inspect --format '{{.State.Running}}' po-flow-api-smoke) != true ]]; then
+              docker logs po-flow-api-smoke >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:18080/api/v1/health/ready \
+            | grep -Fq 'ready'
+
+          docker run --detach \
+            --name po-flow-worker-smoke \
+            --network "$network" \
+            --read-only \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            "${common_env[@]}" \
+            "$image" \
+            node /opt/po-flow-worker/dist/index.js >/dev/null
+          sleep 4
+          if [[ $(docker inspect --format '{{.State.Running}}' po-flow-worker-smoke) != true ]]; then
+            docker logs po-flow-worker-smoke >&2
+            exit 1
+          fi
