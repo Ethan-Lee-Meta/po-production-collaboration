@@ -49,7 +49,7 @@ jobs:
             packages/database/drizzle/meta/0013_snapshot.json \
             packages/database/drizzle/meta/_journal.json
 
-      - name: Verify workspace
+      - name: Verify workspace after forward-only migration repair
         run: pnpm check
 
       - name: Remove temporary workflow
