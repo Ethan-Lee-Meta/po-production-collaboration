@@ -42,6 +42,7 @@ jobs:
           tar -xzf /tmp/translation-patch.tgz -C .
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           path = Path("packages/database/src/repositories/translation-repository.ts")
           content = path.read_text()
@@ -80,16 +81,16 @@ jobs:
 
           export class TranslationRepository {''',
           )
-          content = content.replace(
-              '''  private async translateColor(
-            sourceText: string,
-            customerCode: string,
-          ): Promise<string | null> {''',
-              '''  private async translateColor(
-            sourceText: string,
-            customerCode: string | null | undefined,
-          ): Promise<string | null> {''',
+          content, translate_color_count = re.subn(
+              r"(private async translateColor\(\n\s+sourceText: string,\n\s+)customerCode: string,",
+              r"\1customerCode: string | null | undefined,",
+              content,
+              count=1,
           )
+          if translate_color_count != 1:
+              raise SystemExit(
+                  f"expected one translateColor signature, found {translate_color_count}"
+              )
           start = content.index("  async translateDraft(")
           end = content.rindex("\n}")
           methods = '''  async translateDraft<T extends TranslatablePurchaseOrderDraft>(
@@ -145,6 +146,10 @@ jobs:
             return translated;
           }'''
           content = content[:start] + methods + content[end:]
+          if "ImportReviewDraft" in content:
+              raise SystemExit("ImportReviewDraft import was not removed")
+          if "translateDraft<T extends TranslatablePurchaseOrderDraft>" not in content:
+              raise SystemExit("generic translateDraft method was not installed")
           path.write_text(content)
           PY
           rm -rf .translation-patch
