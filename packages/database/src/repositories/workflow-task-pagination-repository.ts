@@ -82,10 +82,7 @@ function taskBucketCondition(bucket: WorkflowTaskBucket): SQL | undefined {
   }
 }
 
-function filterConditions(
-  filters: WorkflowTaskFilters,
-  scope?: SQL,
-): SQL[] {
+function filterConditions(filters: WorkflowTaskFilters, scope?: SQL): SQL[] {
   const conditions: SQL[] = [];
   if (scope) conditions.push(scope);
 
