@@ -35,27 +35,18 @@ jobs:
           ref: codex/integration-hardening-phase-2
           fetch-depth: 0
 
-      - name: Repair known type errors
+      - name: Restore proven workflow engine
         run: |
+          git checkout origin/main -- packages/database/src/repositories/workflow-repository.ts
           python3 - <<'PY'
           from pathlib import Path
-
-          workflow = Path("packages/database/src/repositories/workflow-repository.ts")
-          text = workflow.read_text(encoding="utf-8")
-          text = text.replace("  V3_RESPONSIBILITIES,\n", "")
-          text = text.replace(
-              '          updatedAt: isInitial ? now : null,',
-              '          updatedAt: isInitial ? now : undefined,',
-          )
-          workflow.write_text(text, encoding="utf-8", newline="")
-
-          documents = Path("packages/database/src/repositories/document-repository.ts")
-          text = documents.read_text(encoding="utf-8")
+          path = Path("packages/database/src/repositories/document-repository.ts")
+          text = path.read_text(encoding="utf-8")
           text = text.replace(
               "              !candidate ||\n              !candidate.active ||",
               "              !candidate?.active ||",
           )
-          documents.write_text(text, encoding="utf-8", newline="")
+          path.write_text(text, encoding="utf-8", newline="")
           PY
 
       - name: Set up pnpm
@@ -86,5 +77,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "fix: repair and verify phase 2 implementation"
+          git commit -m "fix: preserve proven workflow engine in phase 2"
           git push origin HEAD:codex/integration-hardening-phase-2
