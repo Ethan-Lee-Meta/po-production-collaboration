@@ -116,8 +116,9 @@ export async function buildApp(
     const identityRepository = new IdentityRepository(
       options.databaseConnection.db,
     );
-    const recordListPaginationRepository =
-      new RecordListPaginationRepository(options.databaseConnection.db);
+    const recordListPaginationRepository = new RecordListPaginationRepository(
+      options.databaseConnection.db,
+    );
     const authService = new AuthService(
       identityRepository,
       options.config.sessionTtlHours,
