@@ -178,7 +178,7 @@ function renderShell(): void {
             )
             .join("")}
         </nav>
-        <div class="sidebar-note"><span>V3</span><p>12 个生产节点<br />53 个状态字段</p></div>
+        <div class="sidebar-note"><span>V3</span><p>13 个生产节点<br />53 个状态字段</p></div>
         <button class="user-card" data-action="logout" type="button"><span>${escapeHtml(initials)}</span><span><strong>${escapeHtml(state.session.user.displayName)}</strong><small>${escapeHtml(state.session.user.username)}</small></span><b>退出</b></button>
       </aside>
       <div class="app-main">
@@ -702,14 +702,14 @@ function progressRows(groups: ProgressGroup[]): string {
         tasks.find((task) => ["ready", "partial"].includes(task.state)) ??
         tasks.find((task) => task.state === "locked") ??
         tasks.at(-1);
-      return `<button class="progress-row" data-action="progress-detail" data-po-id="${po.purchaseOrderId}"><div class="progress-identity">${poImagePlaceholder("small")}<span class="customer-stamp">${escapeHtml(po.customerCode)}</span><span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</small></span></div><div class="stage-track" aria-label="12 个生产节点">${tasks.map((task) => `<i class="node-${task.state}" title="${escapeHtml(task.stageLabel)}：${progressStateLabel[task.state]}"><span>${task.sequence}</span></i>`).join("")}</div><div class="current-stage"><small>当前节点</small><b>${escapeHtml(current?.stageLabel ?? "--")}</b><span>${escapeHtml(current?.assigneeName ?? "未分配")}</span></div><div class="progress-qty"><strong>${formatQuantity(current?.releasedQuantity ?? 0)}</strong><span>/ ${formatQuantity(po.orderedQuantity)}</span><i><span style="width:${taskPercent(current ?? po)}%"></span></i></div><div class="ship-cell ${daysUntil(po.exFactoryDate) < 0 ? "overdue" : ""}"><small>出货</small><b>${formatDate(po.exFactoryDate, false)}</b></div><span class="row-arrow">→</span></button>`;
+      return `<button class="progress-row" data-action="progress-detail" data-po-id="${po.purchaseOrderId}"><div class="progress-identity">${poImagePlaceholder("small")}<span class="customer-stamp">${escapeHtml(po.customerCode)}</span><span><b>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.customerName)} · ${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</small></span></div><div class="stage-track" aria-label="13 个生产节点">${tasks.map((task) => `<i class="node-${task.state}" title="${escapeHtml(task.stageLabel)}：${progressStateLabel[task.state]}"><span>${task.sequence}</span></i>`).join("")}</div><div class="current-stage"><small>当前节点</small><b>${escapeHtml(current?.stageLabel ?? "--")}</b><span>${escapeHtml(current?.assigneeName ?? "未分配")}</span></div><div class="progress-qty"><strong>${formatQuantity(current?.releasedQuantity ?? 0)}</strong><span>/ ${formatQuantity(po.orderedQuantity)}</span><i><span style="width:${taskPercent(current ?? po)}%"></span></i></div><div class="ship-cell ${daysUntil(po.exFactoryDate) < 0 ? "overdue" : ""}"><small>出货</small><b>${formatDate(po.exFactoryDate, false)}</b></div><span class="row-arrow">→</span></button>`;
     })
     .join("")}</div>`;
 }
 
 function progressMatrix(groups: ProgressGroup[]): string {
   if (!groups.length) return "";
-  const stages = Array.from({ length: 12 }, (_, index) => {
+  const stages = Array.from({ length: 13 }, (_, index) => {
     const sequence = index + 1;
     return groups
       .flatMap(({ tasks }) => tasks)
@@ -745,7 +745,7 @@ async function renderProgress(): Promise<void> {
   state.tasks = response.items;
   const groups = groupTasks(response.items);
   workspace().innerHTML = `
-    ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", "查看每张 PO 的 12 个节点和 53 个小状态。", '<button class="button button-secondary heading-action" data-action="export-filtered">导出当前结果</button>')}
+    ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", "查看每张 PO 的 13 个节点和 53 个小状态。", '<button class="button button-secondary heading-action" data-action="export-internal-progress">导出内部进度表</button>')}
     ${filterForm("progress")}
     <section id="progress-results" class="results-panel progress-results"><header><p><b>${groups.length}</b> 张 PO · ${response.items.length} 个节点</p><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div></header>${progressMatrix(groups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(groups)}</details></section>`;
   bindProgressButtons();
@@ -775,8 +775,8 @@ async function renderProgress(): Promise<void> {
     }
   });
   document
-    .querySelector("[data-action=export-filtered]")
-    ?.addEventListener("click", () => void exportCurrentProgressCsv());
+    .querySelector("[data-action=export-internal-progress]")
+    ?.addEventListener("click", () => void exportCurrentInternalProgress());
 }
 
 function bindProgressButtons(): void {
@@ -825,115 +825,25 @@ function fieldValue(field: WorkflowTaskDetail["fields"][number]): string {
   return escapeHtml(field.status.value ?? "未填写");
 }
 
-function fieldValueForExport(
-  field: WorkflowTaskDetail["fields"][number],
-): string {
-  if (field.applicable === false) return "不适用";
-  if (!field.status) return "";
-  if (field.type === "number") {
-    return field.status.numericValue === null
-      ? ""
-      : String(field.status.numericValue);
-  }
-  if (field.type === "boolean") {
-    return field.status.value === true ? "完成" : "未完成";
-  }
-  if (field.status.value === null || field.status.value === undefined)
-    return "";
-  return typeof field.status.value === "object"
-    ? JSON.stringify(field.status.value)
-    : String(field.status.value);
-}
-
-async function exportCurrentProgressCsv(): Promise<void> {
-  if (!state.tasks.length) {
+async function exportCurrentInternalProgress(): Promise<void> {
+  const purchaseOrderIds = groupTasks(state.tasks).map(
+    ({ po }) => po.purchaseOrderId,
+  );
+  if (purchaseOrderIds.length === 0) {
     toast("当前没有可导出的进度。", "error");
     return;
   }
   try {
-    const progressItems = await Promise.all(
-      groupTasks(state.tasks).map(({ po }) =>
-        api.purchaseOrderProgress(po.purchaseOrderId),
-      ),
+    const batch = await api.generateDocument(
+      "internal-progress-v1",
+      purchaseOrderIds,
+      {
+        source: "progress-page",
+        taskScope: taskScope(),
+      },
     );
-    const first = progressItems[0];
-    if (!first) return;
-    const stageHeaders = first.tasks.flatMap((task) => [
-      `${String(task.sequence).padStart(2, "0")} ${task.stageLabel} · 状态`,
-      `${String(task.sequence).padStart(2, "0")} ${task.stageLabel} · 放行数量`,
-    ]);
-    const fieldHeaders = first.tasks.flatMap((task) =>
-      task.fields.map(
-        (field) => `${field.column} · ${task.stageLabel} · ${field.label}`,
-      ),
-    );
-    const rows = [
-      [
-        "客户代码",
-        "客户名称",
-        "批号",
-        "PO号",
-        "款号",
-        "款式描述",
-        "颜色",
-        "目的地",
-        "出货日期",
-        "订单数量",
-        "PO状态",
-        "当前节点",
-        "当前负责人",
-        "特殊工序决定",
-        ...stageHeaders,
-        ...fieldHeaders,
-      ],
-    ];
-    for (const progress of progressItems) {
-      const current =
-        progress.tasks.find((task) =>
-          ["ready", "partial"].includes(task.state),
-        ) ??
-        progress.tasks.find((task) => task.state === "locked") ??
-        progress.tasks.at(-1);
-      const stageValues = progress.tasks.flatMap((task) => [
-        progressStateLabel[task.state],
-        String(task.releasedQuantity),
-      ]);
-      const fieldValues = progress.tasks.flatMap((task) =>
-        task.fields.map(fieldValueForExport),
-      );
-      rows.push([
-        progress.purchaseOrder.customerCode,
-        progress.purchaseOrder.customerName,
-        progress.purchaseOrder.batchNumber,
-        progress.purchaseOrder.poNumber,
-        progress.purchaseOrder.customerStyle,
-        progress.purchaseOrder.descriptionZh,
-        progress.purchaseOrder.colorZh,
-        progress.purchaseOrder.destinationCountry,
-        progress.purchaseOrder.exFactoryDate ?? "",
-        String(progress.purchaseOrder.orderedQuantity),
-        poStateLabel[progress.purchaseOrder.state],
-        current?.stageLabel ?? "--",
-        current?.assigneeName ?? "未分配",
-        progress.specialProcessDecision
-          ? `前整${progress.specialProcessDecision.frontRequired ? "需要" : "不需要"}；后整${progress.specialProcessDecision.backRequired ? "需要" : "不需要"}`
-          : "未决定",
-        ...stageValues,
-        ...fieldValues,
-      ]);
-    }
-    const csv = `\uFEFF${rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n")}`;
-    const url = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `内部完整进度-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast(
-      `已导出 ${progressItems.length} 张 PO，包含 12 个节点和 ${fieldHeaders.length} 个明细状态。`,
-    );
+    toast(`已提交 ${purchaseOrderIds.length} 张 PO，正在生成内部进度表。`);
+    await waitForGeneration(batch);
   } catch (error) {
     toast(errorMessage(error), "error");
   }
