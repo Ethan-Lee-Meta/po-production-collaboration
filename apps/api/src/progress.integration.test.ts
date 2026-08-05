@@ -159,7 +159,7 @@ describeWithDatabase("progress API", () => {
     return authCookies(response.headers["set-cookie"]);
   }
 
-  async function createAndActivate() {
+  async function createAndActivate(overrides: Partial<typeof poInput> = {}) {
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/purchase-orders",
@@ -167,7 +167,7 @@ describeWithDatabase("progress API", () => {
         cookie: adminAuth.cookie,
         "x-csrf-token": adminAuth.csrf,
       },
-      payload: poInput,
+      payload: { ...poInput, ...overrides },
     });
     expect(created.statusCode).toBe(201);
     const purchaseOrder = created.json();
@@ -220,6 +220,62 @@ describeWithDatabase("progress API", () => {
     expect(activeState.json().items).toEqual([
       expect.objectContaining({ stageKey: "production_order" }),
     ]);
+  });
+
+  it("paginates complete progress by PO and returns full aggregate totals", async () => {
+    for (let index = 0; index < 3; index += 1) {
+      await createAndActivate({
+        poNumber: `PO-PAGE-${index + 1}`,
+        exFactoryDate: `2026-09-0${index + 1}`,
+        orderedQuantity: 100 + index,
+      });
+    }
+
+    const first = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all&pageBy=purchase-order&limit=2",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json();
+    expect(firstBody.items).toHaveLength(26);
+    expect(firstBody.totalCount).toBe(3);
+    expect(firstBody.detailCount).toBe(39);
+    expect(firstBody.totalQuantity).toBe(303);
+    expect(firstBody.nextCursor).toEqual(expect.any(String));
+    const firstIds = new Set(
+      firstBody.items.map(
+        ({ purchaseOrderId }: { purchaseOrderId: string }) => purchaseOrderId,
+      ),
+    );
+    expect(firstIds.size).toBe(2);
+
+    const second = await app.inject({
+      method: "GET",
+      url: `/api/v1/workflow-tasks?scope=all&bucket=all&pageBy=purchase-order&limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(second.statusCode).toBe(200);
+    const secondBody = second.json();
+    expect(secondBody.items).toHaveLength(13);
+    expect(secondBody.totalCount).toBe(3);
+    expect(secondBody.detailCount).toBe(39);
+    expect(secondBody.totalQuantity).toBe(303);
+    expect(secondBody.nextCursor).toBeNull();
+    const secondIds = new Set(
+      secondBody.items.map(
+        ({ purchaseOrderId }: { purchaseOrderId: string }) => purchaseOrderId,
+      ),
+    );
+    expect(secondIds.size).toBe(1);
+    expect([...secondIds].some((id) => firstIds.has(id))).toBe(false);
+
+    const invalid = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all&pageBy=purchase-order&cursor=invalid",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(invalid.statusCode).toBe(400);
   });
 
   it("limits ordinary accounts to their own tasks and advances the next role", async () => {

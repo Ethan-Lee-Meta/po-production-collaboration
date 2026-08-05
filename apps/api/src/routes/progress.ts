@@ -54,6 +54,8 @@ const taskQuerySchema = z.object({
   exFactoryDateFrom: z.iso.date().optional(),
   exFactoryDateTo: z.iso.date().optional(),
   keyword: z.string().trim().min(1).max(120).optional(),
+  pageBy: z.enum(["task", "purchase-order"]).default("task"),
+  cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 
@@ -71,6 +73,30 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     throw invalidRequest();
   }
   return parsed.data;
+}
+
+function decodePurchaseOrderCursor(value: string | undefined) {
+  if (!value) return undefined;
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    );
+    return z
+      .object({
+        exFactoryDate: z.iso.date().nullable(),
+        purchaseOrderId: z.uuid(),
+      })
+      .parse(decoded);
+  } catch {
+    throw invalidRequest("分页游标无效。");
+  }
+}
+
+function encodePurchaseOrderCursor(cursor: {
+  exFactoryDate: string | null;
+  purchaseOrderId: string;
+}): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
 function progressActor(request: FastifyRequest) {
@@ -239,11 +265,38 @@ export async function progressRoutes(
     async (request) => {
       const query = parse(taskQuerySchema, request.query);
       const actor = progressActor(request);
-      const { scope, ...filters } = query;
-      if (scope === "all") {
-        if (!actor.isAdmin) {
-          throw forbidden();
+      const { scope, pageBy, cursor, ...filters } = query;
+      if (pageBy === "purchase-order") {
+        const decodedCursor = decodePurchaseOrderCursor(cursor);
+        if (scope === "all") {
+          if (!actor.isAdmin) throw forbidden();
+          const page =
+            await options.workflowRepository.listAllTaskPurchaseOrderPage(
+              filters,
+              decodedCursor,
+            );
+          return {
+            ...page,
+            nextCursor: page.nextCursor
+              ? encodePurchaseOrderCursor(page.nextCursor)
+              : null,
+          };
         }
+        const page =
+          await options.workflowRepository.listTaskPurchaseOrderPageForUser(
+            actor.id,
+            filters,
+            decodedCursor,
+          );
+        return {
+          ...page,
+          nextCursor: page.nextCursor
+            ? encodePurchaseOrderCursor(page.nextCursor)
+            : null,
+        };
+      }
+      if (scope === "all") {
+        if (!actor.isAdmin) throw forbidden();
         return {
           items: await options.workflowRepository.listAllTasks(filters),
         };

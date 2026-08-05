@@ -16,11 +16,14 @@ import {
   asc,
   desc,
   eq,
+  gt,
   gte,
   ilike,
   inArray,
+  isNull,
   lte,
   or,
+  sql,
   type SQL,
 } from "drizzle-orm";
 
@@ -71,6 +74,11 @@ export interface WorkflowTaskFilters {
   exFactoryDateTo?: string | undefined;
   keyword?: string | undefined;
   limit: number;
+}
+
+export interface WorkflowTaskPurchaseOrderCursor {
+  exFactoryDate: string | null;
+  purchaseOrderId: string;
 }
 
 const readyStates: ProgressNodeState[] = ["ready", "partial"];
@@ -485,6 +493,25 @@ export class WorkflowRepository {
     return this.listTasks(filters);
   }
 
+  async listTaskPurchaseOrderPageForUser(
+    userId: string,
+    filters: WorkflowTaskFilters,
+    cursor?: WorkflowTaskPurchaseOrderCursor,
+  ) {
+    return this.listTaskPurchaseOrderPage(
+      filters,
+      cursor,
+      eq(purchaseOrderStageTasks.assigneeUserId, userId),
+    );
+  }
+
+  async listAllTaskPurchaseOrderPage(
+    filters: WorkflowTaskFilters,
+    cursor?: WorkflowTaskPurchaseOrderCursor,
+  ) {
+    return this.listTaskPurchaseOrderPage(filters, cursor);
+  }
+
   async findPurchaseOrderProgress(purchaseOrderId: string) {
     const tasks = await this.database
       .select(taskSelection)
@@ -566,6 +593,155 @@ export class WorkflowRepository {
             status: valueByField.get(`${field.stageKey}:${field.key}`) ?? null,
           })),
       })),
+    };
+  }
+
+  private async listTaskPurchaseOrderPage(
+    filters: WorkflowTaskFilters,
+    cursor?: WorkflowTaskPurchaseOrderCursor,
+    scope?: SQL,
+  ) {
+    const conditions: SQL[] = [];
+    if (scope) conditions.push(scope);
+    const bucketCondition = taskBucketCondition(filters.bucket);
+    if (bucketCondition) conditions.push(bucketCondition);
+    if (filters.customerId) {
+      conditions.push(eq(purchaseOrders.customerId, filters.customerId));
+    }
+    if (filters.purchaseOrderState) {
+      conditions.push(eq(purchaseOrders.state, filters.purchaseOrderState));
+    }
+    if (filters.stageKey) {
+      conditions.push(eq(purchaseOrderStageTasks.stageKey, filters.stageKey));
+    }
+    if (filters.assigneeUserId) {
+      conditions.push(
+        eq(purchaseOrderStageTasks.assigneeUserId, filters.assigneeUserId),
+      );
+    }
+    if (filters.exFactoryDateFrom) {
+      conditions.push(
+        gte(purchaseOrders.exFactoryDate, filters.exFactoryDateFrom),
+      );
+    }
+    if (filters.exFactoryDateTo) {
+      conditions.push(
+        lte(purchaseOrders.exFactoryDate, filters.exFactoryDateTo),
+      );
+    }
+    if (filters.keyword) {
+      const pattern = `%${filters.keyword}%`;
+      const keywordCondition = or(
+        ilike(purchaseOrders.poNumber, pattern),
+        ilike(purchaseOrders.batchNumber, pattern),
+        ilike(purchaseOrders.customerStyle, pattern),
+        ilike(customers.name, pattern),
+      );
+      if (keywordCondition) conditions.push(keywordCondition);
+    }
+
+    const filteredPurchaseOrders = this.database
+      .selectDistinct({
+        purchaseOrderId: purchaseOrders.id,
+        exFactoryDate: purchaseOrders.exFactoryDate,
+        orderedQuantity: purchaseOrders.orderedQuantity,
+      })
+      .from(purchaseOrderStageTasks)
+      .innerJoin(
+        purchaseOrders,
+        eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrders.id),
+      )
+      .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .as("filtered_progress_purchase_orders");
+
+    const cursorCondition = cursor
+      ? cursor.exFactoryDate
+        ? or(
+            gt(filteredPurchaseOrders.exFactoryDate, cursor.exFactoryDate),
+            and(
+              eq(filteredPurchaseOrders.exFactoryDate, cursor.exFactoryDate),
+              gt(
+                filteredPurchaseOrders.purchaseOrderId,
+                cursor.purchaseOrderId,
+              ),
+            ),
+            isNull(filteredPurchaseOrders.exFactoryDate),
+          )
+        : and(
+            isNull(filteredPurchaseOrders.exFactoryDate),
+            gt(filteredPurchaseOrders.purchaseOrderId, cursor.purchaseOrderId),
+          )
+      : undefined;
+
+    const [pageRows, summaryRows, detailRows] = await Promise.all([
+      this.database
+        .select()
+        .from(filteredPurchaseOrders)
+        .where(cursorCondition)
+        .orderBy(
+          asc(filteredPurchaseOrders.exFactoryDate),
+          asc(filteredPurchaseOrders.purchaseOrderId),
+        )
+        .limit(filters.limit + 1),
+      this.database
+        .select({
+          totalCount: sql<number>`count(*)::int`,
+          totalQuantity: sql<number>`coalesce(sum(${filteredPurchaseOrders.orderedQuantity}), 0)::int`,
+        })
+        .from(filteredPurchaseOrders),
+      this.database
+        .select({
+          detailCount: sql<number>`count(${purchaseOrderStageTasks.id})::int`,
+        })
+        .from(filteredPurchaseOrders)
+        .innerJoin(
+          purchaseOrderStageTasks,
+          eq(
+            purchaseOrderStageTasks.purchaseOrderId,
+            filteredPurchaseOrders.purchaseOrderId,
+          ),
+        ),
+    ]);
+
+    const hasMore = pageRows.length > filters.limit;
+    const selectedRows = pageRows.slice(0, filters.limit);
+    const purchaseOrderIds = selectedRows.map(
+      ({ purchaseOrderId }) => purchaseOrderId,
+    );
+    const items = purchaseOrderIds.length
+      ? await this.database
+          .select(taskSelection)
+          .from(purchaseOrderStageTasks)
+          .innerJoin(
+            purchaseOrders,
+            eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrders.id),
+          )
+          .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+          .leftJoin(users, eq(purchaseOrderStageTasks.assigneeUserId, users.id))
+          .where(
+            inArray(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderIds),
+          )
+          .orderBy(
+            asc(purchaseOrders.exFactoryDate),
+            asc(purchaseOrders.id),
+            asc(purchaseOrderStageTasks.sequence),
+            asc(purchaseOrderStageTasks.id),
+          )
+      : [];
+    const last = selectedRows.at(-1);
+    return {
+      items,
+      nextCursor:
+        hasMore && last
+          ? {
+              exFactoryDate: last.exFactoryDate,
+              purchaseOrderId: last.purchaseOrderId,
+            }
+          : null,
+      totalCount: summaryRows[0]?.totalCount ?? 0,
+      detailCount: detailRows[0]?.detailCount ?? 0,
+      totalQuantity: summaryRows[0]?.totalQuantity ?? 0,
     };
   }
 
