@@ -75,6 +75,14 @@ function sortTasks(tasks, sortKey) {
   }
 }
 
+function displayTasks(tasks) {
+  return tasks.map((task) => ({
+    ...task,
+    percent: progressPercent(task),
+    shipDateLabel: task.exFactoryDate?.slice(5) || "--",
+  }));
+}
+
 Page({
   data: {
     buckets,
@@ -91,8 +99,12 @@ Page({
     customerIndex: 0,
     keyword: "",
     tasks: [],
+    totalTasks: 0,
+    nextCursor: null,
     loading: true,
+    loadingMore: false,
     error: "",
+    loadMoreError: "",
   },
 
   async onShow() {
@@ -125,6 +137,10 @@ Page({
 
   onPullDownRefresh() {
     this.loadTasks().finally(() => wx.stopPullDownRefresh());
+  },
+
+  onReachBottom() {
+    this.loadMore();
   },
 
   selectBucket(event) {
@@ -188,7 +204,27 @@ Page({
   },
 
   async loadTasks() {
-    this.setData({ loading: true, error: "" });
+    return this.fetchTasks(false);
+  },
+
+  async loadMore() {
+    if (!this.data.nextCursor || this.data.loadingMore || this.data.loading)
+      return;
+    return this.fetchTasks(true);
+  },
+
+  async fetchTasks(append) {
+    if (append) {
+      this.setData({ loadingMore: true, loadMoreError: "" });
+    } else {
+      this.setData({
+        loading: true,
+        error: "",
+        loadMoreError: "",
+        nextCursor: null,
+        totalTasks: 0,
+      });
+    }
     try {
       const isAdmin = this.data.user?.roles?.includes("administrator");
       const customer = this.data.customers[this.data.customerIndex];
@@ -200,21 +236,27 @@ Page({
           customerId: customer?.id,
           stageKey: stage?.key,
           keyword: this.data.keyword.trim(),
-          limit: 100,
+          cursor: append ? this.data.nextCursor : undefined,
+          limit: 50,
         })}`,
       );
-      const tasks = response.items.map((task) => ({
-        ...task,
-        percent: progressPercent(task),
-        shipDateLabel: task.exFactoryDate?.slice(5) || "--",
-      }));
+      const incoming = displayTasks(response.items || []);
+      const combined = append ? [...this.data.tasks, ...incoming] : incoming;
       this.setData({
-        tasks: sortTasks(tasks, sortOptions[this.data.sortIndex].key),
+        tasks: sortTasks(combined, sortOptions[this.data.sortIndex].key),
+        totalTasks: Number.isFinite(response.total)
+          ? response.total
+          : combined.length,
+        nextCursor: response.nextCursor || null,
       });
     } catch (error) {
-      this.setData({ error: error.message });
+      if (append) {
+        this.setData({ loadMoreError: error.message });
+      } else {
+        this.setData({ error: error.message });
+      }
     } finally {
-      this.setData({ loading: false });
+      this.setData(append ? { loadingMore: false } : { loading: false });
     }
   },
 

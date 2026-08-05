@@ -41,3 +41,7 @@
 .progress-line > text { flex: 0 0 auto; color: #536360; font-size: 19rpx; font-weight: 700; }
 .card-foot { margin-top: 15rpx; padding-top: 13rpx; border-top: 2rpx solid #e5e1d6; }
 .card-foot text:last-child { color: #173a40; font-weight: 700; }
+.task-pagination { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10rpx; padding: 18rpx 0 4rpx; color: #75807d; font-size: 20rpx; }
+.task-pagination button { width: 240rpx; margin: 0; border: 2rpx solid #173a40; color: #fffdf8; background: #173a40; font-size: 21rpx; line-height: 64rpx; }
+.task-pagination button[disabled] { opacity: 0.55; }
+.task-pagination-complete { color: #536360; font-weight: 700; }

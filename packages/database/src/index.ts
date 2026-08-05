@@ -11,6 +11,7 @@ export * from "./repositories/purchase-order-repository.js";
 export * from "./repositories/translation-repository.js";
 export * from "./repositories/test-purchase-order-deletion-repository.js";
 export * from "./repositories/workflow-repository.js";
+export * from "./repositories/workflow-task-pagination-repository.js";
 export * as schema from "./schema/index.js";
 export * from "./seeds/customers.js";
 export * from "./seeds/document-templates.js";
