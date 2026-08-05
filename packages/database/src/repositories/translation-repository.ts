@@ -73,7 +73,7 @@ export class TranslationRepository {
       conditions.push(
         eq(
           translationEntries.customerCode,
-          normalizedCustomerCode(options.customerCode),
+          options.customerCode.trim().toUpperCase(),
         ),
       );
     }
@@ -109,7 +109,7 @@ export class TranslationRepository {
       conditions.push(
         eq(
           missingTranslations.customerCode,
-          normalizedCustomerCode(options.customerCode),
+          options.customerCode.trim().toUpperCase(),
         ),
       );
     }
