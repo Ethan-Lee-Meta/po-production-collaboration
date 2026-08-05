@@ -1,0 +1,127 @@
+name: Apply 建意 branding rename
+
+on:
+  push:
+    branches:
+      - codex/rename-zhixu-to-jianyi
+    paths:
+      - .github/workflows/apply-jianyi-brand-rename.yml
+
+permissions:
+  contents: write
+
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_PASSWORD: po_flow
+          POSTGRES_USER: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/rename-zhixu-to-jianyi
+          fetch-depth: 0
+
+      - name: Rename visible brand text
+        run: |
+          echo "Occurrences before rename:"
+          git grep -n -I '织序' || true
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+
+          files = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
+          changed = []
+          standalone_pattern = re.compile(
+              r"(<(?:span|strong|div|view|text)\b[^>]*>)织(</(?:span|strong|div|view|text)>)"
+          )
+
+          for raw_path in files:
+              if not raw_path:
+                  continue
+              path = Path(raw_path.decode())
+              try:
+                  data = path.read_bytes()
+                  text = data.decode("utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+
+              original = text
+              had_brand_name = "织序" in text
+              text = text.replace("织序", "建意")
+
+              # Some pages use a one-character logo beside the full brand name.
+              # Only change standalone “织” in files that contained the old full name,
+              # avoiding legitimate words such as “针织”.
+              if had_brand_name:
+                  text = standalone_pattern.sub(r"\1建\2", text)
+                  text = text.replace('brandMark: "织"', 'brandMark: "建"')
+                  text = text.replace("brandMark: '织'", "brandMark: '建'")
+                  text = text.replace('logoText: "织"', 'logoText: "建"')
+                  text = text.replace("logoText: '织'", "logoText: '建'")
+
+              if text != original:
+                  path.write_text(text, encoding="utf-8", newline="")
+                  changed.append(str(path))
+
+          if not changed:
+              raise SystemExit("No 织序 branding occurrences were found")
+
+          print("Changed files:")
+          for path in changed:
+              print(path)
+          PY
+
+          echo "Occurrences after rename:"
+          if git grep -n -I '织序'; then
+            echo "Old brand name still exists" >&2
+            exit 1
+          fi
+
+          echo "Potential standalone old logo marks after rename:"
+          git grep -n -I -E '>(织)</(span|strong|div|view|text)>|brandMark: ["'"']织["'"']|logoText: ["'"']织["'"']' || true
+
+          rm .github/workflows/apply-jianyi-brand-rename.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format source
+        run: pnpm format
+
+      - name: Verify workspace
+        env:
+          TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+        run: pnpm check
+
+      - name: Commit rename
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: rename 织序 branding to 建意"
+          git push origin HEAD:codex/rename-zhixu-to-jianyi
