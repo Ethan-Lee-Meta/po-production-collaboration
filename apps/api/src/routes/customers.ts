@@ -1,8 +1,8 @@
 import { updateCustomerSchema } from "@po-flow/contracts";
 import {
-  CustomerConflictError,
-  CustomerNotFoundError,
+  CustomerRecordNotFoundError,
   type CustomerRepository,
+  CustomerVersionConflictError,
 } from "@po-flow/database";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
@@ -97,14 +97,14 @@ export async function customerRoutes(
           actor(request),
         );
       } catch (error) {
-        if (error instanceof CustomerNotFoundError) {
+        if (error instanceof CustomerRecordNotFoundError) {
           throw new ApplicationError({
             code: "NOT_FOUND",
             message: "客户不存在。",
             statusCode: 404,
           });
         }
-        if (error instanceof CustomerConflictError) {
+        if (error instanceof CustomerVersionConflictError) {
           throw new ApplicationError({
             code: "CONFLICT",
             message: "客户资料已被其他用户修改，请刷新后重试。",
