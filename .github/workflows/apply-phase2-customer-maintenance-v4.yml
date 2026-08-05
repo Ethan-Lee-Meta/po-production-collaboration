@@ -1,0 +1,122 @@
+name: Apply phase 2 customer maintenance v4
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-2
+    paths:
+      - .github/workflows/apply-phase2-customer-maintenance-v4.yml
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-2
+          fetch-depth: 0
+
+      - name: Set up workspace
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.18.0 --activate
+          pnpm install --frozen-lockfile
+
+      - name: Generate forward customer migration
+        run: pnpm --filter @po-flow/database db:generate
+
+      - name: Run corrected customer UI integration
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import textwrap
+
+          workflow = Path(
+              ".github/workflows/apply-phase2-customer-maintenance.yml"
+          ).read_text(encoding="utf-8")
+          marker = "      - name: Connect customer maintenance UI\n"
+          start = workflow.index(marker)
+          run_start = workflow.index("        run: |\n", start) + len("        run: |\n")
+          end = workflow.index("\n      - name: Format and verify affected workspaces", run_start)
+          script = textwrap.dedent(workflow[run_start:end])
+
+          block_start = script.index("old_reset =")
+          block_end = script.index("\nbind_marker =", block_start)
+          corrected_reset = '''tab_start = admin.index("activeTab = next;")
+          reset_start = admin.index("editingProfileId = null;", tab_start)
+          reset_line_end = admin.index("\\n", reset_start)
+          admin = (
+              admin[: reset_line_end + 1]
+              + "        editingCustomerId = null;\\n"
+              + admin[reset_line_end + 1 :]
+          )
+
+          '''
+          script = script[:block_start] + corrected_reset + script[block_end + 1 :]
+
+          bind_start = script.index("bind_marker =")
+          bindings_start = script.index("customer_bindings =", bind_start)
+          corrected_bind = '''profile_marker_position = admin.index("[data-new-profile]")
+          bind_index = admin.rfind("\\n    root", 0, profile_marker_position) + 1
+          if bind_index <= 0:
+              raise SystemExit("Could not locate profile binding insertion point")
+          '''
+          script = script[:bind_start] + corrected_bind + script[bindings_start:]
+
+          Path("/tmp/connect-customer-ui.sh").write_text(
+              script, encoding="utf-8", newline=""
+          )
+          PY
+          bash /tmp/connect-customer-ui.sh
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("apps/web/src/admin-page.ts")
+          text = path.read_text(encoding="utf-8")
+          broken = 'editing.aliases.join("\n")'
+          fixed = 'editing.aliases.join("\\n")'
+          if broken not in text:
+              raise SystemExit("Generated customer alias marker missing")
+          path.write_text(text.replace(broken, fixed, 1), encoding="utf-8", newline="")
+          PY
+
+      - name: Format and verify affected workspaces
+        run: |
+          pnpm exec biome format --write \
+            apps/api/src/routes/customers.ts \
+            apps/web/src/admin-page.ts \
+            apps/web/src/api.ts \
+            apps/web/src/types.ts \
+            packages/contracts/src/customers.ts \
+            packages/contracts/src/customers.test.ts \
+            packages/database/src/repositories/customer-repository.ts \
+            packages/database/src/repositories/customer-repository.integration.test.ts \
+            packages/database/src/schema/customers.ts
+          pnpm --filter @po-flow/contracts typecheck
+          pnpm --filter @po-flow/contracts test
+          pnpm --filter @po-flow/database typecheck
+          pnpm --filter @po-flow/api typecheck
+          pnpm --filter @po-flow/web typecheck
+          pnpm --filter @po-flow/web test
+          pnpm --filter @po-flow/web build
+
+      - name: Remove temporary updaters
+        run: |
+          rm -f \
+            .github/workflows/apply-phase2-customer-maintenance.yml \
+            .github/workflows/apply-phase2-customer-maintenance-v2.yml \
+            .github/workflows/apply-phase2-customer-maintenance-v3.yml \
+            .github/workflows/apply-phase2-customer-maintenance-v4.yml
+
+      - name: Commit customer maintenance integration
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: complete versioned customer maintenance"
+          git push origin HEAD:codex/integration-hardening-phase-2
