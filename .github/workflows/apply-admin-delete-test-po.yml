@@ -42,6 +42,23 @@ jobs:
             | sed '1d;$d;s/^          //' > /tmp/apply-admin-delete-test-po.py
           test -s /tmp/apply-admin-delete-test-po.py
           python3 /tmp/apply-admin-delete-test-po.py
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("apps/web/src/main.ts")
+          text = path.read_text()
+          if 'data-action="delete-test-po"' not in text:
+              cancel_index = text.index('data-action="cancel-po"')
+              actions_end = text.index('\n            </div>', cancel_index)
+              text = (
+                  text[:actions_end]
+                  + '\n              ${canDeleteTestPo ? \'<button class="button button-danger" data-action="delete-test-po">删除测试 PO</button>\' : ""}'
+                  + text[actions_end:]
+              )
+          if text.count("canDeleteTestPo") < 2:
+              raise SystemExit("administrator delete control was not wired into the PO drawer")
+          path.write_text(text, encoding="utf-8", newline="")
+          PY
           rm .github/workflows/apply-admin-delete-test-po.yml
 
       - name: Set up pnpm
