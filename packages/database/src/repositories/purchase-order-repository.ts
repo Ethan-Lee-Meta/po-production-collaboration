@@ -85,6 +85,7 @@ export interface PurchaseOrderFilters {
   updatedTo?: Date | undefined;
   ownerId?: string | undefined;
   keyword?: string | undefined;
+  testOnly?: boolean | undefined;
   cursor?: { updatedAt: Date; id: string } | undefined;
   limit: number;
 }
@@ -131,6 +132,64 @@ function postgresErrorCode(error: unknown): string | undefined {
   return "cause" in error ? postgresErrorCode(error.cause) : undefined;
 }
 
+function purchaseOrderConditions(
+  filters: PurchaseOrderFilters,
+  includeCursor: boolean,
+): SQL[] {
+  const conditions: SQL[] = [];
+  if (filters.customerId)
+    conditions.push(eq(purchaseOrders.customerId, filters.customerId));
+  if (filters.state) conditions.push(eq(purchaseOrders.state, filters.state));
+  if (filters.orderDateFrom)
+    conditions.push(gte(purchaseOrders.orderDate, filters.orderDateFrom));
+  if (filters.orderDateTo)
+    conditions.push(lte(purchaseOrders.orderDate, filters.orderDateTo));
+  if (filters.exFactoryDateFrom)
+    conditions.push(
+      gte(purchaseOrders.exFactoryDate, filters.exFactoryDateFrom),
+    );
+  if (filters.exFactoryDateTo)
+    conditions.push(lte(purchaseOrders.exFactoryDate, filters.exFactoryDateTo));
+  if (filters.createdFrom)
+    conditions.push(gte(purchaseOrders.createdAt, filters.createdFrom));
+  if (filters.createdTo)
+    conditions.push(lte(purchaseOrders.createdAt, filters.createdTo));
+  if (filters.updatedFrom)
+    conditions.push(gte(purchaseOrders.updatedAt, filters.updatedFrom));
+  if (filters.updatedTo)
+    conditions.push(lte(purchaseOrders.updatedAt, filters.updatedTo));
+  if (filters.ownerId)
+    conditions.push(eq(purchaseOrders.createdBy, filters.ownerId));
+  if (filters.keyword) {
+    const pattern = `%${filters.keyword}%`;
+    const keywordCondition = or(
+      ilike(purchaseOrders.poNumber, pattern),
+      ilike(purchaseOrders.batchNumber, pattern),
+      ilike(purchaseOrders.customerStyle, pattern),
+      ilike(purchaseOrders.descriptionZh, pattern),
+      ilike(customers.name, pattern),
+    );
+    if (keywordCondition) conditions.push(keywordCondition);
+  }
+  if (filters.testOnly) {
+    conditions.push(sql`(
+      coalesce((${purchaseOrders.extraData} ->> 'isTest')::boolean, false)
+      or coalesce((${purchaseOrders.extraData} ->> 'localWorkflowDemo')::boolean, false)
+    )`);
+  }
+  if (includeCursor && filters.cursor) {
+    const cursorCondition = or(
+      lt(purchaseOrders.updatedAt, filters.cursor.updatedAt),
+      and(
+        eq(purchaseOrders.updatedAt, filters.cursor.updatedAt),
+        lt(purchaseOrders.id, filters.cursor.id),
+      ),
+    );
+    if (cursorCondition) conditions.push(cursorCondition);
+  }
+  return conditions;
+}
+
 export class PurchaseOrderRepository {
   constructor(private readonly database: Database) {}
 
@@ -145,70 +204,7 @@ export class PurchaseOrderRepository {
   }
 
   async list(filters: PurchaseOrderFilters) {
-    const conditions: SQL[] = [];
-    if (filters.customerId) {
-      conditions.push(eq(purchaseOrders.customerId, filters.customerId));
-    }
-    if (filters.state) {
-      conditions.push(eq(purchaseOrders.state, filters.state));
-    }
-    if (filters.orderDateFrom) {
-      conditions.push(gte(purchaseOrders.orderDate, filters.orderDateFrom));
-    }
-    if (filters.orderDateTo) {
-      conditions.push(lte(purchaseOrders.orderDate, filters.orderDateTo));
-    }
-    if (filters.exFactoryDateFrom) {
-      conditions.push(
-        gte(purchaseOrders.exFactoryDate, filters.exFactoryDateFrom),
-      );
-    }
-    if (filters.exFactoryDateTo) {
-      conditions.push(
-        lte(purchaseOrders.exFactoryDate, filters.exFactoryDateTo),
-      );
-    }
-    if (filters.createdFrom) {
-      conditions.push(gte(purchaseOrders.createdAt, filters.createdFrom));
-    }
-    if (filters.createdTo) {
-      conditions.push(lte(purchaseOrders.createdAt, filters.createdTo));
-    }
-    if (filters.updatedFrom) {
-      conditions.push(gte(purchaseOrders.updatedAt, filters.updatedFrom));
-    }
-    if (filters.updatedTo) {
-      conditions.push(lte(purchaseOrders.updatedAt, filters.updatedTo));
-    }
-    if (filters.ownerId) {
-      conditions.push(eq(purchaseOrders.createdBy, filters.ownerId));
-    }
-    if (filters.keyword) {
-      const pattern = `%${filters.keyword}%`;
-      const keywordCondition = or(
-        ilike(purchaseOrders.poNumber, pattern),
-        ilike(purchaseOrders.batchNumber, pattern),
-        ilike(purchaseOrders.customerStyle, pattern),
-        ilike(purchaseOrders.descriptionZh, pattern),
-        ilike(customers.name, pattern),
-      );
-      if (keywordCondition) {
-        conditions.push(keywordCondition);
-      }
-    }
-    if (filters.cursor) {
-      const cursorCondition = or(
-        lt(purchaseOrders.updatedAt, filters.cursor.updatedAt),
-        and(
-          eq(purchaseOrders.updatedAt, filters.cursor.updatedAt),
-          lt(purchaseOrders.id, filters.cursor.id),
-        ),
-      );
-      if (cursorCondition) {
-        conditions.push(cursorCondition);
-      }
-    }
-
+    const conditions = purchaseOrderConditions(filters, true);
     return this.database
       .select(detailSelection)
       .from(purchaseOrders)
@@ -216,6 +212,16 @@ export class PurchaseOrderRepository {
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(purchaseOrders.updatedAt), desc(purchaseOrders.id))
       .limit(filters.limit + 1);
+  }
+
+  async count(filters: PurchaseOrderFilters): Promise<number> {
+    const conditions = purchaseOrderConditions(filters, false);
+    const [result] = await this.database
+      .select({ totalCount: sql<number>`count(*)::int` })
+      .from(purchaseOrders)
+      .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined);
+    return result?.totalCount ?? 0;
   }
 
   async create(

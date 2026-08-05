@@ -35,6 +35,7 @@ interface AdminPageContext {
 
 interface AdminData {
   missingTranslations: number;
+  purchaseOrderTotalCount: number;
   purchaseOrders: PurchaseOrder[];
   specialProcess: SpecialProcessDelegateResponse;
   tradeProfiles: TradeProfile[];
@@ -134,13 +135,15 @@ function profileFields(
 async function loadData(): Promise<AdminData> {
   const [purchaseOrders, missing, tradeProfiles, specialProcess] =
     await Promise.all([
-      api.purchaseOrders(buildQuery({ limit: 100 })),
+      api.purchaseOrders(buildQuery({ limit: 100, testOnly: "true" })),
       api.missingTranslations("?limit=1000"),
       api.tradeProfiles(),
       api.specialProcessDelegate(),
     ]);
   return {
     missingTranslations: missing.items.length,
+    purchaseOrderTotalCount:
+      purchaseOrders.totalCount ?? purchaseOrders.items.length,
     purchaseOrders: purchaseOrders.items,
     specialProcess,
     tradeProfiles: tradeProfiles.items,
@@ -152,7 +155,6 @@ function tabButton(tab: AdminTab, active: AdminTab, label: string): string {
 }
 
 function overviewMarkup(data: AdminData, customers: Customer[]): string {
-  const testPos = data.purchaseOrders.filter(isTestPurchaseOrder);
   const missingProfiles = customers.filter(
     (customer) =>
       !data.tradeProfiles.some(
@@ -163,7 +165,7 @@ function overviewMarkup(data: AdminData, customers: Customer[]): string {
   return `
     <section class="admin-metrics" aria-label="后台管理待办">
       <button type="button" data-admin-tab="translations"><small>待补充翻译</small><strong>${data.missingTranslations}</strong><span>颜色或款式词条</span></button>
-      <button type="button" data-admin-tab="test-pos"><small>测试 PO</small><strong>${testPos.length}</strong><span>仅管理员可永久删除</span></button>
+      <button type="button" data-admin-tab="test-pos"><small>测试 PO</small><strong>${data.purchaseOrderTotalCount}</strong><span>仅管理员可永久删除</span></button>
       <button type="button" data-admin-tab="profiles"><small>缺少客户主体</small><strong>${missingProfiles}</strong><span>用于发票与装箱资料</span></button>
       <button type="button" data-admin-tab="customers"><small>有效客户</small><strong>${customers.filter(({ active }) => active).length}</strong><span>客户资料总览</span></button>
     </section>
@@ -181,7 +183,7 @@ function testPosMarkup(data: AdminData): string {
   if (items.length === 0) {
     return '<section class="admin-empty"><b>没有测试 PO</b><span>正式 PO 不会出现在这里，也不能被永久删除。</span></section>';
   }
-  return `<section class="admin-panel"><header><div><p class="section-code">TEST DATA</p><h2>测试 PO 管理</h2></div><small>当前批次读取前 100 张 PO；全量分页将在阶段 3 接通。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户</th><th>PO / 批号</th><th>款号 / 颜色</th><th>数量</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${items
+  return `<section class="admin-panel"><header><div><p class="section-code">TEST DATA</p><h2>测试 PO 管理</h2></div><small>已加载 ${items.length} / 共 ${data.purchaseOrderTotalCount} 张测试 PO；继续加载将在本阶段下一批次接通。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户</th><th>PO / 批号</th><th>款号 / 颜色</th><th>数量</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${items
     .map(
       (po) =>
         `<tr><td><b>${escapeHtml(po.customerCode)}</b><br /><small>${escapeHtml(po.customerName)}</small></td><td><b>${escapeHtml(po.poNumber)}</b><br /><small>${escapeHtml(po.batchNumber)}</small></td><td>${escapeHtml(po.customerStyle)}<br /><small>${escapeHtml(po.colorZh || po.colorOriginal || "—")}</small></td><td>${formatQuantity(po.orderedQuantity)}</td><td>${poStateLabel[po.state]}</td><td>${formatDateTime(po.updatedAt)}</td><td><button type="button" class="button button-danger" data-delete-test-po="${po.id}">删除测试 PO</button></td></tr>`,
@@ -341,6 +343,10 @@ export async function renderAdminPage({
             });
             data.purchaseOrders = data.purchaseOrders.filter(
               (item) => item.id !== po.id,
+            );
+            data.purchaseOrderTotalCount = Math.max(
+              0,
+              data.purchaseOrderTotalCount - 1,
             );
             toast(
               `测试 PO ${result.poNumber} 已删除，同时清理 ${result.deletedFileCount} 个文件。`,

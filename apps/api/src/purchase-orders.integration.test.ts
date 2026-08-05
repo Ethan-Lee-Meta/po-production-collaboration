@@ -319,6 +319,7 @@ describeWithDatabase("customer and PO API", () => {
     });
     const firstBody = first.json();
     expect(firstBody.items).toHaveLength(2);
+    expect(firstBody.totalCount).toBe(3);
     expect(firstBody.nextCursor).toEqual(expect.any(String));
 
     const second = await app.inject({
@@ -327,8 +328,28 @@ describeWithDatabase("customer and PO API", () => {
       headers: { cookie: auth.cookie },
     });
     expect(second.json().items).toHaveLength(1);
+    expect(second.json().totalCount).toBe(3);
     expect(second.json().items[0].id).not.toBe(firstBody.items[0].id);
     expect(second.json().items[0].id).not.toBe(firstBody.items[1].id);
+  });
+
+  it("filters explicitly marked test POs on the server", async () => {
+    await createPo({ poNumber: "PO-FORMAL-FILTER" });
+    await createPo({
+      poNumber: "PO-TEST-FILTER",
+      extraData: { isTest: true },
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/purchase-orders?testOnly=true&limit=1",
+      headers: { cookie: auth.cookie },
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      totalCount: 1,
+      nextCursor: null,
+      items: [{ poNumber: "PO-TEST-FILTER" }],
+    });
   });
 
   it("returns 403 when a logged-in account lacks customer permission", async () => {

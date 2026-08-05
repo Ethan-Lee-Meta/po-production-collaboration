@@ -249,6 +249,7 @@ export interface ImportReviewMetadata extends Record<string, unknown> {
 export interface ListResponse<T> {
   items: T[];
   nextCursor?: string | null;
+  totalCount?: number;
 }
 
 export interface GenerationBatch {

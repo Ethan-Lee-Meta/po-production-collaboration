@@ -47,6 +47,10 @@ const listQuerySchema = z.object({
   updatedTo: z.iso.datetime({ offset: true }).optional(),
   ownerId: z.uuid().optional(),
   keyword: z.string().trim().min(1).max(120).optional(),
+  testOnly: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
   cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
@@ -184,20 +188,25 @@ export async function purchaseOrderRoutes(
         cursor,
         ...filters
       } = query;
-      const rows = await options.repository.list({
+      const repositoryFilters = {
         ...filters,
         createdFrom: createdFrom ? new Date(createdFrom) : undefined,
         createdTo: createdTo ? new Date(createdTo) : undefined,
         updatedFrom: updatedFrom ? new Date(updatedFrom) : undefined,
         updatedTo: updatedTo ? new Date(updatedTo) : undefined,
         cursor: decodeCursor(cursor),
-      });
+      };
+      const [rows, totalCount] = await Promise.all([
+        options.repository.list(repositoryFilters),
+        options.repository.count(repositoryFilters),
+      ]);
       const hasMore = rows.length > query.limit;
       const items = rows.slice(0, query.limit);
       const last = items.at(-1);
       return {
         items,
         nextCursor: hasMore && last ? encodeCursor(last) : null,
+        totalCount,
       };
     },
   );
