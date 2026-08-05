@@ -2,7 +2,7 @@
 
 基线：`main@6b0693c7b5313bc6dfbc0ac1065c881c323d0b4e`
 
-当前执行状态：阶段 1 已进入代码与 CI 验证；尚未合并 `main`，也未部署生产。
+当前执行状态：阶段 1 的代码、全工作区检查、干净生产镜像构建和容器冒烟测试均已通过；等待合并 `main`，尚未部署生产。
 
 ## 固定业务规则
 
@@ -19,20 +19,20 @@
 
 ### 任务
 
-- P1-01 修复 Web Docker 构建上下文，完整复制 `clean.mjs`、`translations.html` 及构建需要的静态源文件。
-- P1-02 在 CI 中增加全新 Docker 镜像构建，禁止依赖本地残留 `dist`。
-- P1-03 增加生产镜像静态资源检查：`index.html`、`translations.html`、主程序 JS/CSS、翻译管理 JS/CSS 均必须存在。
-- P1-04 增加容器级冒烟测试：启动 API/Worker/PostgreSQL 后验证健康检查和关键页面返回正确内容，而不是被 SPA fallback 掩盖。
-- P1-05 部署脚本显示即将部署的完整提交 SHA、当前运行 SHA、镜像 ID和回滚目标；部署后再次验证。
-- P1-06 更新交接文档中的实际代码基线、运行基线和验证命令。
+- [x] P1-01 修复 Web Docker 构建上下文，完整复制 `clean.mjs`、`translations.html` 及构建需要的静态源文件。
+- [x] P1-02 在 CI 中增加全新 Docker 镜像构建，禁止依赖本地残留 `dist`。
+- [x] P1-03 增加生产镜像静态资源检查：`index.html`、`translations.html`、主程序 JS/CSS、翻译管理 JS/CSS 均必须存在。
+- [x] P1-04 增加容器级冒烟测试：启动 API/Worker/PostgreSQL 后验证健康检查和关键页面返回正确内容，而不是被 SPA fallback 掩盖。
+- [x] P1-05 部署脚本显示即将部署的完整提交 SHA、当前运行 SHA、镜像 ID和回滚目标；部署后再次验证。
+- [x] P1-06 更新交接文档中的实际代码基线、运行基线和验证命令。
 
 ### 验收
 
-- `pnpm check` 通过。
-- 干净环境 `docker build` 通过。
-- 容器内可找到所有主页面及资源。
-- `/translations.html` 返回翻译页面，而不是主程序首页。
-- 不部署生产，只生成本地/CI 可验证成果。
+- [x] `pnpm check` 通过。
+- [x] 干净环境 `docker build` 通过。
+- [x] 容器内可找到所有主页面及资源。
+- [x] `/translations.html` 返回翻译页面，而不是主程序首页。
+- [x] 不部署生产，只生成本地/CI 可验证成果。
 
 ## 阶段 2：统一后台管理入口
 
