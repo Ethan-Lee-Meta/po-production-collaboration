@@ -52,18 +52,17 @@ if cmp -s "$web_root/index.html" "$web_root/translations.html"; then
   exit 65
 fi
 
-if [[ -n "$expected_revision" && "$expected_revision" != "unknown" ]]; then
-  actual_revision=$(node -e '
-    const fs = require("node:fs");
-    const file = process.argv[1];
-    const value = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (typeof value.commit !== "string" || value.commit.length === 0) process.exit(2);
-    process.stdout.write(value.commit);
-  ' "$web_root/release.json")
-  if [[ "$actual_revision" != "$expected_revision" ]]; then
-    echo "Web release revision mismatch: expected $expected_revision, found $actual_revision" >&2
-    exit 65
-  fi
+actual_revision=$(
+  sed -n 's/^[[:space:]]*{"commit":"\([^"]*\)"}[[:space:]]*$/\1/p' \
+    "$web_root/release.json"
+)
+if [[ -z "$actual_revision" ]]; then
+  echo "release.json does not contain a valid commit field." >&2
+  exit 65
+fi
+if [[ -n "$expected_revision" && "$expected_revision" != "unknown" && "$actual_revision" != "$expected_revision" ]]; then
+  echo "Web release revision mismatch: expected $expected_revision, found $actual_revision" >&2
+  exit 65
 fi
 
-echo "Production web artifacts verified: $web_root"
+echo "Production web artifacts verified: $web_root @ $actual_revision"
