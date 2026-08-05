@@ -1,0 +1,381 @@
+name: Apply phase 3 file center frontend
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/apply-phase3-file-center-frontend.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-file-center-frontend
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Add file center PO and generation history pagination
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          web = Path("apps/web/src/main.ts")
+          text = web.read_text(encoding="utf-8")
+
+          render_pattern = re.compile(
+              r"async function renderDocuments\(\): Promise<void> \{.*?\n\}\n\nfunction generationRows",
+              re.DOTALL,
+          )
+          render_replacement = '''async function renderDocuments(): Promise<void> {
+            renderLoading("文件中心");
+            const generationResponse = await api.documents("?limit=30");
+            generationHistoryItems = generationResponse.items;
+            generationHistoryNextCursor = generationResponse.nextCursor ?? null;
+            generationHistoryTotalCount = Math.max(
+              generationResponse.totalCount ?? generationResponse.items.length,
+              generationResponse.items.length,
+            );
+            state.purchaseOrders = [];
+            state.documentFilters = {};
+            state.selectedDocumentPurchaseOrderIds = new Set();
+            let documentPoNextCursor: string | null = null;
+            let documentPoTotalCount = 0;
+            let documentPoQuery: Record<
+              string,
+              string | number | null | undefined
+            > = { limit: 100 };
+
+            const loadDocumentPurchaseOrders = async (
+              reset: boolean,
+            ): Promise<void> => {
+              if (!reset && !documentPoNextCursor) return;
+              const selection = document.querySelector<HTMLElement>(
+                "#document-selection",
+              );
+              const button = selection?.querySelector<HTMLButtonElement>(
+                "[data-action=load-more-document-pos]",
+              );
+              if (button) {
+                button.disabled = true;
+                button.textContent = "正在加载...";
+              }
+              try {
+                const response = await api.purchaseOrders(
+                  buildQuery({
+                    ...documentPoQuery,
+                    cursor: reset ? null : documentPoNextCursor,
+                  }),
+                );
+                if (reset) {
+                  state.purchaseOrders = response.items;
+                  state.selectedDocumentPurchaseOrderIds = new Set(
+                    response.items.map(({ id }) => id),
+                  );
+                } else {
+                  const knownIds = new Set(
+                    state.purchaseOrders.map(({ id }) => id),
+                  );
+                  const appended = response.items.filter(
+                    ({ id }) => !knownIds.has(id),
+                  );
+                  state.purchaseOrders = [...state.purchaseOrders, ...appended];
+                  for (const { id } of appended) {
+                    state.selectedDocumentPurchaseOrderIds.add(id);
+                  }
+                }
+                documentPoNextCursor = response.nextCursor ?? null;
+                documentPoTotalCount = Math.max(
+                  response.totalCount ?? state.purchaseOrders.length,
+                  state.purchaseOrders.length,
+                );
+                renderDocumentPurchaseOrders();
+              } catch (error) {
+                toast(errorMessage(error), "error");
+                if (button) {
+                  button.disabled = false;
+                  button.textContent = "继续加载并勾选";
+                }
+              }
+            };
+
+            const renderDocumentPurchaseOrders = (): void => {
+              const selection = document.querySelector<HTMLElement>(
+                "#document-selection",
+              );
+              if (!selection) return;
+              const loadMore = documentPoNextCursor
+                ? '<button class="button button-secondary" data-action="load-more-document-pos" type="button">继续加载并勾选</button>'
+                : "";
+              selection.innerHTML = `${documentSelectionList(state.purchaseOrders)}<div class="filter-actions"><small>已加载 ${state.purchaseOrders.length} / 共 ${documentPoTotalCount} 张 PO${documentPoNextCursor ? "，还有更多筛选结果" : "，已全部加载"}</small>${loadMore}</div>`;
+              bindDocumentSelection();
+              selection
+                .querySelector<HTMLButtonElement>(
+                  "[data-action=load-more-document-pos]",
+                )
+                ?.addEventListener("click", () =>
+                  void loadDocumentPurchaseOrders(false),
+                );
+              updateDocumentSelectionSummary();
+            };
+
+            workspace().innerHTML = `
+              ${pageHeading("05", "DOCUMENT STUDIO · 文件生成", "文件中心", "先筛选 PO，再选择需要生成的文件；不可用功能会明确标注。")}
+              <section class="document-layout">
+                <form class="document-filter" id="document-filter"><p class="section-code">STEP 01 · SELECT PO</p><h2>筛选并勾选 PO</h2><div class="form-grid"><label><span>客户</span><select name="customerId">${customerOptions()}</select></label><label><span>PO 状态</span><select name="state"><option value="">全部状态</option><option value="active">生产中</option><option value="completed">已完成</option><option value="cancelled">已取消</option></select></label><label><span>日期类型</span><select name="dateType"><option value="exFactoryDate">出货日期</option><option value="orderDate">订单日期</option></select></label><label><span>日期从</span><input type="date" name="from" /></label><label><span>日期到</span><input type="date" name="to" /></label><label><span>关键词</span><input name="keyword" placeholder="PO / 批号 / 款号" /></label></div><button class="button button-primary" type="submit">查找 PO</button><div id="selection-summary" class="selection-summary"><b>尚未筛选</b><span>将根据当前条件列出可用于生成文件的 PO。</span></div><div id="document-selection">${documentSelectionList([])}</div></form>
+                <div class="document-types"><p class="section-code">STEP 02 · DOCUMENT</p><h2>选择文件类型</h2>
+                  <button data-action="generate-document" data-template="internal-progress-v1"><span>01</span><div><b>内部生产进度</b><small>完整进度 + 所有小状态 + 状态明细 XLSX</small></div><i class="available">可生成</i></button>
+                  <button data-action="generate-document" data-template="customer-progress-v1"><span>02</span><div><b>客户进度表</b><small>单客户导出，含 Current Progress 与 Comments</small></div><i class="available">可生成</i></button>
+                  <button data-action="generate-document" data-template="commercial-invoice-v1"><span>03</span><div><b>商业发票</b><small>主体、贸易条款与 PO 价格预检后生成</small></div><i class="available">XLSX</i></button>
+                  <button data-action="generate-document" data-template="packing-list-v1"><span>04</span><div><b>装箱单</b><small>按 PO 填写箱数、重量和装箱明细</small></div><i class="available">XLSX</i></button>
+                  <button data-action="generate-document" data-template="customs-invoice-v1"><span>05</span><div><b>清关发票</b><small>清关品名与申报价格独立于商业发票</small></div><i class="available">XLSX</i></button>
+                  <button data-action="generate-document" data-template="yarn-calculation-v1"><span>06</span><div><b>毛料计算表</b><small>汇总用量并保留到每张 PO 的追溯</small></div><i class="available">XLSX</i></button>
+                  <button data-action="generate-document" data-template="source-archive-v1"><span>07</span><div><b>原始 PO 打包</b><small>原文件去重 ZIP + manifest.xlsx 归档清单</small></div><i class="available">ZIP</i></button>
+                </div>
+              </section>
+              <section class="generation-history"><header><div><p class="section-code">GENERATED FILES</p><h2>生成记录</h2></div><button class="button button-secondary" data-action="refresh-generations">刷新状态</button></header><form class="comments-import" id="comments-import-form"><div><b>回导客户 Comments</b><span>上传填写过 New Comments 的客户进度 XLSX，历史内容只追加、不覆盖。</span></div><label><input type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required /><span>选择 XLSX</span></label><button class="button button-secondary" type="submit">导入 Comments</button></form><div id="generation-results"></div></section>`;
+            renderGenerationHistoryResults();
+            document
+              .querySelector<HTMLFormElement>("#document-filter")
+              ?.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget as HTMLFormElement);
+                const dateType = String(data.get("dateType"));
+                const customerId = String(data.get("customerId") ?? "");
+                const stateValue = String(data.get("state") ?? "");
+                const from = String(data.get("from") ?? "");
+                const to = String(data.get("to") ?? "");
+                const keyword = String(data.get("keyword") ?? "");
+                documentPoQuery = {
+                  customerId,
+                  state: stateValue,
+                  [`${dateType}From`]: from,
+                  [`${dateType}To`]: to,
+                  keyword,
+                  limit: 100,
+                };
+                state.documentFilters = {
+                  customerId,
+                  state: stateValue,
+                  dateType,
+                  from,
+                  to,
+                  keyword,
+                };
+                documentPoNextCursor = null;
+                documentPoTotalCount = 0;
+                state.purchaseOrders = [];
+                state.selectedDocumentPurchaseOrderIds = new Set();
+                renderDocumentPurchaseOrders();
+                await loadDocumentPurchaseOrders(true);
+              });
+            document
+              .querySelectorAll<HTMLElement>("[data-action=generate-document]")
+              .forEach((button) => {
+                button.addEventListener("click", () => {
+                  const template = button.dataset.template;
+                  if (isDocumentTemplateKey(template))
+                    void prepareSelectedDocument(template);
+                });
+              });
+            document
+              .querySelector("[data-action=refresh-generations]")
+              ?.addEventListener("click", () =>
+                void refreshGenerationHistory(),
+              );
+            document
+              .querySelector<HTMLFormElement>("#comments-import-form")
+              ?.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                const form = event.currentTarget as HTMLFormElement;
+                const file = new FormData(form).get("file");
+                if (!(file instanceof File) || file.size === 0) {
+                  toast("请选择填写过 Comments 的 XLSX。", "error");
+                  return;
+                }
+                const button = form.querySelector<HTMLButtonElement>("button");
+                if (button) {
+                  button.disabled = true;
+                  button.textContent = "正在导入...";
+                }
+                try {
+                  const result = await api.importComments(file);
+                  toast(
+                    result.duplicate
+                      ? "该文件已经导入过，本次未重复写入。"
+                      : `已为 ${result.importedCount} 张 PO 追加 Comments。`,
+                  );
+                  form.reset();
+                } catch (error) {
+                  toast(errorMessage(error), "error");
+                } finally {
+                  if (button) {
+                    button.disabled = false;
+                    button.textContent = "导入 Comments";
+                  }
+                }
+              });
+            bindGenerationDownloads();
+          }
+
+          function generationRows'''
+          text, count = render_pattern.subn(render_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"renderDocuments replacement: found {count}")
+
+          refresh_pattern = re.compile(
+              r"async function refreshGenerationHistory\(\): Promise<void> \{.*?\n\}\n\nasync function waitForGeneration",
+              re.DOTALL,
+          )
+          refresh_replacement = '''let generationHistoryItems: GenerationBatch[] = [];
+          let generationHistoryNextCursor: string | null = null;
+          let generationHistoryTotalCount = 0;
+
+          function renderGenerationHistoryResults(): void {
+            const target = document.querySelector<HTMLElement>(
+              "#generation-results",
+            );
+            if (!target) return;
+            const loadMore = generationHistoryNextCursor
+              ? '<button class="button button-secondary" data-action="load-more-generations" type="button">继续加载</button>'
+              : "";
+            target.innerHTML = `<header><p><b>${generationHistoryItems.length}</b> / ${generationHistoryTotalCount} 个生成批次</p><div class="filter-actions"><small>${generationHistoryNextCursor ? "还有更早的生成记录" : "已加载全部生成记录"}</small>${loadMore}</div></header>${generationRows(generationHistoryItems)}`;
+            bindGenerationDownloads();
+            target
+              .querySelector<HTMLButtonElement>(
+                "[data-action=load-more-generations]",
+              )
+              ?.addEventListener("click", () =>
+                void loadGenerationHistoryPage(false),
+              );
+          }
+
+          async function loadGenerationHistoryPage(reset: boolean): Promise<void> {
+            if (!reset && !generationHistoryNextCursor) return;
+            const target = document.querySelector<HTMLElement>(
+              "#generation-results",
+            );
+            const button = target?.querySelector<HTMLButtonElement>(
+              "[data-action=load-more-generations]",
+            );
+            if (button) {
+              button.disabled = true;
+              button.textContent = "正在加载...";
+            }
+            try {
+              const response = await api.documents(
+                buildQuery({
+                  cursor: reset ? null : generationHistoryNextCursor,
+                  limit: 30,
+                }),
+              );
+              if (reset) {
+                generationHistoryItems = response.items;
+              } else {
+                const knownIds = new Set(
+                  generationHistoryItems.map(({ id }) => id),
+                );
+                generationHistoryItems = [
+                  ...generationHistoryItems,
+                  ...response.items.filter(({ id }) => !knownIds.has(id)),
+                ];
+              }
+              generationHistoryNextCursor = response.nextCursor ?? null;
+              generationHistoryTotalCount = Math.max(
+                response.totalCount ?? generationHistoryItems.length,
+                generationHistoryItems.length,
+              );
+              renderGenerationHistoryResults();
+            } catch (error) {
+              toast(errorMessage(error), "error");
+              if (button) {
+                button.disabled = false;
+                button.textContent = "继续加载";
+              }
+            }
+          }
+
+          async function refreshGenerationHistory(): Promise<void> {
+            generationHistoryNextCursor = null;
+            await loadGenerationHistoryPage(true);
+          }
+
+          async function waitForGeneration'''
+          text, count = refresh_pattern.subn(refresh_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"generation history replacement: found {count}")
+
+          web.write_text(text, encoding="utf-8", newline="")
+
+          plan = Path("docs/phase-3-pagination-and-export-plan.md")
+          plan_text = plan.read_text(encoding="utf-8")
+          plan_text = plan_text.replace(
+              "下一批次推进文件中心与完整进度分页。",
+              "文件中心 PO 选择与生成记录已接入分页；下一批次推进完整进度分页。",
+              1,
+          )
+          plan_text = plan_text.replace(
+              "- [ ] 文件中心 PO 选择列表和生成记录接入分页。",
+              "- [x] 文件中心 PO 选择列表和生成记录接入分页。",
+              1,
+          )
+          plan.write_text(plan_text, encoding="utf-8", newline="")
+          PY
+
+      - name: Remove temporary workflow
+        run: rm -f .github/workflows/apply-phase3-file-center-frontend.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: pnpm exec biome format --write apps/web/src/main.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish file center frontend
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: paginate file center screens"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
