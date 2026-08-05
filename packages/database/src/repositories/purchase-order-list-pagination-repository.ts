@@ -17,13 +17,7 @@ import { purchaseOrders } from "../schema/purchase-orders.js";
 
 export interface PurchaseOrderListPageFilters {
   customerId?: string | undefined;
-  state?:
-    | "draft"
-    | "review"
-    | "active"
-    | "completed"
-    | "cancelled"
-    | undefined;
+  state?: "draft" | "review" | "active" | "completed" | "cancelled" | undefined;
   orderDateFrom?: string | undefined;
   orderDateTo?: string | undefined;
   exFactoryDateFrom?: string | undefined;
