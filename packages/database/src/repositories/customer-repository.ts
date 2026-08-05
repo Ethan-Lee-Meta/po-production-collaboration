@@ -15,8 +15,8 @@ const customerSelection = {
   version: customers.version,
 };
 
-export class CustomerNotFoundError extends Error {}
-export class CustomerConflictError extends Error {}
+export class CustomerRecordNotFoundError extends Error {}
+export class CustomerVersionConflictError extends Error {}
 
 export interface CustomerActor {
   id: string;
@@ -55,9 +55,9 @@ export class CustomerRepository {
         .where(eq(customers.id, id))
         .for("update")
         .limit(1);
-      if (!current) throw new CustomerNotFoundError();
+      if (!current) throw new CustomerRecordNotFoundError();
       if (current.version !== input.expectedVersion) {
-        throw new CustomerConflictError();
+        throw new CustomerVersionConflictError();
       }
 
       const nextVersion = current.version + 1;
@@ -73,7 +73,7 @@ export class CustomerRepository {
         })
         .where(eq(customers.id, id))
         .returning(customerSelection);
-      if (!updated) throw new CustomerNotFoundError();
+      if (!updated) throw new CustomerRecordNotFoundError();
 
       await transaction.insert(auditEvents).values({
         action: "customer.updated",
