@@ -58,6 +58,17 @@ jobs:
           if text.count("canDeleteTestPo") < 2:
               raise SystemExit("administrator delete control was not wired into the PO drawer")
           path.write_text(text, encoding="utf-8", newline="")
+
+          path = Path(
+              "packages/database/src/repositories/test-purchase-order-deletion-repository.ts"
+          )
+          text = path.read_text()
+          for name in ("PurchaseOrderRow", "ResourceRow", "IdRow"):
+              text = text.replace(
+                  f"interface {name} {{",
+                  f"interface {name} extends Record<string, unknown> {{",
+              )
+          path.write_text(text, encoding="utf-8", newline="")
           PY
           rm .github/workflows/apply-admin-delete-test-po.yml
 
