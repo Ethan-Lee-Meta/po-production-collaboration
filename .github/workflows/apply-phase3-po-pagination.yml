@@ -45,65 +45,118 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import textwrap
+          import re
+
+          def replace_once(text: str, old: str, new: str, label: str) -> str:
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one match, found {count}")
+              return text.replace(old, new, 1)
 
           repo = Path("packages/database/src/repositories/purchase-order-repository.ts")
           text = repo.read_text(encoding="utf-8")
-          text = text.replace(
-              '''  keyword?: string | undefined;
-            cursor?: { updatedAt: Date; id: string } | undefined;''',
-              '''  keyword?: string | undefined;
-            testOnly?: boolean | undefined;
-            cursor?: { updatedAt: Date; id: string } | undefined;''',
-              1,
+          text = replace_once(
+              text,
+              "  keyword?: string | undefined;\n  cursor?: { updatedAt: Date; id: string } | undefined;",
+              "  keyword?: string | undefined;\n  testOnly?: boolean | undefined;\n  cursor?: { updatedAt: Date; id: string } | undefined;",
+              "purchase-order filter interface",
           )
 
-          method_start = text.index("  async list(filters: PurchaseOrderFilters)")
-          block_start = text.index("    const conditions: SQL[] = [];", method_start)
-          return_start = text.index("\n    return this.database", block_start)
-          condition_block = text[block_start:return_start]
-          helper_body = textwrap.dedent(condition_block)
-          helper_body = helper_body.replace(
-              "if (filters.cursor) {",
-              "if (includeCursor && filters.cursor) {",
-              1,
-          )
-          cursor_marker = "  if (includeCursor && filters.cursor) {"
-          test_condition = '''  if (filters.testOnly) {
-            conditions.push(sql`(
-              coalesce((${purchaseOrders.extraData} ->> 'isTest')::boolean, false)
-              or coalesce((${purchaseOrders.extraData} ->> 'localWorkflowDemo')::boolean, false)
-            )`);
-          }
-          '''
-          if cursor_marker not in helper_body:
-              raise SystemExit("purchase-order cursor condition marker missing")
-          helper_body = helper_body.replace(cursor_marker, test_condition + cursor_marker, 1)
-          helper = (
-              "function purchaseOrderConditions(\n"
-              "  filters: PurchaseOrderFilters,\n"
-              "  includeCursor: boolean,\n"
-              "): SQL[] {\n"
-              + textwrap.indent(helper_body, "  ")
-              + "\n  return conditions;\n}\n\n"
-          )
           class_marker = "export class PurchaseOrderRepository {"
-          if class_marker not in text:
-              raise SystemExit("purchase-order repository class marker missing")
-          text = text.replace(class_marker, helper + class_marker, 1)
-          text = text[:block_start + len(helper)] + text[block_start + len(helper):]
-          # Recalculate after helper insertion and replace the original method block.
-          method_start = text.index("  async list(filters: PurchaseOrderFilters)")
-          block_start = text.index("    const conditions: SQL[] = [];", method_start)
-          return_start = text.index("\n    return this.database", block_start)
-          text = (
-              text[:block_start]
-              + "    const conditions = purchaseOrderConditions(filters, true);"
-              + text[return_start:]
+          helper = '''function purchaseOrderConditions(
+            filters: PurchaseOrderFilters,
+            includeCursor: boolean,
+          ): SQL[] {
+            const conditions: SQL[] = [];
+            if (filters.customerId) {
+              conditions.push(eq(purchaseOrders.customerId, filters.customerId));
+            }
+            if (filters.state) {
+              conditions.push(eq(purchaseOrders.state, filters.state));
+            }
+            if (filters.orderDateFrom) {
+              conditions.push(gte(purchaseOrders.orderDate, filters.orderDateFrom));
+            }
+            if (filters.orderDateTo) {
+              conditions.push(lte(purchaseOrders.orderDate, filters.orderDateTo));
+            }
+            if (filters.exFactoryDateFrom) {
+              conditions.push(
+                gte(purchaseOrders.exFactoryDate, filters.exFactoryDateFrom),
+              );
+            }
+            if (filters.exFactoryDateTo) {
+              conditions.push(
+                lte(purchaseOrders.exFactoryDate, filters.exFactoryDateTo),
+              );
+            }
+            if (filters.createdFrom) {
+              conditions.push(gte(purchaseOrders.createdAt, filters.createdFrom));
+            }
+            if (filters.createdTo) {
+              conditions.push(lte(purchaseOrders.createdAt, filters.createdTo));
+            }
+            if (filters.updatedFrom) {
+              conditions.push(gte(purchaseOrders.updatedAt, filters.updatedFrom));
+            }
+            if (filters.updatedTo) {
+              conditions.push(lte(purchaseOrders.updatedAt, filters.updatedTo));
+            }
+            if (filters.ownerId) {
+              conditions.push(eq(purchaseOrders.createdBy, filters.ownerId));
+            }
+            if (filters.keyword) {
+              const pattern = `%${filters.keyword}%`;
+              const keywordCondition = or(
+                ilike(purchaseOrders.poNumber, pattern),
+                ilike(purchaseOrders.batchNumber, pattern),
+                ilike(purchaseOrders.customerStyle, pattern),
+                ilike(purchaseOrders.descriptionZh, pattern),
+                ilike(customers.name, pattern),
+              );
+              if (keywordCondition) conditions.push(keywordCondition);
+            }
+            if (filters.testOnly) {
+              conditions.push(sql`(
+                coalesce((${purchaseOrders.extraData} ->> 'isTest')::boolean, false)
+                or coalesce((${purchaseOrders.extraData} ->> 'localWorkflowDemo')::boolean, false)
+              )`);
+            }
+            if (includeCursor && filters.cursor) {
+              const cursorCondition = or(
+                lt(purchaseOrders.updatedAt, filters.cursor.updatedAt),
+                and(
+                  eq(purchaseOrders.updatedAt, filters.cursor.updatedAt),
+                  lt(purchaseOrders.id, filters.cursor.id),
+                ),
+              );
+              if (cursorCondition) conditions.push(cursorCondition);
+            }
+            return conditions;
+          }
+
+          '''
+          text = replace_once(
+              text,
+              class_marker,
+              helper + class_marker,
+              "purchase-order condition helper insertion",
           )
 
-          create_marker = "\n  async create(\n"
-          count_method = '''
+          pattern = re.compile(
+              r"  async list\(filters: PurchaseOrderFilters\) \{.*?\n  \}\n\n  async create\(",
+              re.DOTALL,
+          )
+          methods = '''  async list(filters: PurchaseOrderFilters) {
+            const conditions = purchaseOrderConditions(filters, true);
+            return this.database
+              .select(detailSelection)
+              .from(purchaseOrders)
+              .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+              .where(conditions.length > 0 ? and(...conditions) : undefined)
+              .orderBy(desc(purchaseOrders.updatedAt), desc(purchaseOrders.id))
+              .limit(filters.limit + 1);
+          }
 
           async count(filters: PurchaseOrderFilters): Promise<number> {
             const conditions = purchaseOrderConditions(filters, false);
@@ -114,15 +167,17 @@ jobs:
               .where(conditions.length > 0 ? and(...conditions) : undefined);
             return result?.totalCount ?? 0;
           }
-          '''
-          if create_marker not in text:
-              raise SystemExit("purchase-order create method marker missing")
-          text = text.replace(create_marker, count_method + create_marker, 1)
+
+          async create('''
+          text, count = pattern.subn(methods, text, count=1)
+          if count != 1:
+              raise SystemExit(f"purchase-order list/count replacement: found {count}")
           repo.write_text(text, encoding="utf-8", newline="")
 
           route = Path("apps/api/src/routes/purchase-orders.ts")
           text = route.read_text(encoding="utf-8")
-          text = text.replace(
+          text = replace_once(
+              text,
               '''  keyword: z.string().trim().min(1).max(120).optional(),
             cursor: z.string().max(500).optional(),''',
               '''  keyword: z.string().trim().min(1).max(120).optional(),
@@ -131,9 +186,11 @@ jobs:
               .transform((value) => value === "true")
               .optional(),
             cursor: z.string().max(500).optional(),''',
-              1,
+              "PO route testOnly query",
           )
-          old_query = '''      const rows = await options.repository.list({
+          text = replace_once(
+              text,
+              '''      const rows = await options.repository.list({
                 ...filters,
                 createdFrom: createdFrom ? new Date(createdFrom) : undefined,
                 createdTo: createdTo ? new Date(createdTo) : undefined,
@@ -141,8 +198,8 @@ jobs:
                 updatedTo: updatedTo ? new Date(updatedTo) : undefined,
                 cursor: decodeCursor(cursor),
               });
-              const hasMore = rows.length > query.limit;'''
-          new_query = '''      const repositoryFilters = {
+              const hasMore = rows.length > query.limit;''',
+              '''      const repositoryFilters = {
                 ...filters,
                 createdFrom: createdFrom ? new Date(createdFrom) : undefined,
                 createdTo: createdTo ? new Date(createdTo) : undefined,
@@ -154,23 +211,24 @@ jobs:
                 options.repository.list(repositoryFilters),
                 options.repository.count(repositoryFilters),
               ]);
-              const hasMore = rows.length > query.limit;'''
-          if text.count(old_query) != 1:
-              raise SystemExit(f"expected one PO route list block, found {text.count(old_query)}")
-          text = text.replace(old_query, new_query, 1)
-          text = text.replace(
+              const hasMore = rows.length > query.limit;''',
+              "PO route count query",
+          )
+          text = replace_once(
+              text,
               '''        items,
                 nextCursor: hasMore && last ? encodeCursor(last) : null,''',
               '''        items,
                 nextCursor: hasMore && last ? encodeCursor(last) : null,
                 totalCount,''',
-              1,
+              "PO response totalCount",
           )
           route.write_text(text, encoding="utf-8", newline="")
 
           types = Path("apps/web/src/types.ts")
           text = types.read_text(encoding="utf-8")
-          text = text.replace(
+          text = replace_once(
+              text,
               '''export interface ListResponse<T> {
             items: T[];
             nextCursor?: string | null;
@@ -180,13 +238,14 @@ jobs:
             nextCursor?: string | null;
             totalCount?: number;
           }''',
-              1,
+              "web list response totalCount",
           )
           types.write_text(text, encoding="utf-8", newline="")
 
           admin = Path("apps/web/src/admin-page.ts")
           text = admin.read_text(encoding="utf-8")
-          text = text.replace(
+          text = replace_once(
+              text,
               '''interface AdminData {
             missingTranslations: number;
             purchaseOrders: PurchaseOrder[];''',
@@ -194,47 +253,45 @@ jobs:
             missingTranslations: number;
             purchaseOrderTotalCount: number;
             purchaseOrders: PurchaseOrder[];''',
-              1,
+              "admin total count state",
           )
-          text = text.replace(
+          text = replace_once(
+              text,
               'api.purchaseOrders(buildQuery({ limit: 100 })),',
               'api.purchaseOrders(buildQuery({ limit: 100, testOnly: "true" })),',
-              1,
+              "admin server test PO filter",
           )
-          text = text.replace(
+          text = replace_once(
+              text,
               '''    missingTranslations: missing.items.length,
                 purchaseOrders: purchaseOrders.items,''',
               '''    missingTranslations: missing.items.length,
                 purchaseOrderTotalCount:
                   purchaseOrders.totalCount ?? purchaseOrders.items.length,
                 purchaseOrders: purchaseOrders.items,''',
-              1,
+              "admin PO total assignment",
           )
-          text = text.replace(
+          text = replace_once(
+              text,
               '''  const testPos = data.purchaseOrders.filter(isTestPurchaseOrder);
             const missingProfiles''',
-              '''  const testPos = data.purchaseOrders.filter(isTestPurchaseOrder);
-            const missingProfiles''',
-              1,
+              '''  const missingProfiles''',
+              "remove loaded-only test PO metric",
           )
-          text = text.replace(
+          text = replace_once(
+              text,
               '<strong>${testPos.length}</strong><span>仅管理员可永久删除</span>',
               '<strong>${data.purchaseOrderTotalCount}</strong><span>仅管理员可永久删除</span>',
-              1,
+              "admin test PO total metric",
           )
-          text = text.replace(
-              '''  const items = data.purchaseOrders.filter(isTestPurchaseOrder);
-            if (items.length === 0) {''',
-              '''  const items = data.purchaseOrders.filter(isTestPurchaseOrder);
-            if (items.length === 0) {''',
-              1,
+          text = replace_once(
+              text,
+              '<small>当前批次读取前 100 张 PO；全量分页将在阶段 3 接通。</small>',
+              '<small>已加载 ${items.length} / 共 ${data.purchaseOrderTotalCount} 张测试 PO；继续加载将在本阶段下一批次接通。</small>',
+              "admin test PO loaded count",
           )
-          text = text.replace(
-              '''<small>当前批次读取前 100 张 PO；全量分页将在阶段 3 接通。</small>''',
-              '''<small>已加载 ${items.length} / 共 ${data.purchaseOrderTotalCount} 张测试 PO；继续加载将在本阶段下一批次接通。</small>''',
-              1,
-          )
-          text = text.replace(
+          text = replace_once(
+              text,
               '''            data.purchaseOrders = data.purchaseOrders.filter(
                   (item) => item.id !== po.id,
                 );''',
@@ -245,28 +302,31 @@ jobs:
                   0,
                   data.purchaseOrderTotalCount - 1,
                 );''',
-              1,
+              "admin deletion total update",
           )
           admin.write_text(text, encoding="utf-8", newline="")
 
           tests = Path("apps/api/src/purchase-orders.integration.test.ts")
           text = tests.read_text(encoding="utf-8")
-          text = text.replace(
+          text = replace_once(
+              text,
               '''    expect(firstBody.items).toHaveLength(2);
                 expect(firstBody.nextCursor).toEqual(expect.any(String));''',
               '''    expect(firstBody.items).toHaveLength(2);
                 expect(firstBody.totalCount).toBe(3);
                 expect(firstBody.nextCursor).toEqual(expect.any(String));''',
-              1,
+              "first PO page total test",
           )
-          text = text.replace(
+          text = replace_once(
+              text,
               '''    expect(second.json().items).toHaveLength(1);
                 expect(second.json().items[0].id).not.toBe(firstBody.items[0].id);''',
               '''    expect(second.json().items).toHaveLength(1);
                 expect(second.json().totalCount).toBe(3);
                 expect(second.json().items[0].id).not.toBe(firstBody.items[0].id);''',
-              1,
+              "second PO page total test",
           )
+          marker = '\n  it("returns 403 when a logged-in account lacks customer permission"'
           insertion = '''
 
           it("filters explicitly marked test POs on the server", async () => {
@@ -288,10 +348,7 @@ jobs:
             });
           });
           '''
-          marker = '\n  it("returns 403 when a logged-in account lacks customer permission"'
-          if marker not in text:
-              raise SystemExit("PO integration test insertion marker missing")
-          text = text.replace(marker, insertion + marker, 1)
+          text = replace_once(text, marker, insertion + marker, "test PO filter test")
           tests.write_text(text, encoding="utf-8", newline="")
           PY
 
