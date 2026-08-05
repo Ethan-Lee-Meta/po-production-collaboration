@@ -271,16 +271,14 @@ export async function progressRoutes(
         ...filters,
         cursor: decodeTaskCursor(cursor),
       };
-      let page;
-      if (scope === "all") {
-        if (!actor.isAdmin) throw forbidden();
-        page = await options.taskPaginationRepository.listAllTasks(pageFilters);
-      } else {
-        page = await options.taskPaginationRepository.listTasksForUser(
-          actor.id,
-          pageFilters,
-        );
-      }
+      if (scope === "all" && !actor.isAdmin) throw forbidden();
+      const page =
+        scope === "all"
+          ? await options.taskPaginationRepository.listAllTasks(pageFilters)
+          : await options.taskPaginationRepository.listTasksForUser(
+              actor.id,
+              pageFilters,
+            );
       return {
         items: page.items,
         nextCursor: page.nextCursor ? encodeTaskCursor(page.nextCursor) : null,
