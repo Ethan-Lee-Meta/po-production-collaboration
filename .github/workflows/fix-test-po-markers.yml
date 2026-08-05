@@ -1,0 +1,130 @@
+name: Persist administrator test PO markers
+
+on:
+  push:
+    branches:
+      - codex/admin-delete-test-po
+    paths:
+      - .github/workflows/fix-test-po-markers.yml
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_PASSWORD: po_flow
+          POSTGRES_USER: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/admin-delete-test-po
+          fetch-depth: 0
+
+      - name: Persist test marker from create and edit forms
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("apps/web/src/main.ts")
+          text = path.read_text()
+
+          edit_old = '''          orderDate: optional("orderDate"),
+          exFactoryDate: optional("exFactoryDate"),
+        });'''
+          edit_new = '''          orderDate: optional("orderDate"),
+          exFactoryDate: optional("exFactoryDate"),
+          ...(hasPermission("system.admin") &&
+          po.extraData?.localWorkflowDemo !== true
+            ? {
+                extraData: {
+                  ...(po.extraData ?? {}),
+                  isTest: data.get("isTest") === "true",
+                },
+              }
+            : {}),
+        });'''
+          if text.count(edit_old) != 1:
+              raise SystemExit(
+                  f"expected one edit payload marker, found {text.count(edit_old)}"
+              )
+          text = text.replace(edit_old, edit_new, 1)
+
+          create_old = '''      for (const [key, raw] of data.entries()) {
+        const value = String(raw).trim();
+        if (value)
+          body[key] = key === "orderedQuantity" ? Number(value) : value;
+      }
+      try {'''
+          create_new = '''      for (const [key, raw] of data.entries()) {
+        if (key === "isTest") continue;
+        const value = String(raw).trim();
+        if (value)
+          body[key] = key === "orderedQuantity" ? Number(value) : value;
+      }
+      if (data.get("isTest") === "true") {
+        body.extraData = { isTest: true };
+      }
+      try {'''
+          if text.count(create_old) != 1:
+              raise SystemExit(
+                  f"expected one create payload marker, found {text.count(create_old)}"
+              )
+          text = text.replace(create_old, create_new, 1)
+
+          required = [
+              'body.extraData = { isTest: true };',
+              'isTest: data.get("isTest") === "true"',
+              'data-action="delete-test-po"',
+              'hasPermission("system.admin") && isTestPurchaseOrder(po)',
+          ]
+          for needle in required:
+              if needle not in text:
+                  raise SystemExit(f"required test PO behavior missing: {needle}")
+
+          path.write_text(text, encoding="utf-8", newline="")
+          PY
+
+          rm .github/workflows/fix-test-po-markers.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format source
+        run: pnpm format
+
+      - name: Verify workspace
+        env:
+          TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+        run: pnpm check
+
+      - name: Commit fix
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: persist administrator test PO markers"
+          git push origin HEAD:codex/admin-delete-test-po
