@@ -10,7 +10,7 @@
     "pages/profile/index"
   ],
   "window": {
-    "navigationBarTitleText": "织序 PO 生产协同",
+    "navigationBarTitleText": "建意 PO 生产协同",
     "navigationBarBackgroundColor": "#173a40",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#fffdf8",

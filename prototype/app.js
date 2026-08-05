@@ -195,8 +195,8 @@ function renderAdmin() {
     <div class="admin-shell">
       <aside class="sidebar">
         <div class="brand-lockup">
-          <div class="brand-mark">织</div>
-          <div><strong>织序</strong><span>PO FLOW</span></div>
+          <div class="brand-mark">建</div>
+          <div><strong>建意</strong><span>PO FLOW</span></div>
         </div>
         <div class="side-edition"><span>生产协同台账</span><b>01</b></div>
         <nav class="side-nav" aria-label="管理员导航">

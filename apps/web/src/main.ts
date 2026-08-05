@@ -100,13 +100,13 @@ function icon(
 }
 
 function renderLogin(message = ""): void {
-  document.title = "登录 · 织序";
+  document.title = "登录 · 建意";
   appRoot.innerHTML = `
     <main class="login-screen">
-      <section class="login-story" aria-label="织序介绍">
+      <section class="login-story" aria-label="建意介绍">
         <div class="login-grid" aria-hidden="true"></div>
         <p class="section-code">PRODUCTION LEDGER · 生产台账</p>
-        <h1><span>织</span>序</h1>
+        <h1><span>建</span>序</h1>
         <p class="login-lead">让每一张 PO 沿着清楚的生产节点前进。</p>
         <div class="login-track" aria-hidden="true">
           ${["PO", "毛料", "前整", "后整", "船务", "交货"].map((item, index) => `<span style="--i:${index}">${item}</span>`).join("")}
@@ -169,7 +169,7 @@ function renderShell(): void {
   appRoot.innerHTML = `
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="brand" href="#overview" aria-label="织序首页"><span>织</span><strong>织序</strong><small>PO FLOW</small></a>
+        <a class="brand" href="#overview" aria-label="建意首页"><span>建</span><strong>建意</strong><small>PO FLOW</small></a>
         <nav class="main-nav" aria-label="主导航">
           ${routesForPermissions(state.session.user.permissions)
             .map(
@@ -2282,7 +2282,7 @@ async function renderRoute(): Promise<void> {
   if (state.route !== requestedRoute)
     window.history.replaceState(null, "", "#overview");
   updateActiveNavigation();
-  document.title = `${routes.find((route) => route.key === state.route)?.label ?? "织序"} · 织序`;
+  document.title = `${routes.find((route) => route.key === state.route)?.label ?? "建意"} · 建意`;
   try {
     switch (state.route) {
       case "overview":

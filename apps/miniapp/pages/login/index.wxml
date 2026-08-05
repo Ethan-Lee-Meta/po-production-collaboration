@@ -1,8 +1,8 @@
 <view class="login-page">
   <view class="login-brand">
     <text class="eyebrow">PO FLOW / INTERNAL</text>
-    <text class="brand-mark">织</text>
-    <text class="brand-name">织序</text>
+    <text class="brand-mark">建</text>
+    <text class="brand-name">建意</text>
     <text class="brand-copy">只看现在能做的事</text>
   </view>
 
