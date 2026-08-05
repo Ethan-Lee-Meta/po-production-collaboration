@@ -356,9 +356,9 @@ describeWithDatabase("source-file import API", () => {
       .from(schema.purchaseOrders);
     expect(purchaseOrder).toMatchObject({
       colorOriginal: "navy",
-      colorZh: "navy",
+      colorZh: "",
       descriptionOriginal: "Longline Seam Cardigan navy",
-      descriptionZh: "Longline Seam Cardigan navy",
+      descriptionZh: "",
       orderDate: null,
       exFactoryDate: null,
       poNumber: "0003446123",
