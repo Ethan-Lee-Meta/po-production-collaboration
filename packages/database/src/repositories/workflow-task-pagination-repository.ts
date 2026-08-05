@@ -1,7 +1,4 @@
-import type {
-  ProgressNodeState,
-  WorkflowTaskBucket,
-} from "@po-flow/contracts";
+import type { ProgressNodeState, WorkflowTaskBucket } from "@po-flow/contracts";
 import {
   and,
   asc,
