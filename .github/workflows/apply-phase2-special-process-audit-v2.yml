@@ -1,0 +1,151 @@
+name: Apply phase 2 special-process audit v2
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-2
+    paths:
+      - .github/workflows/apply-phase2-special-process-audit-v2.yml
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-2
+          fetch-depth: 0
+
+      - name: Complete audit UI and tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          admin_path = Path("apps/web/src/admin-page.ts")
+          admin = admin_path.read_text(encoding="utf-8")
+          current = '<p>当前负责人：<b>${escapeHtml(data.specialProcess.delegate?.displayName ?? "尚未分配")}</b></p>'
+          if current not in admin:
+              raise SystemExit("Current delegate paragraph missing")
+          admin = admin.replace(
+              current,
+              current
+              + '\n        <p>最近修改：<b>${formatDateTime(data.specialProcess.delegate?.updatedAt)}</b></p>'
+              + '\n        <p>保存后会写入后台审计记录；管理员的特殊工序决定权始终保留。</p>',
+              1,
+          )
+          admin_path.write_text(admin, encoding="utf-8", newline="")
+
+          index_path = Path("apps/web/index.html")
+          index_text = index_path.read_text(encoding="utf-8")
+          old_script = '    <script type="module" src="/assets/translations-link.js"></script>\n'
+          if old_script not in index_text:
+              raise SystemExit("Legacy translation link script missing")
+          index_path.write_text(
+              index_text.replace(old_script, "", 1), encoding="utf-8", newline=""
+          )
+
+          test_path = Path(
+              "packages/database/src/repositories/workflow-repository.integration.test.ts"
+          )
+          text = test_path.read_text(encoding="utf-8")
+          old_contract = 'import { V3_RESPONSIBILITIES } from "@po-flow/contracts";'
+          if old_contract not in text:
+              raise SystemExit("Workflow contract import missing")
+          text = text.replace(
+              old_contract,
+              '''import {
+                SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+                V3_RESPONSIBILITIES,
+              } from "@po-flow/contracts";''',
+              1,
+          )
+          import_start = text.index('import {\n', text.index('from "drizzle-orm";'))
+          customers_marker = text.index('  customers,', import_start)
+          text = text[:customers_marker] + '  auditEvents,\n' + text[customers_marker:]
+
+          marker = '  it("activates the complete V3 snapshot and releases the first real task", async () => {'
+          insert_at = text.index(marker)
+          test = '''  it("audits special-process delegate changes", async () => {
+                const delegateId = people.get("liu_liang");
+                if (!delegateId) throw new Error("Expected delegate user");
+                const auditActor = actor();
+
+                const assignment = await repository.assignResponsibility({
+                  audit: auditActor,
+                  reason: "后台管理更新特殊工序负责人",
+                  responsibilityKey: SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+                  roleKey: "special_process_delegate",
+                  updatedBy: auditActor.id,
+                  userId: delegateId,
+                  variant: "default",
+                });
+
+                expect(assignment?.userId).toBe(delegateId);
+                await expect(repository.specialProcessDelegate()).resolves.toMatchObject({
+                  userId: delegateId,
+                });
+                await expect(
+                  connection.db
+                    .select({ action: auditEvents.action, reason: auditEvents.reason })
+                    .from(auditEvents)
+                    .where(eq(auditEvents.entityId, assignment?.id ?? "")),
+                ).resolves.toEqual([
+                  {
+                    action: "workflow.responsibility-assigned",
+                    reason: "后台管理更新特殊工序负责人",
+                  },
+                ]);
+              });
+
+          '''
+          text = text[:insert_at] + test + text[insert_at:]
+          test_path.write_text(text, encoding="utf-8", newline="")
+          PY
+
+      - name: Verify full workspace
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.18.0 --activate
+          pnpm install --frozen-lockfile
+          pnpm exec biome format --write \
+            apps/api/src/routes/progress.ts \
+            apps/web/index.html \
+            apps/web/src/admin-page.ts \
+            packages/database/src/repositories/workflow-repository.ts \
+            packages/database/src/repositories/workflow-repository.integration.test.ts
+          pnpm check
+
+      - name: Remove temporary workflows
+        run: |
+          rm -f \
+            .github/workflows/apply-phase2-special-process-audit.yml \
+            .github/workflows/apply-phase2-special-process-audit-v2.yml
+
+      - name: Commit special-process audit integration
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: audit special-process delegate changes"
+          git push origin HEAD:codex/integration-hardening-phase-2
