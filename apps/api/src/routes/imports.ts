@@ -14,6 +14,7 @@ import {
   ImportReviewStateError,
   ImportTestFlagForbiddenError,
   type PurchaseOrderRepository,
+  type RecordListPaginationRepository,
   SourceFileNotFoundError,
   WorkflowAlreadyActivatedError,
   type WorkflowRepository,
@@ -34,6 +35,7 @@ import { ApplicationError } from "../plugins/error-handler.js";
 interface ImportRoutesOptions {
   guards: AuthGuards;
   maxBytes: number;
+  paginationRepository: RecordListPaginationRepository;
   repository: ImportRepository;
   purchaseOrders: PurchaseOrderRepository;
   storage: SourceFileStorage;
@@ -258,18 +260,16 @@ export async function importRoutes(
     { preHandler: readGuards },
     async (request) => {
       const query = parse(listQuerySchema, request.query);
-      const rows = await options.repository.list({
+      const page = await options.paginationRepository.listImports({
         customerId: query.customerId,
         cursor: decodeCursor(query.cursor),
         limit: query.limit,
         state: query.state,
       });
-      const hasMore = rows.length > query.limit;
-      const items = rows.slice(0, query.limit);
-      const last = items.at(-1);
       return {
-        items: items.map(publicSourceFile),
-        nextCursor: hasMore && last ? encodeCursor(last) : null,
+        items: page.items.map(publicSourceFile),
+        nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
+        total: page.total,
       };
     },
   );

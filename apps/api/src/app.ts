@@ -12,6 +12,7 @@ import {
   ImportRepository,
   ProgressRepository,
   PurchaseOrderRepository,
+  RecordListPaginationRepository,
   TestPurchaseOrderDeletionRepository,
   TranslationRepository,
   WorkflowRepository,
@@ -115,6 +116,9 @@ export async function buildApp(
     const identityRepository = new IdentityRepository(
       options.databaseConnection.db,
     );
+    const recordListPaginationRepository = new RecordListPaginationRepository(
+      options.databaseConnection.db,
+    );
     const authService = new AuthService(
       identityRepository,
       options.config.sessionTtlHours,
@@ -172,6 +176,7 @@ export async function buildApp(
         prefix: "/api/v1/imports",
         guards: authGuards,
         maxBytes: options.config.uploadMaxBytes,
+        paginationRepository: recordListPaginationRepository,
         repository: new ImportRepository(options.databaseConnection.db),
         purchaseOrders: new PurchaseOrderRepository(
           options.databaseConnection.db,
@@ -183,6 +188,7 @@ export async function buildApp(
         prefix: "/api/v1/documents",
         guards: authGuards,
         maxBytes: options.config.uploadMaxBytes,
+        paginationRepository: recordListPaginationRepository,
         repository: new DocumentRepository(options.databaseConnection.db),
         storage: options.fileStorage,
       });
