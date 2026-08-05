@@ -1,0 +1,531 @@
+name: Apply phase 3 file center pagination
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/apply-phase3-file-center-pagination.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-file-center-pagination
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Add generation history and file center PO pagination
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          def replace_once(text: str, old: str, new: str, label: str) -> str:
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one match, found {count}")
+              return text.replace(old, new, 1)
+
+          repo = Path("packages/database/src/repositories/document-repository.ts")
+          text = repo.read_text(encoding="utf-8")
+          text = replace_once(
+              text,
+              'import { and, desc, eq, inArray } from "drizzle-orm";',
+              'import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";',
+              "document drizzle imports",
+          )
+          marker = '''export interface DocumentActor {
+            id: string;
+            requestId: string;
+            sourceClient: string;
+          }
+          '''
+          addition = marker + '''
+          export interface GenerationBatchListOptions {
+            cursor?: { createdAt: Date; id: string } | undefined;
+            limit: number;
+          }
+          '''
+          text = replace_once(text, marker, addition, "generation list options")
+          list_pattern = re.compile(
+              r"  async list\(limit: number\) \{.*?\n  \}\n\n  async findById",
+              re.DOTALL,
+          )
+          list_replacement = '''  async list(options: GenerationBatchListOptions) {
+            const cursorCondition = options.cursor
+              ? or(
+                  lt(generationBatches.createdAt, options.cursor.createdAt),
+                  and(
+                    eq(generationBatches.createdAt, options.cursor.createdAt),
+                    lt(generationBatches.id, options.cursor.id),
+                  ),
+                )
+              : undefined;
+            return this.database
+              .select(batchSelection)
+              .from(generationBatches)
+              .innerJoin(
+                documentTemplates,
+                eq(generationBatches.templateId, documentTemplates.id),
+              )
+              .leftJoin(
+                generatedFiles,
+                eq(generatedFiles.generationBatchId, generationBatches.id),
+              )
+              .where(cursorCondition)
+              .orderBy(
+                desc(generationBatches.createdAt),
+                desc(generationBatches.id),
+              )
+              .limit(options.limit + 1);
+          }
+
+          async count(): Promise<number> {
+            const [result] = await this.database
+              .select({ totalCount: sql<number>`count(*)::int` })
+              .from(generationBatches);
+            return result?.totalCount ?? 0;
+          }
+
+          async findById'''
+          text, count = list_pattern.subn(list_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"document list replacement: found {count}")
+          repo.write_text(text, encoding="utf-8", newline="")
+
+          route = Path("apps/api/src/routes/documents.ts")
+          text = route.read_text(encoding="utf-8")
+          marker = '''const idParamsSchema = {'''
+          pagination_helpers = '''const listQuerySchema = z.object({
+            cursor: z.string().max(500).optional(),
+            limit: z.coerce.number().int().min(1).max(100).default(30),
+          });
+
+          function decodeCursor(value: string | undefined) {
+            if (!value) return undefined;
+            try {
+              const decoded = JSON.parse(
+                Buffer.from(value, "base64url").toString("utf8"),
+              );
+              const parsed = z
+                .object({ createdAt: z.iso.datetime(), id: z.uuid() })
+                .parse(decoded);
+              return { createdAt: new Date(parsed.createdAt), id: parsed.id };
+            } catch {
+              throw applicationError("VALIDATION_ERROR", "分页游标无效。", 400);
+            }
+          }
+
+          function encodeCursor(record: { createdAt: Date; id: string }): string {
+            return Buffer.from(
+              JSON.stringify({
+                createdAt: record.createdAt.toISOString(),
+                id: record.id,
+              }),
+            ).toString("base64url");
+          }
+
+          '''
+          text = replace_once(text, marker, pagination_helpers + marker, "document cursor helpers")
+          get_pattern = re.compile(
+              r"  app\.get<\{ Querystring: \{ limit\?: string \} \}>\(.*?\n  \);\n\n  app\.post\(\"/\"",
+              re.DOTALL,
+          )
+          get_replacement = '''  app.get<{ Querystring: Record<string, string | undefined> }>(
+            "/",
+            { preHandler: readGuards },
+            async (request) => {
+              const query = parse(listQuerySchema, request.query);
+              const filters = {
+                cursor: decodeCursor(query.cursor),
+                limit: query.limit,
+              };
+              const [rows, totalCount] = await Promise.all([
+                options.repository.list(filters),
+                options.repository.count(),
+              ]);
+              const hasMore = rows.length > query.limit;
+              const items = rows.slice(0, query.limit);
+              const last = items.at(-1);
+              return {
+                items: items.map(publicBatch),
+                nextCursor: hasMore && last ? encodeCursor(last) : null,
+                totalCount,
+              };
+            },
+          );
+
+          app.post("/"'''
+          text, count = get_pattern.subn(get_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"document GET route replacement: found {count}")
+          route.write_text(text, encoding="utf-8", newline="")
+
+          api = Path("apps/web/src/api.ts")
+          text = api.read_text(encoding="utf-8")
+          text = replace_once(
+              text,
+              '  documents: () => request<ListResponse<GenerationBatch>>("/documents"),',
+              '  documents: (query = "") =>\n    request<ListResponse<GenerationBatch>>(`/documents${query}`),',
+              "web documents query",
+          )
+          api.write_text(text, encoding="utf-8", newline="")
+
+          web = Path("apps/web/src/main.ts")
+          text = web.read_text(encoding="utf-8")
+          text = replace_once(
+              text,
+              '''  const generationResponse = await api.documents();
+                state.purchaseOrders = [];
+                state.documentFilters = {};
+                state.selectedDocumentPurchaseOrderIds = new Set();''',
+              '''  const generationResponse = await api.documents("?limit=30");
+                generationHistoryItems = generationResponse.items;
+                generationHistoryNextCursor = generationResponse.nextCursor ?? null;
+                generationHistoryTotalCount = Math.max(
+                  generationResponse.totalCount ?? generationResponse.items.length,
+                  generationResponse.items.length,
+                );
+                state.purchaseOrders = [];
+                state.documentFilters = {};
+                state.selectedDocumentPurchaseOrderIds = new Set();
+                let documentPoNextCursor: string | null = null;
+                let documentPoTotalCount = 0;
+                let documentPoQuery: Record<
+                  string,
+                  string | number | null | undefined
+                > = { limit: 100 };
+
+                const renderDocumentPurchaseOrders = (): void => {
+                  const selection = document.querySelector<HTMLElement>(
+                    "#document-selection",
+                  );
+                  if (!selection) return;
+                  const loadMore = documentPoNextCursor
+                    ? '<button class="button button-secondary" data-action="load-more-document-pos" type="button">继续加载并勾选</button>'
+                    : "";
+                  selection.innerHTML = `${documentSelectionList(state.purchaseOrders)}<div class="document-selection-actions"><small>已加载 ${state.purchaseOrders.length} / 共 ${documentPoTotalCount} 张 PO</small>${loadMore}</div>`;
+                  bindDocumentSelection();
+                  selection
+                    .querySelector<HTMLButtonElement>(
+                      "[data-action=load-more-document-pos]",
+                    )
+                    ?.addEventListener("click", () =>
+                      void loadDocumentPurchaseOrders(false),
+                    );
+                  updateDocumentSelectionSummary();
+                };
+
+                const loadDocumentPurchaseOrders = async (
+                  reset: boolean,
+                ): Promise<void> => {
+                  if (!reset && !documentPoNextCursor) return;
+                  const selection = document.querySelector<HTMLElement>(
+                    "#document-selection",
+                  );
+                  const button = selection?.querySelector<HTMLButtonElement>(
+                    "[data-action=load-more-document-pos]",
+                  );
+                  if (button) {
+                    button.disabled = true;
+                    button.textContent = "正在加载...";
+                  }
+                  try {
+                    const response = await api.purchaseOrders(
+                      buildQuery({
+                        ...documentPoQuery,
+                        cursor: reset ? null : documentPoNextCursor,
+                      }),
+                    );
+                    if (reset) {
+                      state.purchaseOrders = response.items;
+                      state.selectedDocumentPurchaseOrderIds = new Set(
+                        response.items.map(({ id }) => id),
+                      );
+                    } else {
+                      const knownIds = new Set(
+                        state.purchaseOrders.map(({ id }) => id),
+                      );
+                      const appended = response.items.filter(
+                        ({ id }) => !knownIds.has(id),
+                      );
+                      state.purchaseOrders = [
+                        ...state.purchaseOrders,
+                        ...appended,
+                      ];
+                      for (const { id } of appended) {
+                        state.selectedDocumentPurchaseOrderIds.add(id);
+                      }
+                    }
+                    documentPoNextCursor = response.nextCursor ?? null;
+                    documentPoTotalCount = Math.max(
+                      response.totalCount ?? state.purchaseOrders.length,
+                      state.purchaseOrders.length,
+                    );
+                    renderDocumentPurchaseOrders();
+                  } catch (error) {
+                    toast(errorMessage(error), "error");
+                    if (button) {
+                      button.disabled = false;
+                      button.textContent = "继续加载并勾选";
+                    }
+                  }
+                };''',
+              "renderDocuments initialization",
+          )
+          text = replace_once(
+              text,
+              '<div id="generation-results">${generationRows(generationResponse.items)}</div>',
+              '<div id="generation-results"></div>',
+              "generation results markup",
+          )
+          filter_pattern = re.compile(
+              r"  document\n    \.querySelector<HTMLFormElement>\(\"#document-filter\"\).*?\n    \}\);\n  document\n    \.querySelectorAll<HTMLElement>\(\"\[data-action=generate-document\]\"\)",
+              re.DOTALL,
+          )
+          filter_replacement = '''  renderGenerationHistoryResults();
+            document
+              .querySelector<HTMLFormElement>("#document-filter")
+              ?.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget as HTMLFormElement);
+                const dateType = String(data.get("dateType"));
+                const customerId = String(data.get("customerId") ?? "");
+                const stateValue = String(data.get("state") ?? "");
+                const from = String(data.get("from") ?? "");
+                const to = String(data.get("to") ?? "");
+                const keyword = String(data.get("keyword") ?? "");
+                documentPoQuery = {
+                  customerId,
+                  state: stateValue,
+                  [`${dateType}From`]: from,
+                  [`${dateType}To`]: to,
+                  keyword,
+                  limit: 100,
+                };
+                state.documentFilters = {
+                  customerId,
+                  state: stateValue,
+                  dateType,
+                  from,
+                  to,
+                  keyword,
+                };
+                documentPoNextCursor = null;
+                await loadDocumentPurchaseOrders(true);
+              });
+            document
+              .querySelectorAll<HTMLElement>("[data-action=generate-document]")'''
+          text, count = filter_pattern.subn(filter_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"document filter replacement: found {count}")
+
+          refresh_pattern = re.compile(
+              r"async function refreshGenerationHistory\(\): Promise<void> \{.*?\n\}\n\nasync function waitForGeneration",
+              re.DOTALL,
+          )
+          refresh_replacement = '''let generationHistoryItems: GenerationBatch[] = [];
+          let generationHistoryNextCursor: string | null = null;
+          let generationHistoryTotalCount = 0;
+
+          function renderGenerationHistoryResults(): void {
+            const target = document.querySelector<HTMLElement>(
+              "#generation-results",
+            );
+            if (!target) return;
+            const loadMore = generationHistoryNextCursor
+              ? '<button class="button button-secondary" data-action="load-more-generations" type="button">继续加载</button>'
+              : "";
+            target.innerHTML = `<header><p><b>${generationHistoryItems.length}</b> / ${generationHistoryTotalCount} 个生成批次</p><div class="filter-actions"><small>${generationHistoryNextCursor ? "还有更早的生成记录" : "已加载全部生成记录"}</small>${loadMore}</div></header>${generationRows(generationHistoryItems)}`;
+            bindGenerationDownloads();
+            target
+              .querySelector<HTMLButtonElement>(
+                "[data-action=load-more-generations]",
+              )
+              ?.addEventListener("click", () =>
+                void loadGenerationHistoryPage(false),
+              );
+          }
+
+          async function loadGenerationHistoryPage(reset: boolean): Promise<void> {
+            if (!reset && !generationHistoryNextCursor) return;
+            const target = document.querySelector<HTMLElement>(
+              "#generation-results",
+            );
+            const button = target?.querySelector<HTMLButtonElement>(
+              "[data-action=load-more-generations]",
+            );
+            if (button) {
+              button.disabled = true;
+              button.textContent = "正在加载...";
+            }
+            try {
+              const response = await api.documents(
+                buildQuery({
+                  cursor: reset ? null : generationHistoryNextCursor,
+                  limit: 30,
+                }),
+              );
+              if (reset) {
+                generationHistoryItems = response.items;
+              } else {
+                const knownIds = new Set(
+                  generationHistoryItems.map(({ id }) => id),
+                );
+                generationHistoryItems = [
+                  ...generationHistoryItems,
+                  ...response.items.filter(({ id }) => !knownIds.has(id)),
+                ];
+              }
+              generationHistoryNextCursor = response.nextCursor ?? null;
+              generationHistoryTotalCount = Math.max(
+                response.totalCount ?? generationHistoryItems.length,
+                generationHistoryItems.length,
+              );
+              renderGenerationHistoryResults();
+            } catch (error) {
+              toast(errorMessage(error), "error");
+              if (button) {
+                button.disabled = false;
+                button.textContent = "继续加载";
+              }
+            }
+          }
+
+          async function refreshGenerationHistory(): Promise<void> {
+            await loadGenerationHistoryPage(true);
+          }
+
+          async function waitForGeneration'''
+          text, count = refresh_pattern.subn(refresh_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"generation refresh replacement: found {count}")
+          web.write_text(text, encoding="utf-8", newline="")
+
+          tests = Path("apps/api/src/documents.integration.test.ts")
+          text = tests.read_text(encoding="utf-8")
+          marker = '''  it("preflights and freezes original source files for ZIP generation", async () => {'''
+          test_case = '''  it("paginates generation history while preserving the total", async () => {
+            const purchaseOrderId = await createPurchaseOrder();
+            for (let index = 0; index < 3; index += 1) {
+              const queued = await app.inject({
+                method: "POST",
+                url: "/api/v1/documents",
+                headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+                payload: {
+                  filters: { sequence: index },
+                  purchaseOrderIds: [purchaseOrderId],
+                  templateKey: "internal-progress-v1",
+                },
+              });
+              expect(queued.statusCode).toBe(202);
+            }
+
+            const first = await app.inject({
+              method: "GET",
+              url: "/api/v1/documents?limit=2",
+              headers: { cookie: auth.cookie },
+            });
+            expect(first.statusCode).toBe(200);
+            const firstBody = first.json();
+            expect(firstBody.items).toHaveLength(2);
+            expect(firstBody.totalCount).toBe(3);
+            expect(firstBody.nextCursor).toEqual(expect.any(String));
+
+            const second = await app.inject({
+              method: "GET",
+              url: `/api/v1/documents?limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+              headers: { cookie: auth.cookie },
+            });
+            expect(second.statusCode).toBe(200);
+            const secondBody = second.json();
+            expect(secondBody.items).toHaveLength(1);
+            expect(secondBody.totalCount).toBe(3);
+            expect(secondBody.nextCursor).toBeNull();
+            expect(firstBody.items.map(({ id }: { id: string }) => id)).not.toContain(
+              secondBody.items[0].id,
+            );
+          });
+
+          '''
+          text = replace_once(text, marker, test_case + marker, "generation pagination test")
+          tests.write_text(text, encoding="utf-8", newline="")
+
+          plan = Path("docs/phase-3-pagination-and-export-plan.md")
+          text = plan.read_text(encoding="utf-8")
+          text = text.replace(
+              "下一批次推进文件中心与完整进度分页。",
+              "文件中心 PO 选择与生成记录已接入分页；下一批次推进完整进度分页。",
+              1,
+          )
+          text = text.replace(
+              "- [ ] 文件中心 PO 选择列表和生成记录接入分页。",
+              "- [x] 文件中心 PO 选择列表和生成记录接入分页。",
+              1,
+          )
+          plan.write_text(text, encoding="utf-8", newline="")
+          PY
+
+      - name: Remove temporary workflow
+        run: rm .github/workflows/apply-phase3-file-center-pagination.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            packages/database/src/repositories/document-repository.ts \
+            apps/api/src/routes/documents.ts \
+            apps/api/src/documents.integration.test.ts \
+            apps/web/src/api.ts \
+            apps/web/src/main.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish file center pagination
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: paginate file center selections and history"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
