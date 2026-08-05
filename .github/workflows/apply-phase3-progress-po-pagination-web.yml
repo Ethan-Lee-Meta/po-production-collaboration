@@ -1,0 +1,264 @@
+name: Apply phase 3 complete progress pagination web
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/apply-phase3-progress-po-pagination-web.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-progress-po-pagination-web
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Add complete progress load-more interactions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          types = Path("apps/web/src/types.ts")
+          text = types.read_text(encoding="utf-8")
+          old = '''export interface ListResponse<T> {
+            items: T[];
+            nextCursor?: string | null;
+            totalCount?: number;
+          }'''
+          new = '''export interface ListResponse<T> {
+            items: T[];
+            nextCursor?: string | null;
+            totalCount?: number;
+            detailCount?: number;
+            totalQuantity?: number;
+          }'''
+          if text.count(old) != 1:
+              raise SystemExit(f"ListResponse block: found {text.count(old)}")
+          types.write_text(text.replace(old, new, 1), encoding="utf-8", newline="")
+
+          main = Path("apps/web/src/main.ts")
+          text = main.read_text(encoding="utf-8")
+          start = text.index("async function renderProgress(): Promise<void> {")
+          end = text.index("\nfunction bindProgressButtons(): void {", start)
+          replacement = '''async function renderProgress(): Promise<void> {
+            renderLoading("完整生产进度");
+            const pageSize = 20;
+            let currentQuery: Record<
+              string,
+              string | number | null | undefined
+            > = {
+              scope: taskScope(),
+              bucket: "all",
+              pageBy: "purchase-order",
+              limit: pageSize,
+            };
+            const initial = await api.tasks(buildQuery(currentQuery));
+            state.tasks = initial.items;
+            let nextCursor = initial.nextCursor ?? null;
+            let totalCount = Math.max(
+              initial.totalCount ?? groupTasks(initial.items).length,
+              groupTasks(initial.items).length,
+            );
+            let detailCount = Math.max(
+              initial.detailCount ?? initial.items.length,
+              initial.items.length,
+            );
+            let totalQuantity = initial.totalQuantity ?? 0;
+
+            const loadPage = async (reset: boolean): Promise<void> => {
+              if (!reset && !nextCursor) return;
+              const result = document.querySelector<HTMLElement>(
+                "#progress-results",
+              );
+              const button = result?.querySelector<HTMLButtonElement>(
+                "[data-action=load-more-progress]",
+              );
+              if (button) {
+                button.disabled = true;
+                button.textContent = "正在加载...";
+              }
+              result?.classList.add("loading-results");
+              try {
+                const response = await api.tasks(
+                  buildQuery({
+                    ...currentQuery,
+                    cursor: reset ? null : nextCursor,
+                  }),
+                );
+                if (reset) {
+                  state.tasks = response.items;
+                } else {
+                  const knownIds = new Set(state.tasks.map(({ id }) => id));
+                  state.tasks = [
+                    ...state.tasks,
+                    ...response.items.filter(({ id }) => !knownIds.has(id)),
+                  ];
+                }
+                nextCursor = response.nextCursor ?? null;
+                totalCount = Math.max(
+                  response.totalCount ?? groupTasks(state.tasks).length,
+                  groupTasks(state.tasks).length,
+                );
+                detailCount = Math.max(
+                  response.detailCount ?? state.tasks.length,
+                  state.tasks.length,
+                );
+                totalQuantity = response.totalQuantity ?? totalQuantity;
+                renderResults();
+              } catch (error) {
+                toast(errorMessage(error), "error");
+                if (button) {
+                  button.disabled = false;
+                  button.textContent = "继续加载";
+                }
+              } finally {
+                result?.classList.remove("loading-results");
+              }
+            };
+
+            const renderResults = (): void => {
+              const result = document.querySelector<HTMLElement>(
+                "#progress-results",
+              );
+              if (!result) return;
+              const groups = groupTasks(state.tasks);
+              const loadMore = nextCursor
+                ? '<button class="button button-secondary" data-action="load-more-progress" type="button">继续加载</button>'
+                : "";
+              result.innerHTML = `<header><p><b>${groups.length}</b> / ${totalCount} 张 PO · ${state.tasks.length} / ${detailCount} 个节点 · 总数量 ${formatQuantity(totalQuantity)}</p><div class="filter-actions"><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div>${loadMore}</div></header>${progressMatrix(groups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(groups)}</details>`;
+              bindProgressButtons();
+              result
+                .querySelector<HTMLButtonElement>(
+                  "[data-action=load-more-progress]",
+                )
+                ?.addEventListener("click", () => void loadPage(false));
+            };
+
+            workspace().innerHTML = `
+              ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", "查看每张 PO 的 13 个节点和 53 个小状态。", '<button class="button button-secondary heading-action" data-action="export-internal-progress">导出内部进度表</button>')}
+              ${filterForm("progress")}
+              <section id="progress-results" class="results-panel progress-results"></section>`;
+            renderResults();
+            bindFilterForm(async (form) => {
+              const data = new FormData(form);
+              currentQuery = {
+                scope: taskScope(),
+                bucket: String(data.get("bucket") ?? "all"),
+                customerId: String(data.get("customerId") ?? ""),
+                purchaseOrderState: String(
+                  data.get("purchaseOrderState") ?? "",
+                ),
+                exFactoryDateFrom: String(
+                  data.get("exFactoryDateFrom") ?? "",
+                ),
+                exFactoryDateTo: String(
+                  data.get("exFactoryDateTo") ?? "",
+                ),
+                keyword: String(data.get("keyword") ?? ""),
+                pageBy: "purchase-order",
+                limit: pageSize,
+              };
+              nextCursor = null;
+              state.tasks = [];
+              totalCount = 0;
+              detailCount = 0;
+              totalQuantity = 0;
+              renderResults();
+              await loadPage(true);
+            });
+            document
+              .querySelector("[data-action=export-internal-progress]")
+              ?.addEventListener("click", () =>
+                void exportCurrentInternalProgress(),
+              );
+          }
+          '''
+          text = text[:start] + replacement + text[end:]
+          main.write_text(text, encoding="utf-8", newline="")
+
+          plan = Path("docs/phase-3-pagination-and-export-plan.md")
+          text = plan.read_text(encoding="utf-8")
+          text = text.replace(
+              "下一批次推进完整进度的 PO 聚合分页。",
+              "完整进度后端与网页已改为按 PO 聚合分页；下一批次推进小程序继续加载与服务端全量导出。",
+              1,
+          )
+          text = text.replace(
+              "- [ ] 完整进度由任务条数分页改为稳定的 PO 聚合分页，避免一个 PO 的多个节点挤占 200 条上限。",
+              "- [x] 完整进度由任务条数分页改为稳定的 PO 聚合分页，避免一个 PO 的多个节点挤占 200 条上限。",
+              1,
+          )
+          text = text.replace(
+              "- [ ] 返回数据库全量统计：PO 数量、明细数量、订单总数量和当前筛选数量。",
+              "- [x] 返回数据库全量统计：PO 数量、明细数量、订单总数量和当前筛选数量。",
+              1,
+          )
+          text = text.replace(
+              "- [ ] 网页支持继续加载，横向表格和筛选状态保持不变。",
+              "- [x] 网页支持继续加载，横向表格和筛选状态保持不变。",
+              1,
+          )
+          plan.write_text(text, encoding="utf-8", newline="")
+          PY
+
+      - name: Remove temporary workflow
+        run: rm -f .github/workflows/apply-phase3-progress-po-pagination-web.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            apps/web/src/types.ts \
+            apps/web/src/main.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish complete progress web pagination
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: paginate complete progress screen by PO"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
