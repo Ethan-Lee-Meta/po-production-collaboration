@@ -1,0 +1,123 @@
+name: Keep inactive customers visible to administrators
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-2
+    paths:
+      - .github/workflows/fix-phase2-inactive-customers.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-2-inactive-customer-fix
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-2
+          fetch-depth: 0
+
+      - name: Preserve all customers for administrator maintenance
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("apps/web/src/main.ts")
+          text = path.read_text(encoding="utf-8")
+
+          old_options = '''function customerOptions(selected = "", allLabel = "全部客户"): string {
+            return [
+              `<option value="">${allLabel}</option>`,
+              ...state.customers.map(
+                (customer) =>
+                  `<option value="${escapeHtml(customer.id)}" ${customer.id === selected ? "selected" : ""}>${escapeHtml(customer.code)} · ${escapeHtml(customer.name)}</option>`,
+              ),
+            ].join("");
+          }'''
+          new_options = '''function customerOptions(selected = "", allLabel = "全部客户"): string {
+            return [
+              `<option value="">${allLabel}</option>`,
+              ...state.customers
+                .filter((customer) => customer.active)
+                .map(
+                  (customer) =>
+                    `<option value="${escapeHtml(customer.id)}" ${customer.id === selected ? "selected" : ""}>${escapeHtml(customer.code)} · ${escapeHtml(customer.name)}</option>`,
+                ),
+            ].join("");
+          }'''
+          if text.count(old_options) != 1:
+              raise SystemExit(
+                  f"expected one customerOptions block, found {text.count(old_options)}"
+              )
+          text = text.replace(old_options, new_options, 1)
+
+          old_load = '''async function loadCustomers(): Promise<void> {
+            const response = await api.customers();
+            state.customers = response.items.filter((customer) => customer.active);
+          }'''
+          new_load = '''async function loadCustomers(): Promise<void> {
+            const response = await api.customers();
+            state.customers = response.items;
+          }'''
+          if text.count(old_load) != 1:
+              raise SystemExit(
+                  f"expected one loadCustomers block, found {text.count(old_load)}"
+              )
+          text = text.replace(old_load, new_load, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+          PY
+
+      - name: Remove temporary workflow
+        run: rm .github/workflows/fix-phase2-inactive-customers.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format source
+        run: pnpm exec biome format --write apps/web/src/main.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish fix
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: keep inactive customers visible in admin"
+          git fetch origin codex/integration-hardening-phase-2
+          git rebase origin/codex/integration-hardening-phase-2
+          git push origin HEAD:codex/integration-hardening-phase-2
