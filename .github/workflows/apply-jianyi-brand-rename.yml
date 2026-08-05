@@ -37,16 +37,15 @@ jobs:
 
       - name: Rename visible brand text
         run: |
-          echo "Occurrences before rename:"
-          git grep -n -I '织序' || true
-
           python3 - <<'PY'
           from pathlib import Path
           import re
           import subprocess
 
+          workflow_path = Path(".github/workflows/apply-jianyi-brand-rename.yml")
           files = subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0")
           changed = []
+          before = []
           standalone_pattern = re.compile(
               r"(<(?:span|strong|div|view|text)\b[^>]*>)织(</(?:span|strong|div|view|text)>)"
           )
@@ -55,20 +54,17 @@ jobs:
               if not raw_path:
                   continue
               path = Path(raw_path.decode())
+              if path == workflow_path:
+                  continue
               try:
-                  data = path.read_bytes()
-                  text = data.decode("utf-8")
+                  text = path.read_bytes().decode("utf-8")
               except (UnicodeDecodeError, OSError):
                   continue
 
               original = text
-              had_brand_name = "织序" in text
-              text = text.replace("织序", "建意")
-
-              # Some pages use a one-character logo beside the full brand name.
-              # Only change standalone “织” in files that contained the old full name,
-              # avoiding legitimate words such as “针织”.
-              if had_brand_name:
+              if "织序" in text:
+                  before.append(str(path))
+                  text = text.replace("织序", "建意")
                   text = standalone_pattern.sub(r"\1建\2", text)
                   text = text.replace('brandMark: "织"', 'brandMark: "建"')
                   text = text.replace("brandMark: '织'", "brandMark: '建'")
@@ -80,21 +76,42 @@ jobs:
                   changed.append(str(path))
 
           if not changed:
-              raise SystemExit("No 织序 branding occurrences were found")
+              raise SystemExit("No project branding occurrences were found")
 
+          remaining = []
+          potential_old_marks = []
+          old_mark_pattern = re.compile(
+              r">织</(?:span|strong|div|view|text)>|(?:brandMark|logoText)\s*:\s*['\"]织['\"]"
+          )
+          for raw_path in files:
+              if not raw_path:
+                  continue
+              path = Path(raw_path.decode())
+              if path == workflow_path:
+                  continue
+              try:
+                  text = path.read_bytes().decode("utf-8")
+              except (UnicodeDecodeError, OSError):
+                  continue
+              if "织序" in text:
+                  remaining.append(str(path))
+              if old_mark_pattern.search(text):
+                  potential_old_marks.append(str(path))
+
+          print("Old brand found in:")
+          for path in before:
+              print(f"  {path}")
           print("Changed files:")
           for path in changed:
-              print(path)
+              print(f"  {path}")
+
+          if remaining:
+              raise SystemExit(f"Old brand name remains in: {remaining}")
+          if potential_old_marks:
+              raise SystemExit(
+                  f"Potential standalone old logo marks remain in: {potential_old_marks}"
+              )
           PY
-
-          echo "Occurrences after rename:"
-          if git grep -n -I '织序'; then
-            echo "Old brand name still exists" >&2
-            exit 1
-          fi
-
-          echo "Potential standalone old logo marks after rename:"
-          git grep -n -I -E '>(织)</(span|strong|div|view|text)>|brandMark: ["'"']织["'"']|logoText: ["'"']织["'"']' || true
 
           rm .github/workflows/apply-jianyi-brand-rename.yml
 
