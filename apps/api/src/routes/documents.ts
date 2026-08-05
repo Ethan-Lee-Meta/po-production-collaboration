@@ -8,6 +8,7 @@ import {
   DocumentPurchaseOrderNotFoundError,
   type DocumentRepository,
   DocumentTemplateNotFoundError,
+  type RecordListPaginationRepository,
 } from "@po-flow/database";
 import { parseCustomerCommentsWorkbook } from "@po-flow/document-engine";
 import {
@@ -23,9 +24,15 @@ import { ApplicationError } from "../plugins/error-handler.js";
 interface DocumentRoutesOptions {
   guards: AuthGuards;
   maxBytes: number;
+  paginationRepository: RecordListPaginationRepository;
   repository: DocumentRepository;
   storage: SourceFileStorage;
 }
+
+const listQuerySchema = z.object({
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
 
 const idParamsSchema = {
   type: "object",
@@ -75,6 +82,27 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     throw applicationError("VALIDATION_ERROR", "文件生成参数无效。", 400);
   }
   return parsed.data;
+}
+
+function decodeCursor(value: string | undefined) {
+  if (!value) return undefined;
+  try {
+    const parsed = z
+      .object({ createdAt: z.iso.datetime(), id: z.uuid() })
+      .parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
+    return { createdAt: new Date(parsed.createdAt), id: parsed.id };
+  } catch {
+    throw applicationError("VALIDATION_ERROR", "分页游标无效。", 400);
+  }
+}
+
+function encodeCursor(record: { createdAt: Date; id: string }): string {
+  return Buffer.from(
+    JSON.stringify({
+      createdAt: record.createdAt.toISOString(),
+      id: record.id,
+    }),
+  ).toString("base64url");
 }
 
 function actor(request: FastifyRequest) {
@@ -140,17 +168,19 @@ export async function documentRoutes(
   ];
   const writeGuards = [...readGuards, options.guards.requireCsrf];
 
-  app.get<{ Querystring: { limit?: string } }>(
+  app.get<{ Querystring: Record<string, string | undefined> }>(
     "/",
     { preHandler: readGuards },
     async (request) => {
-      const limit = parse(
-        z.coerce.number().int().min(1).max(100).default(30),
-        request.query.limit,
-      );
+      const query = parse(listQuerySchema, request.query);
+      const page = await options.paginationRepository.listDocuments({
+        cursor: decodeCursor(query.cursor),
+        limit: query.limit,
+      });
       return {
-        items: (await options.repository.list(limit)).map(publicBatch),
-        nextCursor: null,
+        items: page.items.map(publicBatch),
+        nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
+        total: page.total,
       };
     },
   );
