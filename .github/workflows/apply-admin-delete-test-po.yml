@@ -1,0 +1,952 @@
+name: Apply administrator test PO deletion
+
+on:
+  push:
+    branches:
+      - codex/admin-delete-test-po
+    paths:
+      - .github/workflows/apply-admin-delete-test-po.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_PASSWORD: po_flow
+          POSTGRES_USER: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/admin-delete-test-po
+          fetch-depth: 0
+
+      - name: Apply feature
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path_value: str, old: str, new: str) -> None:
+              path = Path(path_value)
+              text = path.read_text()
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{path}: expected one occurrence, found {count}: {old[:100]!r}")
+              path.write_text(text.replace(old, new), encoding="utf-8", newline="")
+
+          # Contract for the destructive endpoint.
+          path = Path("packages/contracts/src/purchase-orders.ts")
+          text = path.read_text()
+          addition = '''
+
+          export const deleteTestPurchaseOrderSchema = z.object({
+            rowVersion: z.int().positive(),
+            confirmationPoNumber: z.string().trim().min(1).max(100),
+            reason: z.string().trim().min(2).max(1_000),
+          });
+          export type DeleteTestPurchaseOrderInput = z.infer<
+            typeof deleteTestPurchaseOrderSchema
+          >;
+          '''
+          if "deleteTestPurchaseOrderSchema" not in text:
+              path.write_text(text.rstrip() + addition, encoding="utf-8", newline="")
+
+          replace_once(
+              "packages/database/src/index.ts",
+              'export * from "./repositories/translation-repository.js";',
+              'export * from "./repositories/translation-repository.js";\nexport * from "./repositories/test-purchase-order-deletion-repository.js";',
+          )
+
+          # Transactional file staging keeps database records intact if file preparation fails.
+          replace_once(
+              "packages/file-storage/src/types.ts",
+              '''export interface SourceFileStorage {
+            initialize(): Promise<void>;
+            storeSourceFile(input: StoreSourceFileInput): Promise<StoredSourceFile>;
+            open(storageKey: string): Readable;
+            delete(storageKey: string): Promise<void>;''',
+              '''export interface StagedStorageDeletionEntry {
+            originalKey: string;
+            stagedKey: string;
+          }
+
+          export interface StagedStorageDeletion {
+            operationId: string;
+            entries: StagedStorageDeletionEntry[];
+          }
+
+          export interface SourceFileStorage {
+            initialize(): Promise<void>;
+            storeSourceFile(input: StoreSourceFileInput): Promise<StoredSourceFile>;
+            open(storageKey: string): Readable;
+            delete(storageKey: string): Promise<void>;
+            stageDeletion(storageKeys: readonly string[]): Promise<StagedStorageDeletion>;
+            rollbackDeletion(stage: StagedStorageDeletion): Promise<void>;
+            commitDeletion(stage: StagedStorageDeletion): Promise<void>;''',
+          )
+
+          path = Path("packages/file-storage/src/local-file-storage.ts")
+          text = path.read_text()
+          text = text.replace(
+              '''  readdir,
+  rename,
+  stat,
+  unlink,''',
+              '''  readdir,
+  rename,
+  rm,
+  stat,
+  unlink,''',
+          )
+          text = text.replace(
+              '''  type SourceFileStorage,
+  SourceFileTooLargeError,''',
+              '''  type SourceFileStorage,
+  SourceFileTooLargeError,
+  type StagedStorageDeletion,''',
+          )
+          text = text.replace(
+              '''  private readonly generatedRoot: string;
+  private readonly temporaryRoot: string;''',
+              '''  private readonly generatedRoot: string;
+  private readonly temporaryRoot: string;
+  private readonly trashRoot: string;''',
+          )
+          text = text.replace(
+              '''    this.generatedRoot = path.join(this.root, "generated-files");
+    this.temporaryRoot = path.join(this.root, ".tmp");''',
+              '''    this.generatedRoot = path.join(this.root, "generated-files");
+    this.temporaryRoot = path.join(this.root, ".tmp");
+    this.trashRoot = path.join(this.root, ".trash");''',
+          )
+          text = text.replace(
+              '''      mkdir(this.generatedRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),''',
+              '''      mkdir(this.generatedRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.trashRoot, { recursive: true, mode: 0o750 }),''',
+          )
+          marker = '''  async cleanupTemporaryFiles(olderThan: Date): Promise<number> {'''
+          methods = '''  async stageDeletion(
+            storageKeys: readonly string[],
+          ): Promise<StagedStorageDeletion> {
+            await this.initialize();
+            const operationId = randomUUID();
+            const entries: StagedStorageDeletion["entries"] = [];
+            const uniqueKeys = [...new Set(storageKeys)];
+            const operationRoot = path.join(this.trashRoot, operationId);
+            await mkdir(operationRoot, { recursive: true, mode: 0o750 });
+            try {
+              for (const [index, originalKey] of uniqueKeys.entries()) {
+                const originalPath = this.resolveStorageKey(originalKey);
+                try {
+                  await stat(originalPath);
+                } catch (error) {
+                  if (isNotFoundError(error)) continue;
+                  throw error;
+                }
+                const stagedKey = `.trash/${operationId}/${String(index).padStart(4, "0")}`;
+                await rename(originalPath, this.resolveStorageKey(stagedKey));
+                entries.push({ originalKey, stagedKey });
+              }
+              return { entries, operationId };
+            } catch (error) {
+              await this.rollbackDeletion({ entries, operationId }).catch(
+                () => undefined,
+              );
+              throw error;
+            }
+          }
+
+          async rollbackDeletion(stage: StagedStorageDeletion): Promise<void> {
+            for (const entry of [...stage.entries].reverse()) {
+              const stagedPath = this.resolveStorageKey(entry.stagedKey);
+              try {
+                await stat(stagedPath);
+              } catch (error) {
+                if (isNotFoundError(error)) continue;
+                throw error;
+              }
+              const originalPath = this.resolveStorageKey(entry.originalKey);
+              await mkdir(path.dirname(originalPath), {
+                recursive: true,
+                mode: 0o750,
+              });
+              await rename(stagedPath, originalPath);
+            }
+            await rm(path.join(this.trashRoot, stage.operationId), {
+              recursive: true,
+              force: true,
+            });
+          }
+
+          async commitDeletion(stage: StagedStorageDeletion): Promise<void> {
+            await rm(path.join(this.trashRoot, stage.operationId), {
+              recursive: true,
+              force: true,
+            });
+          }
+
+          '''
+          if marker not in text:
+              raise SystemExit("local storage insertion marker missing")
+          text = text.replace(marker, methods + marker, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Only administrators can create or change the test marker.
+          path = Path("packages/database/src/repositories/purchase-order-repository.ts")
+          text = path.read_text()
+          text = text.replace(
+              'import type { Database } from "../client.js";',
+              'import type { Database } from "../client.js";\nimport { isTestPurchaseOrderExtraData } from "./test-purchase-order-deletion-repository.js";',
+          )
+          text = text.replace(
+              'export class PurchaseOrderMutationEmptyError extends Error {}',
+              'export class PurchaseOrderMutationEmptyError extends Error {}\nexport class PurchaseOrderTestFlagForbiddenError extends Error {}',
+          )
+          text = text.replace(
+              'actor: { id: string; requestId: string; sourceClient: string },',
+              'actor: { id: string; requestId: string; sourceClient: string; isAdmin?: boolean },',
+          )
+          create_marker = '''  ) {
+    let id: string;
+    try {
+      id = await this.database.transaction(async (transaction) => {'''
+          create_replacement = '''  ) {
+    if (isTestPurchaseOrderExtraData(input.extraData) && !actor.isAdmin) {
+      throw new PurchaseOrderTestFlagForbiddenError();
+    }
+    let id: string;
+    try {
+      id = await this.database.transaction(async (transaction) => {'''
+          if create_marker not in text:
+              raise SystemExit("purchase order create marker missing")
+          text = text.replace(create_marker, create_replacement, 1)
+          mutate_marker = '''      if (current.state === "cancelled") {
+        throw new PurchaseOrderCancelledError();
+      }
+      if (current.rowVersion !== rowVersion) {'''
+          mutate_replacement = '''      if (current.state === "cancelled") {
+        throw new PurchaseOrderCancelledError();
+      }
+      if (
+        changes.extraData !== undefined &&
+        isTestPurchaseOrderExtraData(current.extraData) !==
+          isTestPurchaseOrderExtraData(changes.extraData) &&
+        !actor.isAdmin
+      ) {
+        throw new PurchaseOrderTestFlagForbiddenError();
+      }
+      if (current.rowVersion !== rowVersion) {'''
+          if mutate_marker not in text:
+              raise SystemExit("purchase order mutate marker missing")
+          text = text.replace(mutate_marker, mutate_replacement, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Imported clients cannot secretly mark a PO as test.
+          path = Path("packages/database/src/repositories/import-repository.ts")
+          text = path.read_text()
+          text = text.replace(
+              'import { TranslationRepository } from "./translation-repository.js";',
+              'import { isTestPurchaseOrderExtraData } from "./test-purchase-order-deletion-repository.js";\nimport { TranslationRepository } from "./translation-repository.js";',
+          )
+          text = text.replace(
+              'export class ImportPurchaseOrderConflictError extends Error {}',
+              'export class ImportPurchaseOrderConflictError extends Error {}\nexport class ImportTestFlagForbiddenError extends Error {}',
+          )
+          text = text.replace(
+              '''export interface ImportActor {
+  id: string;
+  requestId: string;
+  sourceClient: string;
+}''',
+              '''export interface ImportActor {
+  id: string;
+  requestId: string;
+  sourceClient: string;
+  isAdmin?: boolean;
+}''',
+          )
+          accept_marker = '''  ) {
+    const translatedInput: AcceptImportReviewInput = {'''
+          accept_replacement = '''  ) {
+    if (
+      !actor.isAdmin &&
+      input.drafts.some((draft) =>
+        isTestPurchaseOrderExtraData(draft.extraData),
+      )
+    ) {
+      throw new ImportTestFlagForbiddenError();
+    }
+    const translatedInput: AcceptImportReviewInput = {'''
+          if accept_marker not in text:
+              raise SystemExit("import accept marker missing")
+          text = text.replace(accept_marker, accept_replacement, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # API import route maps the new authorization failure.
+          path = Path("apps/api/src/routes/imports.ts")
+          text = path.read_text()
+          text = text.replace(
+              '  ImportReviewStateError,\n  type PurchaseOrderRepository,',
+              '  ImportReviewStateError,\n  ImportTestFlagForbiddenError,\n  type PurchaseOrderRepository,',
+          )
+          text = text.replace(
+              '''    sourceClient:
+      request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+  };''',
+              '''    sourceClient:
+      request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+    isAdmin:
+      request.authContext?.user.permissions.includes("system.admin") ?? false,
+  };''',
+          )
+          review_error_marker = '''  if (error instanceof ImportPurchaseOrderConflictError) {
+    throw applicationError(
+      "CONFLICT",
+      "PO 已被其他操作更新，请刷新后重试。",
+      409,
+    );
+  }
+  throw error;'''
+          review_error_replacement = '''  if (error instanceof ImportPurchaseOrderConflictError) {
+    throw applicationError(
+      "CONFLICT",
+      "PO 已被其他操作更新，请刷新后重试。",
+      409,
+    );
+  }
+  if (error instanceof ImportTestFlagForbiddenError) {
+    throw applicationError(
+      "FORBIDDEN",
+      "只有管理员可以将 PO 标记为测试 PO。",
+      403,
+    );
+  }
+  throw error;'''
+          if review_error_marker not in text:
+              raise SystemExit("import error marker missing")
+          text = text.replace(review_error_marker, review_error_replacement, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Purchase-order endpoint with admin-only permission and staged file cleanup.
+          path = Path("apps/api/src/routes/purchase-orders.ts")
+          text = path.read_text()
+          text = text.replace(
+              '''  cancelPurchaseOrderSchema,
+  createPurchaseOrderSchema,''',
+              '''  cancelPurchaseOrderSchema,
+  createPurchaseOrderSchema,
+  deleteTestPurchaseOrderSchema,''',
+          )
+          text = text.replace(
+              '''  PurchaseOrderMutationEmptyError,
+  PurchaseOrderNotFoundError,
+  type PurchaseOrderRepository,''',
+              '''  FormalPurchaseOrderDeletionError,
+  PurchaseOrderMutationEmptyError,
+  PurchaseOrderNotFoundError,
+  type PurchaseOrderRepository,
+  PurchaseOrderTestFlagForbiddenError,
+  SharedTestPurchaseOrderResourceError,
+  TestPurchaseOrderConfirmationError,
+  TestPurchaseOrderDeletionConflictError,
+  type TestPurchaseOrderDeletionRepository,
+  TestPurchaseOrderNotFoundError,''',
+          )
+          text = text.replace(
+              'import type { FastifyInstance, FastifyRequest } from "fastify";',
+              'import type { SourceFileStorage } from "@po-flow/file-storage";\nimport type { FastifyInstance, FastifyRequest } from "fastify";',
+          )
+          text = text.replace(
+              '''interface PurchaseOrderRoutesOptions {
+  guards: AuthGuards;
+  repository: PurchaseOrderRepository;
+}''',
+              '''interface PurchaseOrderRoutesOptions {
+  deletionRepository: TestPurchaseOrderDeletionRepository;
+  guards: AuthGuards;
+  repository: PurchaseOrderRepository;
+  storage?: SourceFileStorage | undefined;
+}''',
+          )
+          text = text.replace(
+              '''    sourceClient:
+      request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+  };''',
+              '''    sourceClient:
+      request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+    isAdmin:
+      request.authContext?.user.permissions.includes("system.admin") ?? false,
+  };''',
+          )
+          test_flag_marker = '''  if (error instanceof PurchaseOrderMutationEmptyError) {
+    throw invalidRequest("至少需要修改一个 PO 字段。");
+  }
+  throw error;'''
+          test_flag_replacement = '''  if (error instanceof PurchaseOrderMutationEmptyError) {
+    throw invalidRequest("至少需要修改一个 PO 字段。");
+  }
+  if (error instanceof PurchaseOrderTestFlagForbiddenError) {
+    throw new ApplicationError({
+      code: "FORBIDDEN",
+      message: "只有管理员可以设置或取消测试 PO 标记。",
+      statusCode: 403,
+    });
+  }
+  throw error;'''
+          if test_flag_marker not in text:
+              raise SystemExit("PO error marker missing")
+          text = text.replace(test_flag_marker, test_flag_replacement, 1)
+          route_marker = '''  app.post<{ Params: { id: string }; Body: unknown }>(
+    "/:id/cancel",'''
+          delete_route = '''  app.delete<{ Params: { id: string }; Body: unknown }>(
+    "/:id/test",
+    {
+      preHandler: [
+        options.guards.authenticate,
+        options.guards.requirePermission("system.admin"),
+        options.guards.requireCsrf,
+      ],
+      schema: { params: idParamsSchema },
+    },
+    async (request) => {
+      const deletionActor = actor(request);
+      const input = parse(deleteTestPurchaseOrderSchema, request.body);
+      let staged:
+        | Awaited<ReturnType<SourceFileStorage["stageDeletion"]>>
+        | undefined;
+      let databaseDeleted = false;
+      try {
+        const plan = await options.deletionRepository.prepare(
+          request.params.id,
+          {
+            expectedRowVersion: input.rowVersion,
+            confirmationPoNumber: input.confirmationPoNumber,
+          },
+        );
+        if (plan.storageKeys.length > 0) {
+          if (!options.storage) {
+            throw new ApplicationError({
+              code: "CONFLICT",
+              message: "文件存储当前不可用，不能安全删除测试 PO。",
+              statusCode: 409,
+            });
+          }
+          staged = await options.storage.stageDeletion(plan.storageKeys);
+        }
+        const result = await options.deletionRepository.deletePrepared(
+          plan,
+          {
+            expectedRowVersion: input.rowVersion,
+            confirmationPoNumber: input.confirmationPoNumber,
+            reason: input.reason,
+          },
+          deletionActor,
+        );
+        databaseDeleted = true;
+        if (staged && options.storage) {
+          await options.storage.commitDeletion(staged);
+        }
+        return result;
+      } catch (error) {
+        if (staged && options.storage && !databaseDeleted) {
+          await options.storage.rollbackDeletion(staged).catch(() => undefined);
+        }
+        if (!databaseDeleted) {
+          await options.deletionRepository
+            .recordFailure(
+              request.params.id,
+              deletionActor,
+              input.reason,
+              error instanceof Error ? error.constructor.name : "unknown_error",
+            )
+            .catch(() => undefined);
+        }
+        if (
+          error instanceof TestPurchaseOrderNotFoundError ||
+          error instanceof PurchaseOrderNotFoundError
+        ) {
+          throw new ApplicationError({
+            code: "NOT_FOUND",
+            message: "PO 不存在。",
+            statusCode: 404,
+          });
+        }
+        if (error instanceof FormalPurchaseOrderDeletionError) {
+          throw new ApplicationError({
+            code: "CONFLICT",
+            message: "正式 PO 禁止删除，只能删除明确标记为测试的 PO。",
+            statusCode: 409,
+          });
+        }
+        if (error instanceof TestPurchaseOrderConfirmationError) {
+          throw invalidRequest("输入的 PO 号与待删除 PO 不一致。");
+        }
+        if (
+          error instanceof TestPurchaseOrderDeletionConflictError ||
+          error instanceof SharedTestPurchaseOrderResourceError
+        ) {
+          throw new ApplicationError({
+            code: "CONFLICT",
+            message:
+              error instanceof SharedTestPurchaseOrderResourceError
+                ? "该测试 PO 与其他 PO 共用文件或导出批次，不能直接删除。"
+                : "PO 已被其他用户更新，请刷新后重试。",
+            statusCode: 409,
+          });
+        }
+        if (databaseDeleted) {
+          throw new ApplicationError({
+            code: "CONFLICT",
+            message: "测试 PO 数据已删除，但物理文件清理未完成，请管理员检查存储回收区。",
+            statusCode: 500,
+          });
+        }
+        throw error;
+      }
+    },
+  );
+
+  '''
+          if route_marker not in text:
+              raise SystemExit("delete route marker missing")
+          text = text.replace(route_marker, delete_route + route_marker, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Wire storage and the deletion repository into the API.
+          path = Path("apps/api/src/app.ts")
+          text = path.read_text()
+          text = text.replace(
+              '''  PurchaseOrderRepository,
+  TranslationRepository,''',
+              '''  PurchaseOrderRepository,
+  TestPurchaseOrderDeletionRepository,
+  TranslationRepository,''',
+          )
+          text = text.replace(
+              '''      guards: authGuards,
+      repository: new PurchaseOrderRepository(options.databaseConnection.db),
+    });''',
+              '''      deletionRepository: new TestPurchaseOrderDeletionRepository(
+        options.databaseConnection.db,
+      ),
+      guards: authGuards,
+      repository: new PurchaseOrderRepository(options.databaseConnection.db),
+      storage: options.fileStorage,
+    });''',
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Demo records are explicitly test records.
+          path = Path("apps/api/src/cli/seed-workflow-demo.ts")
+          text = path.read_text()
+          text = text.replace(
+              'extraData: { localWorkflowDemo: true, scenario: suffix },',
+              'extraData: { isTest: true, localWorkflowDemo: true, scenario: suffix },',
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Web API client.
+          replace_once(
+              "apps/web/src/api.ts",
+              '''  cancelPurchaseOrder: (id: string, body: Record<string, unknown>) =>
+    request<PurchaseOrder>(`/purchase-orders/${id}/cancel`, json("POST", body)),''',
+              '''  cancelPurchaseOrder: (id: string, body: Record<string, unknown>) =>
+    request<PurchaseOrder>(`/purchase-orders/${id}/cancel`, json("POST", body)),
+  deleteTestPurchaseOrder: (id: string, body: Record<string, unknown>) =>
+    request<{ deleted: true; deletedFileCount: number; poNumber: string }>(
+      `/purchase-orders/${id}/test`,
+      json("DELETE", body),
+    ),''',
+          )
+
+          # Web UI: test marker, admin-only button, typed confirmation, second confirmation.
+          path = Path("apps/web/src/main.ts")
+          text = path.read_text()
+          text = text.replace(
+              '''function hasPermission(permission: string): boolean {
+  return state.session?.user.permissions.includes(permission) ?? false;
+}''',
+              '''function hasPermission(permission: string): boolean {
+  return state.session?.user.permissions.includes(permission) ?? false;
+}
+
+function isTestPurchaseOrder(po: PurchaseOrder): boolean {
+  return po.extraData?.isTest === true || po.extraData?.localWorkflowDemo === true;
+}''',
+          )
+          text = text.replace(
+              '<b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)}</small>',
+              '<b>${escapeHtml(po.poNumber)}${isTestPurchaseOrder(po) ? \' <i class="test-po-badge">测试</i>\' : ""}</b><small>${escapeHtml(po.batchNumber)}</small>',
+              1,
+          )
+          text = text.replace(
+              '''    const canWritePo = hasPermission("po.write");
+    drawer.innerHTML = `''',
+              '''    const canWritePo = hasPermission("po.write");
+    const canDeleteTestPo =
+      hasPermission("system.admin") && isTestPurchaseOrder(po);
+    drawer.innerHTML = `''',
+              1,
+          )
+          text = text.replace(
+              '<h2>${escapeHtml(po.poNumber)}</h2><span>${escapeHtml(po.batchNumber)} · ${poStateLabel[po.state]}</span>',
+              '<h2>${escapeHtml(po.poNumber)}${isTestPurchaseOrder(po) ? \' <i class="test-po-badge">测试 PO</i>\' : ""}</h2><span>${escapeHtml(po.batchNumber)} · ${poStateLabel[po.state]}</span>',
+              1,
+          )
+          text = text.replace(
+              '''              ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="edit-po">修改 PO 资料</button><button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
+            </div>''',
+              '''              ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="edit-po">修改 PO 资料</button><button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
+              ${canDeleteTestPo ? '<button class="button button-danger" data-action="delete-test-po">删除测试 PO</button>' : ""}
+            </div>''',
+              1,
+          )
+          text = text.replace(
+              '''    drawer
+      .querySelector("[data-action=cancel-po]")
+      ?.addEventListener("click", () => showCancelPoForm(po));''',
+              '''    drawer
+      .querySelector("[data-action=cancel-po]")
+      ?.addEventListener("click", () => showCancelPoForm(po));
+    drawer
+      .querySelector("[data-action=delete-test-po]")
+      ?.addEventListener("click", () => showDeleteTestPoForm(po));''',
+              1,
+          )
+          text = text.replace(
+              '''function showEditPoForm(po: PurchaseOrder): void {
+  const root = modal(''',
+              '''function showEditPoForm(po: PurchaseOrder): void {
+  const testMarkerControl = hasPermission("system.admin")
+    ? po.extraData?.localWorkflowDemo === true
+      ? '<label class="span-2 test-po-option"><span>测试 PO</span><input type="checkbox" checked disabled /><small>本地演示 PO 固定视为测试数据。</small></label>'
+      : `<label class="span-2 test-po-option"><span>测试 PO</span><input name="isTest" type="checkbox" value="true" ${isTestPurchaseOrder(po) ? "checked" : ""} /><small>只有明确标记为测试的 PO 才能由管理员彻底删除。</small></label>`
+    : "";
+  const root = modal(''',
+              1,
+          )
+          text = text.replace(
+              '''        <label class="span-2"><span>修改原因 *</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="例如：补充导入时缺失资料"></textarea></label>
+      </div>''',
+              '''        ${testMarkerControl}
+        <label class="span-2"><span>修改原因 *</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="例如：补充导入时缺失资料"></textarea></label>
+      </div>''',
+              1,
+          )
+          text = text.replace(
+              '''          orderDate: optional("orderDate"),
+          exFactoryDate: optional("exFactoryDate"),
+        });''',
+              '''          orderDate: optional("orderDate"),
+          exFactoryDate: optional("exFactoryDate"),
+          ...(hasPermission("system.admin") &&
+          po.extraData?.localWorkflowDemo !== true
+            ? {
+                extraData: {
+                  ...(po.extraData ?? {}),
+                  isTest: data.get("isTest") === "true",
+                },
+              }
+            : {}),
+        });''',
+              1,
+          )
+          create_function_marker = '''function showCreatePo(): void {
+  const root = modal('''
+          create_function_replacement = '''function showCreatePo(): void {
+  const testMarkerControl = hasPermission("system.admin")
+    ? '<label class="span-2 test-po-option"><span>测试 PO</span><input name="isTest" type="checkbox" value="true" /><small>勾选后，该 PO 可由管理员使用“删除测试 PO”彻底清理。</small></label>'
+    : "";
+  const root = modal('''
+          if create_function_marker not in text:
+              raise SystemExit("create PO function marker missing")
+          text = text.replace(create_function_marker, create_function_replacement, 1)
+          text = text.replace(
+              '''<label><span>出货方式</span><input name="freightMethodZh" maxlength="120" /></label></div><button class="button button-primary" type="submit">建立 PO 草稿</button>''',
+              '''<label><span>出货方式</span><input name="freightMethodZh" maxlength="120" /></label>${testMarkerControl}</div><button class="button button-primary" type="submit">建立 PO 草稿</button>''',
+              1,
+          )
+          text = text.replace(
+              '''      for (const [key, raw] of data.entries()) {
+        const value = String(raw).trim();
+        if (value)
+          body[key] = key === "orderedQuantity" ? Number(value) : value;
+      }
+      try {''',
+              '''      for (const [key, raw] of data.entries()) {
+        if (key === "isTest") continue;
+        const value = String(raw).trim();
+        if (value)
+          body[key] = key === "orderedQuantity" ? Number(value) : value;
+      }
+      if (data.get("isTest") === "true") {
+        body.extraData = { isTest: true };
+      }
+      try {''',
+              1,
+          )
+          cancel_end = '''function showCreatePo(): void {'''
+          delete_modal = '''function showDeleteTestPoForm(po: PurchaseOrder): void {
+  if (!hasPermission("system.admin") || !isTestPurchaseOrder(po)) {
+    toast("只有管理员可以删除明确标记的测试 PO。", "error");
+    return;
+  }
+  const root = modal(
+    `<form class="compact-modal danger-modal" id="delete-test-po-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">DELETE TEST ORDER</p><h2>删除测试 PO</h2><div class="compact-po-identity">${poImagePlaceholder("small")}<p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)}</p></div><div class="alert-box"><b>不可恢复</b><p>将彻底删除这张测试 PO、生产节点、所有版本与操作历史，以及仅属于它的原始文件和导出文件。正式 PO 不能使用此功能。</p></div><label><span>删除原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="例如：清理本地联调测试数据"></textarea></label><label><span>输入 PO 号确认</span><input name="confirmationPoNumber" required autocomplete="off" placeholder="${escapeHtml(po.poNumber)}" /></label><button class="button button-danger" type="submit">删除测试 PO</button></form>`,
+  );
+  root
+    .querySelector<HTMLFormElement>("#delete-test-po-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const confirmationPoNumber = String(
+        data.get("confirmationPoNumber") ?? "",
+      ).trim();
+      const reason = String(data.get("reason") ?? "").trim();
+      if (confirmationPoNumber !== po.poNumber) {
+        toast("输入的 PO 号不一致，未执行删除。", "error");
+        return;
+      }
+      if (
+        !window.confirm(
+          `最后确认：永久删除测试 PO ${po.poNumber} 及其文件、进度和全部历史记录？此操作不可恢复。`,
+        )
+      ) {
+        return;
+      }
+      const button = form.querySelector<HTMLButtonElement>(
+        "button[type=submit]",
+      );
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在彻底删除...";
+      }
+      try {
+        const result = await api.deleteTestPurchaseOrder(po.id, {
+          rowVersion: po.rowVersion,
+          confirmationPoNumber,
+          reason,
+        });
+        closeModal();
+        toast(
+          `测试 PO ${result.poNumber} 已删除，共清理 ${result.deletedFileCount} 个文件。`,
+        );
+        await renderRoute();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+        if (button) {
+          button.disabled = false;
+          button.textContent = "删除测试 PO";
+        }
+      }
+    });
+}
+
+'''
+          if cancel_end not in text:
+              raise SystemExit("delete modal insertion marker missing")
+          text = text.replace(cancel_end, delete_modal + cancel_end, 1)
+          text = text.replace("激活后将生成 12 个节点。", "激活后将生成 13 个节点。")
+          path.write_text(text, encoding="utf-8", newline="")
+
+          path = Path("apps/web/src/styles.css")
+          styles = '''
+
+          .test-po-badge {
+            display: inline-flex;
+            align-items: center;
+            margin-left: 0.35rem;
+            padding: 0.08rem 0.42rem;
+            border: 1px solid #b66a18;
+            border-radius: 999px;
+            background: #fff5e6;
+            color: #8a4900;
+            font-size: 0.7rem;
+            font-style: normal;
+            font-weight: 700;
+            vertical-align: middle;
+          }
+
+          .test-po-option {
+            display: grid;
+            grid-template-columns: auto auto 1fr;
+            align-items: center;
+            gap: 0.65rem;
+            padding: 0.85rem 1rem;
+            border: 1px solid #d7b27b;
+            background: #fffaf1;
+          }
+
+          .test-po-option input[type="checkbox"] {
+            width: 1.1rem;
+            height: 1.1rem;
+          }
+
+          .test-po-option small {
+            color: #72532b;
+          }
+          '''
+          if ".test-po-badge" not in path.read_text():
+              path.write_text(path.read_text().rstrip() + styles, encoding="utf-8", newline="")
+
+          # API integration coverage: formal records are blocked and marked test records are removed with a surviving audit.
+          path = Path("apps/api/src/purchase-orders.integration.test.ts")
+          text = path.read_text()
+          insert_before = '''  it("paginates without repeating PO records", async () => {'''
+          tests = '''  it("allows only an administrator to permanently delete an explicitly marked test PO", async () => {
+            const formal = await createPo({ poNumber: "PO-FORMAL" });
+            const formalDelete = await app.inject({
+              method: "DELETE",
+              url: `/api/v1/purchase-orders/${formal.json().id}/test`,
+              headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+              payload: {
+                rowVersion: 1,
+                confirmationPoNumber: "PO-FORMAL",
+                reason: "不应删除正式订单",
+              },
+            });
+            expect(formalDelete.statusCode).toBe(409);
+
+            const testPo = await createPo({
+              poNumber: "PO-TEST-DELETE",
+              extraData: { isTest: true },
+            });
+            const id = testPo.json().id as string;
+            const deleted = await app.inject({
+              method: "DELETE",
+              url: `/api/v1/purchase-orders/${id}/test`,
+              headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+              payload: {
+                rowVersion: 1,
+                confirmationPoNumber: "PO-TEST-DELETE",
+                reason: "清理自动化测试数据",
+              },
+            });
+            expect(deleted.statusCode).toBe(200);
+            expect(deleted.json()).toMatchObject({
+              deleted: true,
+              poNumber: "PO-TEST-DELETE",
+            });
+
+            const missing = await app.inject({
+              method: "GET",
+              url: `/api/v1/purchase-orders/${id}`,
+              headers: { cookie: auth.cookie },
+            });
+            expect(missing.statusCode).toBe(404);
+            const deletionAudit = await connection.db
+              .select()
+              .from(schema.auditEvents)
+              .where(eq(schema.auditEvents.action, "test_purchase_order.deleted"));
+            expect(deletionAudit).toHaveLength(1);
+            expect(deletionAudit[0]).toMatchObject({
+              entityId: id,
+              purchaseOrderId: null,
+              actorId: expect.any(String),
+            });
+          });
+
+          '''
+          if insert_before not in text:
+              raise SystemExit("PO integration test insertion marker missing")
+          text = text.replace(insert_before, tests + insert_before, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Staging can be rolled back or committed.
+          path = Path("packages/file-storage/src/local-file-storage.test.ts")
+          text = path.read_text()
+          test_marker = '''  it("removes old source files that have no database owner", async () => {'''
+          storage_test = '''  it("stages destructive deletion so it can be rolled back or committed", async () => {
+            const first = await storage.storeSourceFile({
+              stream: Readable.from(pdf),
+              originalName: "stage.pdf",
+              declaredMediaType: "application/pdf",
+              maxBytes: 1_024,
+            });
+            const rollback = await storage.stageDeletion([first.storageKey]);
+            await expect(async () => {
+              for await (const _chunk of storage.open(first.storageKey)) {
+                // staged files are no longer available at their original key
+              }
+            }).rejects.toMatchObject({ code: "ENOENT" });
+            await storage.rollbackDeletion(rollback);
+            const restored: Buffer[] = [];
+            for await (const chunk of storage.open(first.storageKey)) {
+              restored.push(Buffer.from(chunk));
+            }
+            expect(Buffer.concat(restored)).toEqual(pdf);
+
+            const commit = await storage.stageDeletion([first.storageKey]);
+            await storage.commitDeletion(commit);
+            await expect(async () => {
+              for await (const _chunk of storage.open(first.storageKey)) {
+                // committed files remain deleted
+              }
+            }).rejects.toMatchObject({ code: "ENOENT" });
+          });
+
+          '''
+          if test_marker not in text:
+              raise SystemExit("storage test insertion marker missing")
+          text = text.replace(test_marker, storage_test + test_marker, 1)
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Repository-level text audit.
+          required = {
+              "apps/web/src/main.ts": ["删除测试 PO", "system.admin", "confirmationPoNumber"],
+              "apps/api/src/routes/purchase-orders.ts": ["/:id/test", "stageDeletion", "system.admin"],
+              "packages/database/src/repositories/test-purchase-order-deletion-repository.ts": ["FormalPurchaseOrderDeletionError", "test_purchase_order.deleted"],
+          }
+          for file_name, needles in required.items():
+              content = Path(file_name).read_text()
+              for needle in needles:
+                  if needle not in content:
+                      raise SystemExit(f"{file_name}: required feature missing: {needle}")
+          PY
+
+          rm .github/workflows/apply-admin-delete-test-po.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format source
+        run: pnpm format
+
+      - name: Verify workspace
+        env:
+          TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+        run: pnpm check
+
+      - name: Commit feature
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: add administrator test PO deletion"
+          git push origin HEAD:codex/admin-delete-test-po
