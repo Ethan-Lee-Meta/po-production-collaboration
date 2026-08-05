@@ -89,6 +89,17 @@ export const api = {
     request<AuthSession>("/auth/login", json("POST", { username, password })),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   customers: () => request<ListResponse<Customer>>("/customers"),
+  updateCustomer: (
+    id: string,
+    body: {
+      active: boolean;
+      aliases: string[];
+      defaultCurrency: string | null;
+      expectedVersion: number;
+      name: string;
+      reason: string;
+    },
+  ) => request<Customer>(`/customers/${id}`, json("PUT", body)),
   missingTranslations: (query = "") =>
     request<ListResponse<MissingTranslation>>(`/translations/missing${query}`),
   specialProcessDelegate: () =>

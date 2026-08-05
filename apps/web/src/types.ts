@@ -26,6 +26,7 @@ export interface Customer {
   aliases: string[];
   defaultCurrency: string | null;
   active: boolean;
+  version: number;
 }
 
 export interface MissingTranslation {

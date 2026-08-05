@@ -43,11 +43,7 @@ export class CustomerRepository {
     return customer ?? null;
   }
 
-  async update(
-    id: string,
-    input: UpdateCustomer,
-    actor: CustomerActor,
-  ) {
+  async update(id: string, input: UpdateCustomer, actor: CustomerActor) {
     return this.database.transaction(async (transaction) => {
       const [current] = await transaction
         .select(customerSelection)

@@ -234,13 +234,19 @@ function profilesMarkup(
 function customersMarkup(
   customers: Customer[],
   profiles: TradeProfile[],
+  editingCustomerId: string | null,
 ): string {
-  return `<section class="admin-panel"><header><div><p class="section-code">CUSTOMER MASTER DATA</p><h2>客户资料</h2></div><small>本批次先接通集中查看；启停与编辑接口将在本阶段下一批提交中补齐。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户代码</th><th>客户名称</th><th>别名</th><th>默认币种</th><th>主体资料</th><th>状态</th></tr></thead><tbody>${customers
+  const editing = customers.find(({ id }) => id === editingCustomerId) ?? null;
+  const rows = customers
     .map(
       (customer) =>
-        `<tr><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${profiles.filter(({ customerId }) => customerId === customer.id).length} 条</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td></tr>`,
+        `<tr><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${profiles.filter(({ customerId }) => customerId === customer.id).length} 条</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td><td><button type="button" class="button button-secondary" data-edit-customer="${customer.id}">编辑</button></td></tr>`,
     )
-    .join("")}</tbody></table></div></section>`;
+    .join("");
+  const editor = editing
+    ? `<form id="customer-maintenance-form" class="admin-panel admin-profile-form" data-customer-id="${editing.id}"><header><div><p class="section-code">EDIT CUSTOMER</p><h2>编辑客户资料</h2></div></header><div class="admin-form-grid"><label><span>客户代码</span><input value="${escapeHtml(editing.code)}" disabled /></label><label><span>客户名称 *</span><input name="name" value="${escapeHtml(editing.name)}" required maxlength="120" /></label><label class="admin-span-2"><span>客户别名</span><textarea name="aliases" placeholder="每行或用逗号分隔">${escapeHtml(editing.aliases.join("\n"))}</textarea></label><label><span>默认币种</span><input name="defaultCurrency" value="${escapeHtml(editing.defaultCurrency ?? "")}" minlength="3" maxlength="3" placeholder="GBP" /></label><label><span>启用状态</span><select name="active"><option value="true" ${editing.active ? "selected" : ""}>启用</option><option value="false" ${editing.active ? "" : "selected"}>停用</option></select></label></div><label><span>修改原因 *</span><input name="reason" value="后台管理维护客户资料" minlength="2" maxlength="500" required /></label><div class="admin-form-actions"><button class="button button-primary" type="submit">保存客户资料</button><button class="button button-secondary" type="button" data-cancel-customer>取消</button></div></form>`
+    : '<section class="admin-empty"><b>选择一个客户进行维护</b><span>可修改客户名称、别名、默认币种和启用状态；所有修改都会记录版本和审计。</span></section>';
+  return `<section class="admin-split"><div class="admin-panel"><header><div><p class="section-code">CUSTOMER MASTER DATA</p><h2>客户资料</h2></div><small>客户代码保持不可修改；其他资料采用版本校验并记录修改原因。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户代码</th><th>客户名称</th><th>别名</th><th>默认币种</th><th>主体资料</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>${editor}</section>`;
 }
 
 export async function renderAdminPage({
@@ -266,6 +272,7 @@ export async function renderAdminPage({
 
   let activeTab: AdminTab = "overview";
   let editingProfileId: string | null = null;
+  let editingCustomerId: string | null = null;
 
   const render = (): void => {
     let content = overviewMarkup(data, customers);
@@ -279,7 +286,11 @@ export async function renderAdminPage({
     } else if (activeTab === "profiles") {
       content = profilesMarkup(data, customers, editingProfileId);
     } else if (activeTab === "customers") {
-      content = customersMarkup(customers, data.tradeProfiles);
+      content = customersMarkup(
+        customers,
+        data.tradeProfiles,
+        editingCustomerId,
+      );
     }
     root.innerHTML = `
       <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、特殊工序权限、主体资料与客户资料。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
@@ -302,6 +313,7 @@ export async function renderAdminPage({
         if (!next) return;
         activeTab = next;
         editingProfileId = null;
+        editingCustomerId = null;
         render();
       });
     });
@@ -360,6 +372,66 @@ export async function renderAdminPage({
         } catch (error) {
           toast(errorMessage(error), "error");
           if (button) button.disabled = false;
+        }
+      });
+
+    root
+      .querySelectorAll<HTMLElement>("[data-edit-customer]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          editingCustomerId = button.dataset.editCustomer ?? null;
+          render();
+          root
+            .querySelector("#customer-maintenance-form")
+            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+      });
+
+    root
+      .querySelector<HTMLElement>("[data-cancel-customer]")
+      ?.addEventListener("click", () => {
+        editingCustomerId = null;
+        render();
+      });
+
+    root
+      .querySelector<HTMLFormElement>("#customer-maintenance-form")
+      ?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget as HTMLFormElement;
+        const customer = customers.find(
+          ({ id }) => id === form.dataset.customerId,
+        );
+        if (!customer) return;
+        const values = new FormData(form);
+        const aliases = String(values.get("aliases") ?? "")
+          .split(/[\n,，;；]+/)
+          .map((value) => value.trim())
+          .filter(Boolean);
+        const currency = String(values.get("defaultCurrency") ?? "")
+          .trim()
+          .toUpperCase();
+        const submit = form.querySelector<HTMLButtonElement>(
+          "button[type=submit]",
+        );
+        if (submit) submit.disabled = true;
+        try {
+          const updated = await api.updateCustomer(customer.id, {
+            active: values.get("active") === "true",
+            aliases,
+            defaultCurrency: currency || null,
+            expectedVersion: customer.version,
+            name: String(values.get("name") ?? "").trim(),
+            reason: String(values.get("reason") ?? "").trim(),
+          });
+          const index = customers.findIndex(({ id }) => id === updated.id);
+          if (index >= 0) customers.splice(index, 1, updated);
+          editingCustomerId = null;
+          toast(`客户 ${updated.code} 的资料已更新。`);
+          render();
+        } catch (error) {
+          toast(errorMessage(error), "error");
+          if (submit) submit.disabled = false;
         }
       });
 
