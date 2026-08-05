@@ -1,0 +1,157 @@
+name: Apply phase 3 complete progress pagination backend v2
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/apply-phase3-progress-po-pagination-backend-v2.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-progress-po-pagination-backend-v2
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Apply corrected PO-aggregated progress pagination
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          workflow = Path(
+              ".github/workflows/apply-phase3-progress-po-pagination-backend.yml"
+          ).read_text(encoding="utf-8")
+          script_start = workflow.index("          python3 - <<'PY'\n") + len(
+              "          python3 - <<'PY'\n"
+          )
+          script_end = workflow.index("\n          PY", script_start)
+          script = "\n".join(
+              line[10:] if line.startswith("          ") else line
+              for line in workflow[script_start:script_end].splitlines()
+          )
+
+          block_start = script.index("route_pattern = re.compile(")
+          block_end_marker = 'route.write_text(text, encoding="utf-8", newline="")'
+          block_end = script.index(block_end_marker, block_start) + len(
+              block_end_marker
+          )
+          route_fix = r'''route_replacement = ''' + "'''" + r'''      const query = parse(taskQuerySchema, request.query);
+              const actor = progressActor(request);
+              const { scope, pageBy, cursor, ...filters } = query;
+              if (pageBy === "purchase-order") {
+                const decodedCursor = decodePurchaseOrderCursor(cursor);
+                if (scope === "all") {
+                  if (!actor.isAdmin) throw forbidden();
+                  const page =
+                    await options.workflowRepository.listAllTaskPurchaseOrderPage(
+                      filters,
+                      decodedCursor,
+                    );
+                  return {
+                    ...page,
+                    nextCursor: page.nextCursor
+                      ? encodePurchaseOrderCursor(page.nextCursor)
+                      : null,
+                  };
+                }
+                const page =
+                  await options.workflowRepository.listTaskPurchaseOrderPageForUser(
+                    actor.id,
+                    filters,
+                    decodedCursor,
+                  );
+                return {
+                  ...page,
+                  nextCursor: page.nextCursor
+                    ? encodePurchaseOrderCursor(page.nextCursor)
+                    : null,
+                };
+              }
+              if (scope === "all") {
+                if (!actor.isAdmin) throw forbidden();
+                return {
+                  items: await options.workflowRepository.listAllTasks(filters),
+                };
+              }
+              return {
+                items: await options.workflowRepository.listTasksForUser(
+                  actor.id,
+                  filters,
+                ),
+              };''' + "'''" + r'''
+          route_start = text.index(
+              "      const query = parse(taskQuerySchema, request.query);"
+          )
+          route_end = text.index("\n    },\n  );", route_start)
+          text = text[:route_start] + route_replacement + text[route_end:]
+          route.write_text(text, encoding="utf-8", newline="")'''
+          script = script[:block_start] + route_fix + script[block_end:]
+          exec(compile(script, "phase3-progress-backend.py", "exec"), {})
+          PY
+
+      - name: Remove temporary workflows
+        run: |
+          rm -f \
+            .github/workflows/apply-phase3-progress-po-pagination-backend.yml \
+            .github/workflows/apply-phase3-progress-po-pagination-backend-v2.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            packages/database/src/repositories/workflow-repository.ts \
+            apps/api/src/routes/progress.ts \
+            apps/api/src/progress.integration.test.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish progress pagination backend
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: paginate complete progress by PO"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
