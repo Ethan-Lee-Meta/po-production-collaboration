@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
+  integer,
   jsonb,
   pgTable,
   timestamp,
@@ -27,6 +28,7 @@ export const customers = pgTable(
       .default(sql`'{}'::jsonb`)
       .notNull(),
     active: boolean("active").default(true).notNull(),
+    version: integer("version").default(1).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
