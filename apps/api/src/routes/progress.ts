@@ -83,7 +83,9 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
-function decodeTaskCursor(value: string | undefined): WorkflowTaskPageCursor | undefined {
+function decodeTaskCursor(
+  value: string | undefined,
+): WorkflowTaskPageCursor | undefined {
   if (!value) return undefined;
   try {
     return taskCursorSchema.parse(
@@ -269,22 +271,19 @@ export async function progressRoutes(
         ...filters,
         cursor: decodeTaskCursor(cursor),
       };
-      const page =
-        scope === "all"
-          ? actor.isAdmin
-            ? await options.taskPaginationRepository.listAllTasks(pageFilters)
-            : (() => {
-                throw forbidden();
-              })()
-          : await options.taskPaginationRepository.listTasksForUser(
-              actor.id,
-              pageFilters,
-            );
+      let page;
+      if (scope === "all") {
+        if (!actor.isAdmin) throw forbidden();
+        page = await options.taskPaginationRepository.listAllTasks(pageFilters);
+      } else {
+        page = await options.taskPaginationRepository.listTasksForUser(
+          actor.id,
+          pageFilters,
+        );
+      }
       return {
         items: page.items,
-        nextCursor: page.nextCursor
-          ? encodeTaskCursor(page.nextCursor)
-          : null,
+        nextCursor: page.nextCursor ? encodeTaskCursor(page.nextCursor) : null,
         total: page.total,
       };
     },
