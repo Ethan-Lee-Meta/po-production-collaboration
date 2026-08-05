@@ -401,42 +401,99 @@ function poRows(items: PurchaseOrder[]): string {
 
 async function renderPurchaseOrders(): Promise<void> {
   renderLoading("PO 台账");
-  const response = await api.purchaseOrders(buildQuery({ limit: 100 }));
-  state.purchaseOrders = response.items;
+  const pageSize = 50;
+  let currentQuery: Record<string, string | number | null | undefined> = {
+    limit: pageSize,
+  };
+  const initial = await api.purchaseOrders(buildQuery(currentQuery));
+  state.purchaseOrders = initial.items;
+  let nextCursor = initial.nextCursor ?? null;
+  let totalCount = Math.max(
+    initial.totalCount ?? initial.items.length,
+    initial.items.length,
+  );
   const canWritePo = hasPermission("po.write");
   const createAction = `<button class="button button-primary heading-action" data-action="create-po" type="button" ${canWritePo ? "" : 'disabled aria-disabled="true" title="当前账号没有新建 PO 权限"'}>+ 新建 PO</button>`;
+
+  const loadPage = async (reset: boolean): Promise<void> => {
+    if (!reset && !nextCursor) return;
+    const result = document.querySelector<HTMLElement>("#po-results");
+    const loadButton = result?.querySelector<HTMLButtonElement>(
+      "[data-action=load-more-pos]",
+    );
+    if (loadButton) {
+      loadButton.disabled = true;
+      loadButton.textContent = "正在加载...";
+    }
+    result?.classList.add("loading-results");
+    try {
+      const response = await api.purchaseOrders(
+        buildQuery({
+          ...currentQuery,
+          cursor: reset ? null : nextCursor,
+        }),
+      );
+      if (reset) {
+        state.purchaseOrders = response.items;
+      } else {
+        const knownIds = new Set(state.purchaseOrders.map(({ id }) => id));
+        state.purchaseOrders = [
+          ...state.purchaseOrders,
+          ...response.items.filter(({ id }) => !knownIds.has(id)),
+        ];
+      }
+      nextCursor = response.nextCursor ?? null;
+      totalCount = Math.max(
+        response.totalCount ?? state.purchaseOrders.length,
+        state.purchaseOrders.length,
+      );
+      renderResults();
+    } catch (error) {
+      toast(errorMessage(error), "error");
+      if (loadButton) {
+        loadButton.disabled = false;
+        loadButton.textContent = "继续加载";
+      }
+    } finally {
+      result?.classList.remove("loading-results");
+    }
+  };
+
+  const renderResults = (): void => {
+    const result = document.querySelector<HTMLElement>("#po-results");
+    if (!result) return;
+    const loaded = state.purchaseOrders.length;
+    const loadMoreAction = nextCursor
+      ? '<button class="button button-secondary" data-action="load-more-pos" type="button">继续加载</button>'
+      : "";
+    result.innerHTML = `<header><p><b>${loaded}</b> / ${totalCount} 张 PO</p><div class="filter-actions"><small>${nextCursor ? "还有更多筛选结果" : "已加载全部筛选结果"}</small>${loadMoreAction}</div></header>${poRows(state.purchaseOrders)}`;
+    bindPoDetailButtons();
+    result
+      .querySelector<HTMLButtonElement>("[data-action=load-more-pos]")
+      ?.addEventListener("click", () => void loadPage(false));
+  };
+
   workspace().innerHTML = `
     ${pageHeading("02", "PURCHASE ORDERS · 订单主表", "PO 管理", "按客户、状态、货期和关键词查找订单。", createAction)}
     ${filterForm("po")}
-    <section id="po-results" class="results-panel"><header><p><b>${response.items.length}</b> 张 PO</p><small>点击任意行查看、激活或修改</small></header>${poRows(response.items)}</section>`;
+    <section id="po-results" class="results-panel"></section>`;
+  renderResults();
   bindFilterForm(async (form) => {
     const data = new FormData(form);
-    const query = buildQuery({
+    currentQuery = {
       customerId: String(data.get("customerId") ?? ""),
       state: String(data.get("state") ?? ""),
       exFactoryDateFrom: String(data.get("exFactoryDateFrom") ?? ""),
       exFactoryDateTo: String(data.get("exFactoryDateTo") ?? ""),
       keyword: String(data.get("keyword") ?? ""),
-      limit: 100,
-    });
-    const result = document.querySelector<HTMLElement>("#po-results");
-    if (result) result.classList.add("loading-results");
-    try {
-      const filtered = await api.purchaseOrders(query);
-      state.purchaseOrders = filtered.items;
-      if (result)
-        result.innerHTML = `<header><p><b>${filtered.items.length}</b> 张 PO</p><small>当前筛选结果</small></header>${poRows(filtered.items)}`;
-      bindPoDetailButtons();
-    } catch (error) {
-      toast(errorMessage(error), "error");
-    } finally {
-      result?.classList.remove("loading-results");
-    }
+      limit: pageSize,
+    };
+    nextCursor = null;
+    await loadPage(true);
   });
   document
     .querySelector("[data-action=create-po]")
     ?.addEventListener("click", showCreatePo);
-  bindPoDetailButtons();
 }
 
 function bindPoDetailButtons(): void {

@@ -35,6 +35,7 @@ interface AdminPageContext {
 
 interface AdminData {
   missingTranslations: number;
+  purchaseOrderNextCursor: string | null;
   purchaseOrderTotalCount: number;
   purchaseOrders: PurchaseOrder[];
   specialProcess: SpecialProcessDelegateResponse;
@@ -142,6 +143,7 @@ async function loadData(): Promise<AdminData> {
     ]);
   return {
     missingTranslations: missing.items.length,
+    purchaseOrderNextCursor: purchaseOrders.nextCursor ?? null,
     purchaseOrderTotalCount:
       purchaseOrders.totalCount ?? purchaseOrders.items.length,
     purchaseOrders: purchaseOrders.items,
@@ -180,15 +182,21 @@ function overviewMarkup(data: AdminData, customers: Customer[]): string {
 
 function testPosMarkup(data: AdminData): string {
   const items = data.purchaseOrders.filter(isTestPurchaseOrder);
-  if (items.length === 0) {
+  if (items.length === 0 && data.purchaseOrderTotalCount === 0) {
     return '<section class="admin-empty"><b>没有测试 PO</b><span>正式 PO 不会出现在这里，也不能被永久删除。</span></section>';
   }
-  return `<section class="admin-panel"><header><div><p class="section-code">TEST DATA</p><h2>测试 PO 管理</h2></div><small>已加载 ${items.length} / 共 ${data.purchaseOrderTotalCount} 张测试 PO；继续加载将在本阶段下一批次接通。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户</th><th>PO / 批号</th><th>款号 / 颜色</th><th>数量</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${items
-    .map(
-      (po) =>
-        `<tr><td><b>${escapeHtml(po.customerCode)}</b><br /><small>${escapeHtml(po.customerName)}</small></td><td><b>${escapeHtml(po.poNumber)}</b><br /><small>${escapeHtml(po.batchNumber)}</small></td><td>${escapeHtml(po.customerStyle)}<br /><small>${escapeHtml(po.colorZh || po.colorOriginal || "—")}</small></td><td>${formatQuantity(po.orderedQuantity)}</td><td>${poStateLabel[po.state]}</td><td>${formatDateTime(po.updatedAt)}</td><td><button type="button" class="button button-danger" data-delete-test-po="${po.id}">删除测试 PO</button></td></tr>`,
-    )
-    .join("")}</tbody></table></div></section>`;
+  const rows = items.length
+    ? items
+        .map(
+          (po) =>
+            `<tr><td><b>${escapeHtml(po.customerCode)}</b><br /><small>${escapeHtml(po.customerName)}</small></td><td><b>${escapeHtml(po.poNumber)}</b><br /><small>${escapeHtml(po.batchNumber)}</small></td><td>${escapeHtml(po.customerStyle)}<br /><small>${escapeHtml(po.colorZh || po.colorOriginal || "—")}</small></td><td>${formatQuantity(po.orderedQuantity)}</td><td>${poStateLabel[po.state]}</td><td>${formatDateTime(po.updatedAt)}</td><td><button type="button" class="button button-danger" data-delete-test-po="${po.id}">删除测试 PO</button></td></tr>`,
+        )
+        .join("")
+    : '<tr><td colspan="7">当前页没有记录，可继续加载下一页。</td></tr>';
+  const loadMore = data.purchaseOrderNextCursor
+    ? '<button type="button" class="button button-secondary" data-load-more-test-pos>继续加载测试 PO</button>'
+    : "<small>已加载全部测试 PO</small>";
+  return `<section class="admin-panel"><header><div><p class="section-code">TEST DATA</p><h2>测试 PO 管理</h2></div><small>已加载 ${items.length} / 共 ${data.purchaseOrderTotalCount} 张测试 PO</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户</th><th>PO / 批号</th><th>款号 / 颜色</th><th>数量</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div><div class="admin-form-actions">${loadMore}</div></section>`;
 }
 
 function specialProcessMarkup(data: AdminData): string {
@@ -319,6 +327,40 @@ export async function renderAdminPage({
         render();
       });
     });
+
+    root
+      .querySelector<HTMLButtonElement>("[data-load-more-test-pos]")
+      ?.addEventListener("click", async (event) => {
+        const button = event.currentTarget as HTMLButtonElement;
+        const cursor = data.purchaseOrderNextCursor;
+        if (!cursor) return;
+        button.disabled = true;
+        button.textContent = "正在加载...";
+        try {
+          const response = await api.purchaseOrders(
+            buildQuery({
+              cursor,
+              limit: 100,
+              testOnly: "true",
+            }),
+          );
+          const knownIds = new Set(data.purchaseOrders.map(({ id }) => id));
+          data.purchaseOrders = [
+            ...data.purchaseOrders,
+            ...response.items.filter(({ id }) => !knownIds.has(id)),
+          ];
+          data.purchaseOrderNextCursor = response.nextCursor ?? null;
+          data.purchaseOrderTotalCount = Math.max(
+            response.totalCount ?? data.purchaseOrders.length,
+            data.purchaseOrders.length,
+          );
+          render();
+        } catch (error) {
+          toast(errorMessage(error), "error");
+          button.disabled = false;
+          button.textContent = "继续加载测试 PO";
+        }
+      });
 
     root
       .querySelectorAll<HTMLButtonElement>("[data-delete-test-po]")
