@@ -200,6 +200,48 @@ describeWithDatabase("document generation API", () => {
     expect(download.rawPayload.subarray(0, 2).toString()).toBe("PK");
   });
 
+  it("paginates generation history while preserving the total", async () => {
+    const purchaseOrderId = await createPurchaseOrder();
+    for (let index = 0; index < 3; index += 1) {
+      const queued = await app.inject({
+        method: "POST",
+        url: "/api/v1/documents",
+        headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+        payload: {
+          filters: { sequence: index },
+          purchaseOrderIds: [purchaseOrderId],
+          templateKey: "internal-progress-v1",
+        },
+      });
+      expect(queued.statusCode).toBe(202);
+    }
+
+    const first = await app.inject({
+      method: "GET",
+      url: "/api/v1/documents?limit=2",
+      headers: { cookie: auth.cookie },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json();
+    expect(firstBody.items).toHaveLength(2);
+    expect(firstBody.totalCount).toBe(3);
+    expect(firstBody.nextCursor).toEqual(expect.any(String));
+
+    const second = await app.inject({
+      method: "GET",
+      url: `/api/v1/documents?limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+      headers: { cookie: auth.cookie },
+    });
+    expect(second.statusCode).toBe(200);
+    const secondBody = second.json();
+    expect(secondBody.items).toHaveLength(1);
+    expect(secondBody.totalCount).toBe(3);
+    expect(secondBody.nextCursor).toBeNull();
+    expect(firstBody.items.map(({ id }: { id: string }) => id)).not.toContain(
+      secondBody.items[0].id,
+    );
+  });
+
   it("preflights and freezes original source files for ZIP generation", async () => {
     const purchaseOrderId = await createPurchaseOrder();
     const missing = await app.inject({

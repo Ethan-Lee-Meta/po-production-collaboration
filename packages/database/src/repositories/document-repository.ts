@@ -17,7 +17,7 @@ import {
   preflightBusinessDocument,
   preflightSourceArchiveFiles,
 } from "@po-flow/domain";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
@@ -59,6 +59,11 @@ export interface DocumentActor {
   id: string;
   requestId: string;
   sourceClient: string;
+}
+
+export interface GenerationBatchListOptions {
+  cursor?: { createdAt: Date; id: string } | undefined;
+  limit: number;
 }
 
 const batchSelection = {
@@ -537,7 +542,16 @@ export class DocumentRepository {
     return this.findById(batchId);
   }
 
-  async list(limit: number) {
+  async list(options: GenerationBatchListOptions) {
+    const cursorCondition = options.cursor
+      ? or(
+          lt(generationBatches.createdAt, options.cursor.createdAt),
+          and(
+            eq(generationBatches.createdAt, options.cursor.createdAt),
+            lt(generationBatches.id, options.cursor.id),
+          ),
+        )
+      : undefined;
     return this.database
       .select(batchSelection)
       .from(generationBatches)
@@ -549,8 +563,16 @@ export class DocumentRepository {
         generatedFiles,
         eq(generatedFiles.generationBatchId, generationBatches.id),
       )
-      .orderBy(desc(generationBatches.createdAt))
-      .limit(limit);
+      .where(cursorCondition)
+      .orderBy(desc(generationBatches.createdAt), desc(generationBatches.id))
+      .limit(options.limit + 1);
+  }
+
+  async count(): Promise<number> {
+    const [result] = await this.database
+      .select({ totalCount: sql<number>`count(*)::int` })
+      .from(generationBatches);
+    return result?.totalCount ?? 0;
   }
 
   async findById(id: string) {

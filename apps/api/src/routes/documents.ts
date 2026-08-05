@@ -27,6 +27,35 @@ interface DocumentRoutesOptions {
   storage: SourceFileStorage;
 }
 
+const listQuerySchema = z.object({
+  cursor: z.string().max(500).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+function decodeCursor(value: string | undefined) {
+  if (!value) return undefined;
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    );
+    const parsed = z
+      .object({ createdAt: z.iso.datetime(), id: z.uuid() })
+      .parse(decoded);
+    return { createdAt: new Date(parsed.createdAt), id: parsed.id };
+  } catch {
+    throw applicationError("VALIDATION_ERROR", "分页游标无效。", 400);
+  }
+}
+
+function encodeCursor(record: { createdAt: Date; id: string }): string {
+  return Buffer.from(
+    JSON.stringify({
+      createdAt: record.createdAt.toISOString(),
+      id: record.id,
+    }),
+  ).toString("base64url");
+}
+
 const idParamsSchema = {
   type: "object",
   additionalProperties: false,
@@ -140,17 +169,26 @@ export async function documentRoutes(
   ];
   const writeGuards = [...readGuards, options.guards.requireCsrf];
 
-  app.get<{ Querystring: { limit?: string } }>(
+  app.get<{ Querystring: Record<string, string | undefined> }>(
     "/",
     { preHandler: readGuards },
     async (request) => {
-      const limit = parse(
-        z.coerce.number().int().min(1).max(100).default(30),
-        request.query.limit,
-      );
+      const query = parse(listQuerySchema, request.query);
+      const filters = {
+        cursor: decodeCursor(query.cursor),
+        limit: query.limit,
+      };
+      const [rows, totalCount] = await Promise.all([
+        options.repository.list(filters),
+        options.repository.count(),
+      ]);
+      const hasMore = rows.length > query.limit;
+      const items = rows.slice(0, query.limit);
+      const last = items.at(-1);
       return {
-        items: (await options.repository.list(limit)).map(publicBatch),
-        nextCursor: null,
+        items: items.map(publicBatch),
+        nextCursor: hasMore && last ? encodeCursor(last) : null,
+        totalCount,
       };
     },
   );

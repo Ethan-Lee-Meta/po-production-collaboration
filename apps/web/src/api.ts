@@ -154,7 +154,8 @@ export const api = {
       purchaseOrderIds: string[];
       sourceFile: SourceFileRecord;
     }>(`/imports/${id}/accept`, json("POST", body)),
-  documents: () => request<ListResponse<GenerationBatch>>("/documents"),
+  documents: (query = "") =>
+    request<ListResponse<GenerationBatch>>(`/documents${query}`),
   document: (id: string) => request<GenerationBatch>(`/documents/${id}`),
   generateDocument: (
     templateKey: DocumentTemplateKey,
