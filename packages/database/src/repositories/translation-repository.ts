@@ -1,5 +1,4 @@
 import type {
-  ImportReviewDraft,
   TranslationEntryInput,
   TranslationKind,
 } from "@po-flow/contracts";
@@ -29,16 +28,8 @@ function normalizedCustomerCode(
   return normalized ? normalized : null;
 }
 
-function translationScope(
-  kind: TranslationKind,
-  customerCode: string | null | undefined,
-): string {
+function translationScope(customerCode: string | null | undefined): string {
   const customer = normalizedCustomerCode(customerCode);
-  if (kind === "style_id" && !customer) {
-    throw new TranslationScopeError(
-      "Style ID translations must be scoped to a customer.",
-    );
-  }
   return customer ? `customer:${customer}` : "global";
 }
 
@@ -53,6 +44,19 @@ function nonEmpty(value: string | null | undefined): string | null {
   return trimmed ? trimmed : null;
 }
 
+interface TranslatablePurchaseOrderDraft {
+  customerCode?: string | null | undefined;
+  descriptionOriginal?: string | null | undefined;
+  descriptionZh?: string | null | undefined;
+  colorOriginal?: string | null | undefined;
+  colorZh?: string | null | undefined;
+}
+
+type TranslatedDraft<T extends TranslatablePurchaseOrderDraft> = T & {
+  colorZh: string;
+  descriptionZh: string;
+};
+
 export class TranslationRepository {
   constructor(private readonly database: Database) {}
 
@@ -64,8 +68,9 @@ export class TranslationRepository {
     limit: number;
   }) {
     const conditions = [];
-    if (options.kind)
+    if (options.kind) {
       conditions.push(eq(translationEntries.kind, options.kind));
+    }
     if (options.active !== undefined) {
       conditions.push(eq(translationEntries.active, options.active));
     }
@@ -82,6 +87,7 @@ export class TranslationRepository {
       const queryCondition = or(
         ilike(translationEntries.sourceText, `%${query}%`),
         ilike(translationEntries.targetText, `%${query}%`),
+        ilike(translationEntries.notes, `%${query}%`),
       );
       if (queryCondition) conditions.push(queryCondition);
     }
@@ -90,7 +96,12 @@ export class TranslationRepository {
       .from(translationEntries)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(
-        translationEntries.kind,
+        sql<number>`case ${translationEntries.kind}
+          when 'color' then 0
+          when 'style' then 1
+          else 9
+        end`,
+        sql<number>`case when ${translationEntries.customerCode} is null then 0 else 1 end`,
         translationEntries.customerCode,
         translationEntries.sourceText,
       )
@@ -103,8 +114,9 @@ export class TranslationRepository {
     limit: number;
   }) {
     const conditions = [];
-    if (options.kind)
+    if (options.kind) {
       conditions.push(eq(missingTranslations.kind, options.kind));
+    }
     if (options.customerCode) {
       conditions.push(
         eq(
@@ -118,6 +130,11 @@ export class TranslationRepository {
       .from(missingTranslations)
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(
+        sql<number>`case ${missingTranslations.kind}
+          when 'color' then 0
+          when 'style' then 1
+          else 9
+        end`,
         desc(missingTranslations.lastSeenAt),
         desc(missingTranslations.occurrenceCount),
       )
@@ -126,7 +143,7 @@ export class TranslationRepository {
 
   async save(input: TranslationEntryInput) {
     const customerCode = normalizedCustomerCode(input.customerCode);
-    const scope = translationScope(input.kind, customerCode);
+    const scope = translationScope(customerCode);
     const sourceNormalized = normalizeTranslationSource(input.sourceText);
     const [record] = await this.database
       .insert(translationEntries)
@@ -159,21 +176,22 @@ export class TranslationRepository {
       })
       .returning();
     if (!record) throw new Error("Translation upsert did not return a record");
+    const resolvedMissingConditions = [
+      eq(missingTranslations.kind, input.kind),
+      eq(missingTranslations.sourceNormalized, sourceNormalized),
+    ];
+    if (customerCode) {
+      resolvedMissingConditions.push(eq(missingTranslations.scope, scope));
+    }
     await this.database
       .delete(missingTranslations)
-      .where(
-        and(
-          eq(missingTranslations.kind, input.kind),
-          eq(missingTranslations.scope, scope),
-          eq(missingTranslations.sourceNormalized, sourceNormalized),
-        ),
-      );
+      .where(and(...resolvedMissingConditions));
     return record;
   }
 
   async update(id: string, input: TranslationEntryInput) {
     const customerCode = normalizedCustomerCode(input.customerCode);
-    const scope = translationScope(input.kind, customerCode);
+    const scope = translationScope(customerCode);
     const sourceNormalized = normalizeTranslationSource(input.sourceText);
     let record: typeof translationEntries.$inferSelect | undefined;
     try {
@@ -200,15 +218,16 @@ export class TranslationRepository {
       throw error;
     }
     if (!record) throw new TranslationEntryNotFoundError();
+    const resolvedMissingConditions = [
+      eq(missingTranslations.kind, input.kind),
+      eq(missingTranslations.sourceNormalized, sourceNormalized),
+    ];
+    if (customerCode) {
+      resolvedMissingConditions.push(eq(missingTranslations.scope, scope));
+    }
     await this.database
       .delete(missingTranslations)
-      .where(
-        and(
-          eq(missingTranslations.kind, input.kind),
-          eq(missingTranslations.scope, scope),
-          eq(missingTranslations.sourceNormalized, sourceNormalized),
-        ),
-      );
+      .where(and(...resolvedMissingConditions));
     return record;
   }
 
@@ -253,10 +272,9 @@ export class TranslationRepository {
     kind: TranslationKind;
     sourceText: string;
     customerCode?: string | null | undefined;
-    sampleStyleId?: string | null | undefined;
   }): Promise<void> {
     const customerCode = normalizedCustomerCode(input.customerCode);
-    const scope = translationScope(input.kind, customerCode);
+    const scope = translationScope(customerCode);
     const sourceText = input.sourceText.trim();
     if (!sourceText) return;
     const sourceNormalized = normalizeTranslationSource(sourceText);
@@ -265,7 +283,6 @@ export class TranslationRepository {
       .values({
         customerCode,
         kind: input.kind,
-        sampleStyleId: nonEmpty(input.sampleStyleId),
         scope,
         sourceNormalized,
         sourceText,
@@ -279,7 +296,6 @@ export class TranslationRepository {
         set: {
           lastSeenAt: new Date(),
           occurrenceCount: sql`${missingTranslations.occurrenceCount} + 1`,
-          sampleStyleId: nonEmpty(input.sampleStyleId),
           sourceText,
         },
       });
@@ -287,7 +303,7 @@ export class TranslationRepository {
 
   private async translateColor(
     sourceText: string,
-    customerCode: string,
+    customerCode: string | null | undefined,
   ): Promise<string | null> {
     const exact = await this.lookup("color", sourceText, customerCode);
     if (exact) return exact;
@@ -305,43 +321,27 @@ export class TranslationRepository {
     return translated.join("/");
   }
 
-  async translateDraft(
-    draft: ImportReviewDraft,
+  async translateDraft<T extends TranslatablePurchaseOrderDraft>(
+    draft: T,
     options: { recordMissing?: boolean } = {},
-  ): Promise<ImportReviewDraft> {
+  ): Promise<TranslatedDraft<T>> {
     const recordMissing = options.recordMissing ?? true;
-    const customerCode = draft.customerCode.toUpperCase();
+    const customerCode = normalizedCustomerCode(draft.customerCode);
     let descriptionZh = nonEmpty(draft.descriptionZh);
     let colorZh = nonEmpty(draft.colorZh);
 
-    if (!descriptionZh) {
+    if (!descriptionZh && draft.descriptionOriginal) {
       descriptionZh = await this.lookup(
-        "style_id",
-        draft.customerStyle,
+        "style",
+        draft.descriptionOriginal,
         customerCode,
       );
-      if (!descriptionZh && draft.descriptionOriginal) {
-        descriptionZh = await this.lookup(
-          "style",
-          draft.descriptionOriginal,
-          customerCode,
-        );
-      }
       if (!descriptionZh && recordMissing) {
         await this.recordMissing({
-          kind: "style_id",
-          sourceText: draft.customerStyle,
+          kind: "style",
+          sourceText: draft.descriptionOriginal,
           customerCode,
-          sampleStyleId: draft.customerStyle,
         });
-        if (draft.descriptionOriginal) {
-          await this.recordMissing({
-            kind: "style",
-            sourceText: draft.descriptionOriginal,
-            customerCode,
-            sampleStyleId: draft.customerStyle,
-          });
-        }
       }
     }
 
@@ -352,7 +352,6 @@ export class TranslationRepository {
           kind: "color",
           sourceText: draft.colorOriginal,
           customerCode,
-          sampleStyleId: draft.customerStyle,
         });
       }
     }
@@ -364,11 +363,11 @@ export class TranslationRepository {
     };
   }
 
-  async translateDrafts(
-    drafts: readonly ImportReviewDraft[],
+  async translateDrafts<T extends TranslatablePurchaseOrderDraft>(
+    drafts: readonly T[],
     options: { recordMissing?: boolean } = {},
-  ): Promise<ImportReviewDraft[]> {
-    const translated: ImportReviewDraft[] = [];
+  ): Promise<TranslatedDraft<T>[]> {
+    const translated: TranslatedDraft<T>[] = [];
     for (const draft of drafts) {
       translated.push(await this.translateDraft(draft, options));
     }

@@ -10,7 +10,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-export type TranslationKind = "color" | "style" | "style_id";
+export type TranslationKind = "color" | "style";
 export type TranslationConfidence = "confirmed" | "review";
 
 export const translationEntries = pgTable(
