@@ -1,4 +1,4 @@
-name: Fix phase 2 formatting
+name: Fix phase 2 implementation
 
 on:
   push:
@@ -11,7 +11,7 @@ permissions:
   contents: write
 
 jobs:
-  format-and-verify:
+  repair-and-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -34,6 +34,29 @@ jobs:
         with:
           ref: codex/integration-hardening-phase-2
           fetch-depth: 0
+
+      - name: Repair known type errors
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          workflow = Path("packages/database/src/repositories/workflow-repository.ts")
+          text = workflow.read_text(encoding="utf-8")
+          text = text.replace("  V3_RESPONSIBILITIES,\n", "")
+          text = text.replace(
+              '          updatedAt: isInitial ? now : null,',
+              '          updatedAt: isInitial ? now : undefined,',
+          )
+          workflow.write_text(text, encoding="utf-8", newline="")
+
+          documents = Path("packages/database/src/repositories/document-repository.ts")
+          text = documents.read_text(encoding="utf-8")
+          text = text.replace(
+              "              !candidate ||\n              !candidate.active ||",
+              "              !candidate?.active ||",
+          )
+          documents.write_text(text, encoding="utf-8", newline="")
+          PY
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -58,14 +81,10 @@ jobs:
       - name: Remove one-shot workflow
         run: rm .github/workflows/fix-phase-2-format.yml
 
-      - name: Commit verified formatting
+      - name: Commit verified repair
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          if git diff --cached --quiet; then
-            echo "No formatting changes required"
-            exit 0
-          fi
-          git commit -m "fix: format and verify phase 2 implementation"
+          git commit -m "fix: repair and verify phase 2 implementation"
           git push origin HEAD:codex/integration-hardening-phase-2
