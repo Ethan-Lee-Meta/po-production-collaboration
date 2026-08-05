@@ -85,6 +85,13 @@
       "when": 1785902400000,
       "tag": "0011_special_process_delegate",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1785910800000,
+      "tag": "0012_translation_dictionary",
+      "breakpoints": true
     }
   ]
 }
