@@ -1,4 +1,7 @@
-import type { ImportReviewDraft } from "@po-flow/contracts";
+import {
+  type ImportReviewDraft,
+  importReviewDraftSchema,
+} from "@po-flow/contracts";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
@@ -14,6 +17,7 @@ import {
   purchaseOrderFingerprint,
   purchaseOrderSnapshot,
 } from "./purchase-order-versioning.js";
+import { TranslationRepository } from "./translation-repository.js";
 
 export class DuplicateSourceFileError extends Error {
   constructor(readonly sourceFileId: string | null) {
@@ -120,7 +124,11 @@ function fieldSources(
 }
 
 export class ImportRepository {
-  constructor(private readonly database: Database) {}
+  private readonly translations: TranslationRepository;
+
+  constructor(private readonly database: Database) {
+    this.translations = new TranslationRepository(database);
+  }
 
   async findById(id: string) {
     const [record] = await this.database
@@ -279,6 +287,16 @@ export class ImportRepository {
       customerCode?: string | undefined;
     },
   ): Promise<void> {
+    const parsedDrafts = importReviewDraftSchema
+      .array()
+      .safeParse(result.metadata.drafts);
+    const metadata = parsedDrafts.success
+      ? {
+          ...result.metadata,
+          drafts: await this.translations.translateDrafts(parsedDrafts.data),
+        }
+      : result.metadata;
+
     await this.database.transaction(async (transaction) => {
       const [sourceFile] = await transaction
         .select({ customerId: sourceFiles.customerId })
@@ -311,7 +329,7 @@ export class ImportRepository {
           state: "review",
           parserKey: result.parserKey,
           parserVersion: result.parserVersion,
-          metadata: result.metadata,
+          metadata,
           updatedAt: new Date(),
         })
         .where(eq(sourceFiles.id, id))
@@ -342,6 +360,10 @@ export class ImportRepository {
     input: AcceptImportReviewInput,
     actor: ImportActor,
   ) {
+    const translatedInput: AcceptImportReviewInput = {
+      ...input,
+      drafts: await this.translations.translateDrafts(input.drafts),
+    };
     let purchaseOrderIds: string[];
     try {
       purchaseOrderIds = await this.database.transaction(
@@ -360,7 +382,9 @@ export class ImportRepository {
           }
 
           const expectedKeys = [...parsedDraftKeys(sourceFile.metadata)].sort();
-          const submittedKeys = input.drafts.map(({ draftKey }) => draftKey);
+          const submittedKeys = translatedInput.drafts.map(
+            ({ draftKey }) => draftKey,
+          );
           if (
             expectedKeys.length !== submittedKeys.length ||
             new Set(submittedKeys).size !== submittedKeys.length ||
@@ -372,7 +396,9 @@ export class ImportRepository {
           }
 
           const customerCodes = [
-            ...new Set(input.drafts.map(({ customerCode }) => customerCode)),
+            ...new Set(
+              translatedInput.drafts.map(({ customerCode }) => customerCode),
+            ),
           ];
           if (customerCodes.length !== 1) {
             throw new ImportMixedCustomerError();
@@ -389,7 +415,7 @@ export class ImportRepository {
             throw new ImportCustomerMismatchError();
           }
 
-          const identities = input.drafts.map(
+          const identities = translatedInput.drafts.map(
             ({ poNumber }) => `${customer.id}:${poNumber}`,
           );
           if (new Set(identities).size !== identities.length) {
@@ -405,7 +431,7 @@ export class ImportRepository {
           let nextBatch = BigInt(nextBatchResult[0]?.next ?? "1");
           const acceptedIds: string[] = [];
 
-          for (const draft of input.drafts) {
+          for (const draft of translatedInput.drafts) {
             const [current] = await transaction
               .select()
               .from(purchaseOrders)
@@ -422,15 +448,11 @@ export class ImportRepository {
             }
             const values = {
               colorOriginal: draft.colorOriginal ?? null,
-              colorZh:
-                draft.colorZh?.trim() || draft.colorOriginal?.trim() || "",
+              colorZh: draft.colorZh?.trim() || "",
               currency: draft.currency ?? null,
               customerStyle: draft.customerStyle,
               descriptionOriginal: draft.descriptionOriginal ?? null,
-              descriptionZh:
-                draft.descriptionZh?.trim() ||
-                draft.descriptionOriginal?.trim() ||
-                draft.customerStyle,
+              descriptionZh: draft.descriptionZh?.trim() || "",
               destinationAddress: draft.destinationAddress ?? null,
               destinationCountry: draft.destinationCountry,
               exFactoryDate: draft.exFactoryDate ?? null,
@@ -462,7 +484,7 @@ export class ImportRepository {
               const oldSnapshot = purchaseOrderSnapshot(current);
               const nextSnapshot = purchaseOrderSnapshot(updated);
               await transaction.insert(purchaseOrderVersions).values({
-                changeReason: input.reason,
+                changeReason: translatedInput.reason,
                 createdBy: actor.id,
                 fieldSources: fieldSources(sourceFile, draft.draftKey),
                 purchaseOrderId: current.id,
@@ -480,7 +502,7 @@ export class ImportRepository {
                 newValue: nextSnapshot,
                 oldValue: oldSnapshot,
                 purchaseOrderId: current.id,
-                reason: input.reason,
+                reason: translatedInput.reason,
                 requestId: actor.requestId,
                 sourceClient: actor.sourceClient,
               });
@@ -506,7 +528,7 @@ export class ImportRepository {
             }
             const createdSnapshot = purchaseOrderSnapshot(created);
             await transaction.insert(purchaseOrderVersions).values({
-              changeReason: input.reason,
+              changeReason: translatedInput.reason,
               createdBy: actor.id,
               fieldSources: fieldSources(sourceFile, draft.draftKey),
               purchaseOrderId: created.id,
@@ -523,7 +545,7 @@ export class ImportRepository {
               entityType: "purchase_order",
               newValue: createdSnapshot,
               purchaseOrderId: created.id,
-              reason: input.reason,
+              reason: translatedInput.reason,
               requestId: actor.requestId,
               sourceClient: actor.sourceClient,
             });
@@ -538,7 +560,7 @@ export class ImportRepository {
               metadata: {
                 ...sourceFile.metadata,
                 acceptedAt: acceptedAt.toISOString(),
-                acceptedDrafts: input.drafts,
+                acceptedDrafts: translatedInput.drafts,
                 purchaseOrderIds: acceptedIds,
               },
               purchaseOrderId: acceptedIds.length === 1 ? acceptedIds[0] : null,
@@ -553,7 +575,7 @@ export class ImportRepository {
             entityId: sourceFile.id,
             entityType: "source_file",
             newValue: { purchaseOrderIds: acceptedIds },
-            reason: input.reason,
+            reason: translatedInput.reason,
             requestId: actor.requestId,
             sourceClient: actor.sourceClient,
           });
