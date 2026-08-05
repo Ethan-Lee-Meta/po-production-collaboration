@@ -126,7 +126,10 @@ a {
 
 .panel-head h2 {
   margin: 0;
-  font: 500 20px Georgia, "Noto Serif SC", serif;
+  font:
+    500 20px Georgia,
+    "Noto Serif SC",
+    serif;
 }
 
 .panel-body {

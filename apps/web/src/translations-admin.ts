@@ -49,7 +49,10 @@ interface TranslationInput {
 }
 
 class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
     super(message);
   }
 }
@@ -168,9 +171,8 @@ async function loadData(): Promise<void> {
 }
 
 function renderTables(): void {
-  const tableBody = document.querySelector<HTMLTableSectionElement>(
-    "#translation-rows",
-  );
+  const tableBody =
+    document.querySelector<HTMLTableSectionElement>("#translation-rows");
   if (tableBody) {
     tableBody.innerHTML = entries.length
       ? entries
@@ -189,9 +191,8 @@ function renderTables(): void {
       : '<tr><td colspan="6" class="table-empty">当前筛选条件下没有词条。</td></tr>';
   }
 
-  const missingBody = document.querySelector<HTMLTableSectionElement>(
-    "#missing-rows",
-  );
+  const missingBody =
+    document.querySelector<HTMLTableSectionElement>("#missing-rows");
   if (missingBody) {
     missingBody.innerHTML = missing.length
       ? missing
@@ -438,7 +439,11 @@ function renderPage(session: Session): void {
     if (button.dataset.action === "delete") {
       const entry = entries.find((item) => item.id === id);
       if (!entry) return;
-      if (!window.confirm(`确定删除“${entry.sourceText} → ${entry.targetText}”吗？`)) {
+      if (
+        !window.confirm(
+          `确定删除“${entry.sourceText} → ${entry.targetText}”吗？`,
+        )
+      ) {
         return;
       }
       try {
@@ -463,7 +468,8 @@ async function start(): Promise<void> {
     renderPage(session);
     await loadData();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "无法读取翻译字典。";
+    const message =
+      error instanceof Error ? error.message : "无法读取翻译字典。";
     root.innerHTML = `<main class="error-card"><h1>无法进入中英文对照</h1><p>${escapeHtml(message)}</p><p><a class="button" href="/">返回工作台或重新登录</a></p></main>`;
   }
 }

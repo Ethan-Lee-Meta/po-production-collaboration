@@ -22,7 +22,9 @@ export function normalizeTranslationSource(value: string): string {
     .toLocaleLowerCase("en");
 }
 
-function normalizedCustomerCode(value: string | null | undefined): string | null {
+function normalizedCustomerCode(
+  value: string | null | undefined,
+): string | null {
   const normalized = value?.trim().toUpperCase();
   return normalized ? normalized : null;
 }
@@ -62,7 +64,8 @@ export class TranslationRepository {
     limit: number;
   }) {
     const conditions = [];
-    if (options.kind) conditions.push(eq(translationEntries.kind, options.kind));
+    if (options.kind)
+      conditions.push(eq(translationEntries.kind, options.kind));
     if (options.active !== undefined) {
       conditions.push(eq(translationEntries.active, options.active));
     }
@@ -101,7 +104,8 @@ export class TranslationRepository {
     limit: number;
   }) {
     const conditions = [];
-    if (options.kind) conditions.push(eq(missingTranslations.kind, options.kind));
+    if (options.kind)
+      conditions.push(eq(missingTranslations.kind, options.kind));
     if (options.customerCode) {
       conditions.push(
         eq(

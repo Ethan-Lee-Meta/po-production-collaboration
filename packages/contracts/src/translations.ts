@@ -1,21 +1,12 @@
 import { z } from "zod";
 
-export const translationKindSchema = z.enum([
-  "color",
-  "style",
-  "style_id",
-]);
+export const translationKindSchema = z.enum(["color", "style", "style_id"]);
 
 export type TranslationKind = z.infer<typeof translationKindSchema>;
 
-export const translationConfidenceSchema = z.enum([
-  "confirmed",
-  "review",
-]);
+export const translationConfidenceSchema = z.enum(["confirmed", "review"]);
 
-export type TranslationConfidence = z.infer<
-  typeof translationConfidenceSchema
->;
+export type TranslationConfidence = z.infer<typeof translationConfidenceSchema>;
 
 export const translationEntryInputSchema = z.object({
   kind: translationKindSchema,
@@ -34,9 +25,7 @@ export const translationEntryInputSchema = z.object({
   active: z.boolean().default(true),
 });
 
-export type TranslationEntryInput = z.infer<
-  typeof translationEntryInputSchema
->;
+export type TranslationEntryInput = z.infer<typeof translationEntryInputSchema>;
 
 export const translationEntrySchema = translationEntryInputSchema.extend({
   id: z.uuid(),

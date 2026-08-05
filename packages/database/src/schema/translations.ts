@@ -17,9 +17,7 @@ export const translationEntries = pgTable(
   "translation_entries",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    kind: varchar("kind", { length: 30 })
-      .$type<TranslationKind>()
-      .notNull(),
+    kind: varchar("kind", { length: 30 }).$type<TranslationKind>().notNull(),
     scope: varchar("scope", { length: 160 }).default("global").notNull(),
     customerCode: varchar("customer_code", { length: 30 }),
     sourceText: text("source_text").notNull(),
@@ -44,10 +42,7 @@ export const translationEntries = pgTable(
       table.scope,
       table.sourceNormalized,
     ),
-    index("translation_entries_kind_active_index").on(
-      table.kind,
-      table.active,
-    ),
+    index("translation_entries_kind_active_index").on(table.kind, table.active),
     index("translation_entries_customer_index").on(table.customerCode),
   ],
 );
@@ -56,9 +51,7 @@ export const missingTranslations = pgTable(
   "missing_translations",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    kind: varchar("kind", { length: 30 })
-      .$type<TranslationKind>()
-      .notNull(),
+    kind: varchar("kind", { length: 30 }).$type<TranslationKind>().notNull(),
     scope: varchar("scope", { length: 160 }).default("global").notNull(),
     customerCode: varchar("customer_code", { length: 30 }),
     sourceText: text("source_text").notNull(),

@@ -97,20 +97,16 @@ export async function translationRoutes(
     },
   );
 
-  app.post(
-    "/",
-    { preHandler: writeGuards },
-    async (request, reply) => {
-      try {
-        const record = await options.repository.save(
-          parse(translationEntryInputSchema, request.body),
-        );
-        return reply.status(201).send(record);
-      } catch (error) {
-        mapTranslationError(error);
-      }
-    },
-  );
+  app.post("/", { preHandler: writeGuards }, async (request, reply) => {
+    try {
+      const record = await options.repository.save(
+        parse(translationEntryInputSchema, request.body),
+      );
+      return reply.status(201).send(record);
+    } catch (error) {
+      mapTranslationError(error);
+    }
+  });
 
   app.put<{ Params: { id: string } }>(
     "/:id",
