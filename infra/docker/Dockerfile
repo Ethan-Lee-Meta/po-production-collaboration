@@ -29,6 +29,7 @@ RUN pnpm install --frozen-lockfile --registry="$NPM_REGISTRY"
 COPY apps/api/src ./apps/api/src
 COPY apps/web/index.html apps/web/translations.html apps/web/build.mjs apps/web/clean.mjs ./apps/web/
 COPY apps/web/src ./apps/web/src
+COPY apps/worker/clean.mjs ./apps/worker/clean.mjs
 COPY apps/worker/src ./apps/worker/src
 COPY packages/contracts/src ./packages/contracts/src
 COPY packages/database/src ./packages/database/src
