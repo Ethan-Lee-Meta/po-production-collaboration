@@ -605,6 +605,15 @@ function showEditPoForm(po: PurchaseOrder): void {
           orderedQuantity: Number(text("orderedQuantity")),
           orderDate: optional("orderDate"),
           exFactoryDate: optional("exFactoryDate"),
+          ...(hasPermission("system.admin") &&
+          po.extraData?.localWorkflowDemo !== true
+            ? {
+                extraData: {
+                  ...(po.extraData ?? {}),
+                  isTest: data.get("isTest") === "true",
+                },
+              }
+            : {}),
         });
         closeModal();
         toast("PO 资料已更新，并已保存为新版本。");
@@ -738,9 +747,13 @@ function showCreatePo(): void {
       const data = new FormData(form);
       const body: Record<string, unknown> = {};
       for (const [key, raw] of data.entries()) {
+        if (key === "isTest") continue;
         const value = String(raw).trim();
         if (value)
           body[key] = key === "orderedQuantity" ? Number(value) : value;
+      }
+      if (data.get("isTest") === "true") {
+        body.extraData = { isTest: true };
       }
       try {
         await api.createPurchaseOrder(body);
