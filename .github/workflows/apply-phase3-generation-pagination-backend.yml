@@ -1,0 +1,310 @@
+name: Apply phase 3 generation pagination backend
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/apply-phase3-generation-pagination-backend.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-generation-pagination-backend
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Add generation pagination API and tests
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          def replace_once(text: str, old: str, new: str, label: str) -> str:
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one match, found {count}")
+              return text.replace(old, new, 1)
+
+          repo = Path("packages/database/src/repositories/document-repository.ts")
+          text = repo.read_text(encoding="utf-8")
+          text = replace_once(
+              text,
+              'import { and, desc, eq, inArray } from "drizzle-orm";',
+              'import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";',
+              "document drizzle imports",
+          )
+          actor_pattern = re.compile(
+              r"export interface DocumentActor \{\n  id: string;\n  requestId: string;\n  sourceClient: string;\n\}\n",
+          )
+          actor_replacement = '''export interface DocumentActor {
+            id: string;
+            requestId: string;
+            sourceClient: string;
+          }
+
+          export interface GenerationBatchListOptions {
+            cursor?: { createdAt: Date; id: string } | undefined;
+            limit: number;
+          }
+          '''
+          text, count = actor_pattern.subn(actor_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"generation list options: found {count}")
+          list_pattern = re.compile(
+              r"  async list\(limit: number\) \{\n.*?\n  \}\n\n  async findById",
+              re.DOTALL,
+          )
+          list_replacement = '''  async list(options: GenerationBatchListOptions) {
+            const cursorCondition = options.cursor
+              ? or(
+                  lt(generationBatches.createdAt, options.cursor.createdAt),
+                  and(
+                    eq(generationBatches.createdAt, options.cursor.createdAt),
+                    lt(generationBatches.id, options.cursor.id),
+                  ),
+                )
+              : undefined;
+            return this.database
+              .select(batchSelection)
+              .from(generationBatches)
+              .innerJoin(
+                documentTemplates,
+                eq(generationBatches.templateId, documentTemplates.id),
+              )
+              .leftJoin(
+                generatedFiles,
+                eq(generatedFiles.generationBatchId, generationBatches.id),
+              )
+              .where(cursorCondition)
+              .orderBy(
+                desc(generationBatches.createdAt),
+                desc(generationBatches.id),
+              )
+              .limit(options.limit + 1);
+          }
+
+          async count(): Promise<number> {
+            const [result] = await this.database
+              .select({ totalCount: sql<number>`count(*)::int` })
+              .from(generationBatches);
+            return result?.totalCount ?? 0;
+          }
+
+          async findById'''
+          text, count = list_pattern.subn(list_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"document list replacement: found {count}")
+          repo.write_text(text, encoding="utf-8", newline="")
+
+          route = Path("apps/api/src/routes/documents.ts")
+          text = route.read_text(encoding="utf-8")
+          query_marker = '''const idParamsSchema = {'''
+          helpers = '''const listQuerySchema = z.object({
+            cursor: z.string().max(500).optional(),
+            limit: z.coerce.number().int().min(1).max(100).default(30),
+          });
+
+          function decodeCursor(value: string | undefined) {
+            if (!value) return undefined;
+            try {
+              const decoded = JSON.parse(
+                Buffer.from(value, "base64url").toString("utf8"),
+              );
+              const parsed = z
+                .object({ createdAt: z.iso.datetime(), id: z.uuid() })
+                .parse(decoded);
+              return { createdAt: new Date(parsed.createdAt), id: parsed.id };
+            } catch {
+              throw applicationError("VALIDATION_ERROR", "分页游标无效。", 400);
+            }
+          }
+
+          function encodeCursor(record: { createdAt: Date; id: string }): string {
+            return Buffer.from(
+              JSON.stringify({
+                createdAt: record.createdAt.toISOString(),
+                id: record.id,
+              }),
+            ).toString("base64url");
+          }
+
+          '''
+          text = replace_once(text, query_marker, helpers + query_marker, "document cursor helpers")
+          get_pattern = re.compile(
+              r'''  app\.get<\{ Querystring: \{ limit\?: string \} \}>\(
+            "/",
+            \{ preHandler: readGuards \},
+            async \(request\) => \{
+              const limit = parse\(
+                z\.coerce\.number\(\)\.int\(\)\.min\(1\)\.max\(100\)\.default\(30\),
+                request\.query\.limit,
+              \);
+              return \{
+                items: \(await options\.repository\.list\(limit\)\)\.map\(publicBatch\),
+                nextCursor: null,
+              \};
+            \},
+          \);''',
+              re.VERBOSE,
+          )
+          get_replacement = '''  app.get<{ Querystring: Record<string, string | undefined> }>(
+            "/",
+            { preHandler: readGuards },
+            async (request) => {
+              const query = parse(listQuerySchema, request.query);
+              const filters = {
+                cursor: decodeCursor(query.cursor),
+                limit: query.limit,
+              };
+              const [rows, totalCount] = await Promise.all([
+                options.repository.list(filters),
+                options.repository.count(),
+              ]);
+              const hasMore = rows.length > query.limit;
+              const items = rows.slice(0, query.limit);
+              const last = items.at(-1);
+              return {
+                items: items.map(publicBatch),
+                nextCursor: hasMore && last ? encodeCursor(last) : null,
+                totalCount,
+              };
+            },
+          );'''
+          text, count = get_pattern.subn(get_replacement, text, count=1)
+          if count != 1:
+              # Fallback bounded by POST route to tolerate formatting.
+              fallback = re.compile(
+                  r"  app\.get<\{ Querystring: \{ limit\?: string \} \}>\(.*?\n  \);\n\n  app\.post\(\"/\"",
+                  re.DOTALL,
+              )
+              replacement = get_replacement + '\n\n  app.post("/"'
+              text, count = fallback.subn(replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"document GET route replacement: found {count}")
+          route.write_text(text, encoding="utf-8", newline="")
+
+          api = Path("apps/web/src/api.ts")
+          text = api.read_text(encoding="utf-8")
+          text = replace_once(
+              text,
+              '  documents: () => request<ListResponse<GenerationBatch>>("/documents"),',
+              '  documents: (query = "") =>\n    request<ListResponse<GenerationBatch>>(`/documents${query}`),',
+              "web documents query",
+          )
+          api.write_text(text, encoding="utf-8", newline="")
+
+          tests = Path("apps/api/src/documents.integration.test.ts")
+          text = tests.read_text(encoding="utf-8")
+          marker = '''  it("preflights and freezes original source files for ZIP generation", async () => {'''
+          test_case = '''  it("paginates generation history while preserving the total", async () => {
+            const purchaseOrderId = await createPurchaseOrder();
+            for (let index = 0; index < 3; index += 1) {
+              const queued = await app.inject({
+                method: "POST",
+                url: "/api/v1/documents",
+                headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+                payload: {
+                  filters: { sequence: index },
+                  purchaseOrderIds: [purchaseOrderId],
+                  templateKey: "internal-progress-v1",
+                },
+              });
+              expect(queued.statusCode).toBe(202);
+            }
+
+            const first = await app.inject({
+              method: "GET",
+              url: "/api/v1/documents?limit=2",
+              headers: { cookie: auth.cookie },
+            });
+            expect(first.statusCode).toBe(200);
+            const firstBody = first.json();
+            expect(firstBody.items).toHaveLength(2);
+            expect(firstBody.totalCount).toBe(3);
+            expect(firstBody.nextCursor).toEqual(expect.any(String));
+
+            const second = await app.inject({
+              method: "GET",
+              url: `/api/v1/documents?limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+              headers: { cookie: auth.cookie },
+            });
+            expect(second.statusCode).toBe(200);
+            const secondBody = second.json();
+            expect(secondBody.items).toHaveLength(1);
+            expect(secondBody.totalCount).toBe(3);
+            expect(secondBody.nextCursor).toBeNull();
+            expect(firstBody.items.map(({ id }: { id: string }) => id)).not.toContain(
+              secondBody.items[0].id,
+            );
+          });
+
+          '''
+          text = replace_once(text, marker, test_case + marker, "generation pagination test")
+          tests.write_text(text, encoding="utf-8", newline="")
+          PY
+
+      - name: Remove temporary workflows
+        run: |
+          rm -f .github/workflows/apply-phase3-file-center-pagination.yml
+          rm -f .github/workflows/apply-phase3-generation-pagination-backend.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            packages/database/src/repositories/document-repository.ts \
+            apps/api/src/routes/documents.ts \
+            apps/api/src/documents.integration.test.ts \
+            apps/web/src/api.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish generation pagination backend
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: paginate generation history API"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
