@@ -1,0 +1,308 @@
+name: Apply phase 3 PO load more
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/apply-phase3-po-load-more.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-po-load-more
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Add PO and test PO pagination interactions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          def replace_once(text: str, old: str, new: str, label: str) -> str:
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one match, found {count}")
+              return text.replace(old, new, 1)
+
+          main = Path("apps/web/src/main.ts")
+          text = main.read_text(encoding="utf-8")
+          pattern = re.compile(
+              r"async function renderPurchaseOrders\(\): Promise<void> \{.*?\n\}\n\nfunction bindPoDetailButtons",
+              re.DOTALL,
+          )
+          replacement = '''async function renderPurchaseOrders(): Promise<void> {
+            renderLoading("PO 台账");
+            const pageSize = 50;
+            let currentQuery: Record<
+              string,
+              string | number | null | undefined
+            > = { limit: pageSize };
+            const initial = await api.purchaseOrders(buildQuery(currentQuery));
+            state.purchaseOrders = initial.items;
+            let nextCursor = initial.nextCursor ?? null;
+            let totalCount = Math.max(
+              initial.totalCount ?? initial.items.length,
+              initial.items.length,
+            );
+            const canWritePo = hasPermission("po.write");
+            const createAction = `<button class="button button-primary heading-action" data-action="create-po" type="button" ${canWritePo ? "" : 'disabled aria-disabled="true" title="当前账号没有新建 PO 权限"'}>+ 新建 PO</button>`;
+
+            const renderResults = (): void => {
+              const result = document.querySelector<HTMLElement>("#po-results");
+              if (!result) return;
+              const loaded = state.purchaseOrders.length;
+              const loadMoreAction = nextCursor
+                ? '<button class="button button-secondary" data-action="load-more-pos" type="button">继续加载</button>'
+                : "";
+              result.innerHTML = `<header><p><b>${loaded}</b> / ${totalCount} 张 PO</p><div class="filter-actions"><small>${nextCursor ? "还有更多筛选结果" : "已加载全部筛选结果"}</small>${loadMoreAction}</div></header>${poRows(state.purchaseOrders)}`;
+              bindPoDetailButtons();
+              result
+                .querySelector<HTMLButtonElement>("[data-action=load-more-pos]")
+                ?.addEventListener("click", () => void loadPage(false));
+            };
+
+            const loadPage = async (reset: boolean): Promise<void> => {
+              if (!reset && !nextCursor) return;
+              const result = document.querySelector<HTMLElement>("#po-results");
+              const loadButton = result?.querySelector<HTMLButtonElement>(
+                "[data-action=load-more-pos]",
+              );
+              if (loadButton) {
+                loadButton.disabled = true;
+                loadButton.textContent = "正在加载...";
+              }
+              result?.classList.add("loading-results");
+              try {
+                const response = await api.purchaseOrders(
+                  buildQuery({
+                    ...currentQuery,
+                    cursor: reset ? null : nextCursor,
+                  }),
+                );
+                if (reset) {
+                  state.purchaseOrders = response.items;
+                } else {
+                  const knownIds = new Set(
+                    state.purchaseOrders.map(({ id }) => id),
+                  );
+                  state.purchaseOrders = [
+                    ...state.purchaseOrders,
+                    ...response.items.filter(({ id }) => !knownIds.has(id)),
+                  ];
+                }
+                nextCursor = response.nextCursor ?? null;
+                totalCount = Math.max(
+                  response.totalCount ?? state.purchaseOrders.length,
+                  state.purchaseOrders.length,
+                );
+                renderResults();
+              } catch (error) {
+                toast(errorMessage(error), "error");
+                if (loadButton) {
+                  loadButton.disabled = false;
+                  loadButton.textContent = "继续加载";
+                }
+              } finally {
+                result?.classList.remove("loading-results");
+              }
+            };
+
+            workspace().innerHTML = `
+              ${pageHeading("02", "PURCHASE ORDERS · 订单主表", "PO 管理", "按客户、状态、货期和关键词查找订单。", createAction)}
+              ${filterForm("po")}
+              <section id="po-results" class="results-panel"></section>`;
+            renderResults();
+            bindFilterForm(async (form) => {
+              const data = new FormData(form);
+              currentQuery = {
+                customerId: String(data.get("customerId") ?? ""),
+                state: String(data.get("state") ?? ""),
+                exFactoryDateFrom: String(
+                  data.get("exFactoryDateFrom") ?? "",
+                ),
+                exFactoryDateTo: String(data.get("exFactoryDateTo") ?? ""),
+                keyword: String(data.get("keyword") ?? ""),
+                limit: pageSize,
+              };
+              nextCursor = null;
+              await loadPage(true);
+            });
+            document
+              .querySelector("[data-action=create-po]")
+              ?.addEventListener("click", showCreatePo);
+          }
+
+          function bindPoDetailButtons'''
+          text, count = pattern.subn(replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"renderPurchaseOrders replacement: found {count}")
+          main.write_text(text, encoding="utf-8", newline="")
+
+          admin = Path("apps/web/src/admin-page.ts")
+          text = admin.read_text(encoding="utf-8")
+          text = replace_once(
+              text,
+              "  purchaseOrderTotalCount: number;\n  purchaseOrders: PurchaseOrder[];",
+              "  purchaseOrderNextCursor: string | null;\n  purchaseOrderTotalCount: number;\n  purchaseOrders: PurchaseOrder[];",
+              "admin pagination state",
+          )
+          text = replace_once(
+              text,
+              "    missingTranslations: missing.items.length,\n    purchaseOrderTotalCount:",
+              "    missingTranslations: missing.items.length,\n    purchaseOrderNextCursor: purchaseOrders.nextCursor ?? null,\n    purchaseOrderTotalCount:",
+              "admin initial cursor",
+          )
+          test_pattern = re.compile(
+              r"function testPosMarkup\(data: AdminData\): string \{.*?\n\}\n\nfunction specialProcessMarkup",
+              re.DOTALL,
+          )
+          test_replacement = '''function testPosMarkup(data: AdminData): string {
+            const items = data.purchaseOrders.filter(isTestPurchaseOrder);
+            if (items.length === 0 && data.purchaseOrderTotalCount === 0) {
+              return '<section class="admin-empty"><b>没有测试 PO</b><span>正式 PO 不会出现在这里，也不能被永久删除。</span></section>';
+            }
+            const rows = items.length
+              ? items
+                  .map(
+                    (po) =>
+                      `<tr><td><b>${escapeHtml(po.customerCode)}</b><br /><small>${escapeHtml(po.customerName)}</small></td><td><b>${escapeHtml(po.poNumber)}</b><br /><small>${escapeHtml(po.batchNumber)}</small></td><td>${escapeHtml(po.customerStyle)}<br /><small>${escapeHtml(po.colorZh || po.colorOriginal || "—")}</small></td><td>${formatQuantity(po.orderedQuantity)}</td><td>${poStateLabel[po.state]}</td><td>${formatDateTime(po.updatedAt)}</td><td><button type="button" class="button button-danger" data-delete-test-po="${po.id}">删除测试 PO</button></td></tr>`,
+                  )
+                  .join("")
+              : '<tr><td colspan="7">当前页没有记录，可继续加载下一页。</td></tr>';
+            const loadMore = data.purchaseOrderNextCursor
+              ? '<button type="button" class="button button-secondary" data-load-more-test-pos>继续加载测试 PO</button>'
+              : '<small>已加载全部测试 PO</small>';
+            return `<section class="admin-panel"><header><div><p class="section-code">TEST DATA</p><h2>测试 PO 管理</h2></div><small>已加载 ${items.length} / 共 ${data.purchaseOrderTotalCount} 张测试 PO</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户</th><th>PO / 批号</th><th>款号 / 颜色</th><th>数量</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div><div class="admin-form-actions">${loadMore}</div></section>`;
+          }
+
+          function specialProcessMarkup'''
+          text, count = test_pattern.subn(test_replacement, text, count=1)
+          if count != 1:
+              raise SystemExit(f"testPosMarkup replacement: found {count}")
+
+          bind_marker = '''    root
+              .querySelectorAll<HTMLButtonElement>("[data-delete-test-po]")'''
+          load_listener = '''    root
+              .querySelector<HTMLButtonElement>("[data-load-more-test-pos]")
+              ?.addEventListener("click", async (event) => {
+                const button = event.currentTarget as HTMLButtonElement;
+                const cursor = data.purchaseOrderNextCursor;
+                if (!cursor) return;
+                button.disabled = true;
+                button.textContent = "正在加载...";
+                try {
+                  const response = await api.purchaseOrders(
+                    buildQuery({
+                      cursor,
+                      limit: 100,
+                      testOnly: "true",
+                    }),
+                  );
+                  const knownIds = new Set(
+                    data.purchaseOrders.map(({ id }) => id),
+                  );
+                  data.purchaseOrders = [
+                    ...data.purchaseOrders,
+                    ...response.items.filter(({ id }) => !knownIds.has(id)),
+                  ];
+                  data.purchaseOrderNextCursor = response.nextCursor ?? null;
+                  data.purchaseOrderTotalCount = Math.max(
+                    response.totalCount ?? data.purchaseOrders.length,
+                    data.purchaseOrders.length,
+                  );
+                  render();
+                } catch (error) {
+                  toast(errorMessage(error), "error");
+                  button.disabled = false;
+                  button.textContent = "继续加载测试 PO";
+                }
+              });
+
+          '''
+          text = replace_once(
+              text,
+              bind_marker,
+              load_listener + bind_marker,
+              "admin load-more listener",
+          )
+          admin.write_text(text, encoding="utf-8", newline="")
+
+          plan = Path("docs/phase-3-pagination-and-export-plan.md")
+          text = plan.read_text(encoding="utf-8")
+          text = replace_once(
+              text,
+              "状态：阶段 3 已启动，尚未部署生产。",
+              "状态：阶段 3 已完成 PO 总数、服务端测试 PO 筛选、PO 管理继续加载和后台测试 PO 继续加载；正在推进导入记录、文件中心与完整进度分页。尚未部署生产。",
+              "phase status",
+          )
+          text = replace_once(
+              text,
+              "- [ ] PO 管理接入游标分页和“加载更多”。\n- [ ] 显示“已加载 X / 共 Y 张 PO”和当前筛选数量。\n- [ ] 切换客户、状态、PO、批号等筛选时清空旧游标与旧选择。\n- [ ] 后台测试 PO 管理使用测试标记服务端筛选，不再读取前 100 张后在浏览器中过滤。",
+              "- [x] PO 管理接入游标分页和“加载更多”。\n- [x] 显示“已加载 X / 共 Y 张 PO”和当前筛选数量。\n- [x] 切换客户、状态、PO、批号等筛选时清空旧游标与旧结果。\n- [x] 后台测试 PO 管理使用测试标记服务端筛选，并支持继续加载，不再读取前 100 张后在浏览器中过滤。",
+              "phase 3 PO checklist",
+          )
+          plan.write_text(text, encoding="utf-8", newline="")
+          PY
+
+      - name: Remove temporary workflow
+        run: rm .github/workflows/apply-phase3-po-load-more.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            apps/web/src/main.ts \
+            apps/web/src/admin-page.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish pagination interactions
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: paginate PO and test PO screens"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
