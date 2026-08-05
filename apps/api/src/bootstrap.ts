@@ -3,6 +3,7 @@ import {
   migrateDatabase,
   seedCustomers,
   seedDocumentTemplates,
+  seedTranslations,
   seedWorkflowV3,
 } from "@po-flow/database";
 
@@ -15,5 +16,6 @@ export async function prepareApplicationDatabase(
   await seedCustomers(database);
   await seedDocumentTemplates(database);
   await seedRoleMatrix(database);
+  await seedTranslations(database);
   await seedWorkflowV3(database);
 }
