@@ -1,6 +1,7 @@
 import {
   cancelPurchaseOrderSchema,
   createPurchaseOrderSchema,
+  deleteTestPurchaseOrderSchema,
   purchaseOrderMutationSchema,
   purchaseOrderStateSchema,
 } from "@po-flow/contracts";
@@ -8,10 +9,18 @@ import {
   CustomerNotFoundError,
   PurchaseOrderCancelledError,
   PurchaseOrderConflictError,
+  FormalPurchaseOrderDeletionError,
   PurchaseOrderMutationEmptyError,
   PurchaseOrderNotFoundError,
   type PurchaseOrderRepository,
+  PurchaseOrderTestFlagForbiddenError,
+  SharedTestPurchaseOrderResourceError,
+  TestPurchaseOrderConfirmationError,
+  TestPurchaseOrderDeletionConflictError,
+  type TestPurchaseOrderDeletionRepository,
+  TestPurchaseOrderNotFoundError,
 } from "@po-flow/database";
+import type { SourceFileStorage } from "@po-flow/file-storage";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
@@ -19,8 +28,10 @@ import type { AuthGuards } from "../auth/guards.js";
 import { ApplicationError } from "../plugins/error-handler.js";
 
 interface PurchaseOrderRoutesOptions {
+  deletionRepository: TestPurchaseOrderDeletionRepository;
   guards: AuthGuards;
   repository: PurchaseOrderRepository;
+  storage?: SourceFileStorage | undefined;
 }
 
 const listQuerySchema = z.object({
@@ -103,6 +114,8 @@ function actor(request: FastifyRequest) {
     requestId: request.id,
     sourceClient:
       request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+    isAdmin:
+      request.authContext?.user.permissions.includes("system.admin") ?? false,
   };
 }
 
@@ -133,6 +146,13 @@ function mapRepositoryError(error: unknown): never {
   }
   if (error instanceof PurchaseOrderMutationEmptyError) {
     throw invalidRequest("至少需要修改一个 PO 字段。");
+  }
+  if (error instanceof PurchaseOrderTestFlagForbiddenError) {
+    throw new ApplicationError({
+      code: "FORBIDDEN",
+      message: "只有管理员可以设置或取消测试 PO 标记。",
+      statusCode: 403,
+    });
   }
   throw error;
 }
@@ -253,6 +273,115 @@ export async function purchaseOrderRoutes(
         );
       } catch (error) {
         return mapRepositoryError(error);
+      }
+    },
+  );
+
+  app.delete<{ Params: { id: string }; Body: unknown }>(
+    "/:id/test",
+    {
+      preHandler: [
+        options.guards.authenticate,
+        options.guards.requirePermission("system.admin"),
+        options.guards.requireCsrf,
+      ],
+      schema: { params: idParamsSchema },
+    },
+    async (request) => {
+      const deletionActor = actor(request);
+      const input = parse(deleteTestPurchaseOrderSchema, request.body);
+      let staged:
+        | Awaited<ReturnType<SourceFileStorage["stageDeletion"]>>
+        | undefined;
+      let databaseDeleted = false;
+      try {
+        const plan = await options.deletionRepository.prepare(
+          request.params.id,
+          {
+            expectedRowVersion: input.rowVersion,
+            confirmationPoNumber: input.confirmationPoNumber,
+          },
+        );
+        if (plan.storageKeys.length > 0) {
+          if (!options.storage) {
+            throw new ApplicationError({
+              code: "CONFLICT",
+              message: "文件存储当前不可用，不能安全删除测试 PO。",
+              statusCode: 409,
+            });
+          }
+          staged = await options.storage.stageDeletion(plan.storageKeys);
+        }
+        const result = await options.deletionRepository.deletePrepared(
+          plan,
+          {
+            expectedRowVersion: input.rowVersion,
+            confirmationPoNumber: input.confirmationPoNumber,
+            reason: input.reason,
+          },
+          deletionActor,
+        );
+        databaseDeleted = true;
+        if (staged && options.storage) {
+          await options.storage.commitDeletion(staged);
+        }
+        return result;
+      } catch (error) {
+        if (staged && options.storage && !databaseDeleted) {
+          await options.storage.rollbackDeletion(staged).catch(() => undefined);
+        }
+        if (!databaseDeleted) {
+          await options.deletionRepository
+            .recordFailure(
+              request.params.id,
+              deletionActor,
+              input.reason,
+              error instanceof Error ? error.constructor.name : "unknown_error",
+            )
+            .catch(() => undefined);
+        }
+        if (
+          error instanceof TestPurchaseOrderNotFoundError ||
+          error instanceof PurchaseOrderNotFoundError
+        ) {
+          throw new ApplicationError({
+            code: "NOT_FOUND",
+            message: "PO 不存在。",
+            statusCode: 404,
+          });
+        }
+        if (error instanceof FormalPurchaseOrderDeletionError) {
+          throw new ApplicationError({
+            code: "CONFLICT",
+            message: "正式 PO 禁止删除，只能删除明确标记为测试的 PO。",
+            statusCode: 409,
+          });
+        }
+        if (error instanceof TestPurchaseOrderConfirmationError) {
+          throw invalidRequest("输入的 PO 号与待删除 PO 不一致。");
+        }
+        if (
+          error instanceof TestPurchaseOrderDeletionConflictError ||
+          error instanceof SharedTestPurchaseOrderResourceError
+        ) {
+          throw new ApplicationError({
+            code: "CONFLICT",
+            message:
+              error instanceof SharedTestPurchaseOrderResourceError
+                ? "该测试 PO 与其他 PO 共用文件或导出批次，不能直接删除。"
+                : "PO 已被其他用户更新，请刷新后重试。",
+            statusCode: 409,
+          });
+        }
+        if (databaseDeleted) {
+          throw new ApplicationError({
+            code: "CONFLICT",
+            message:
+              "测试 PO 数据已删除，但物理文件清理未完成，请管理员检查存储回收区。",
+            statusCode: 500,
+          });
+        }
+        throw error;
       }
     },
   );

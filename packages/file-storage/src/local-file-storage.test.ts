@@ -160,6 +160,35 @@ describe("LocalFileStorage", () => {
     ).rejects.toBeInstanceOf(SourceFileTooLargeError);
   });
 
+  it("stages destructive deletion so it can be rolled back or committed", async () => {
+    const first = await storage.storeSourceFile({
+      stream: Readable.from(pdf),
+      originalName: "stage.pdf",
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+    });
+    const rollback = await storage.stageDeletion([first.storageKey]);
+    await expect(async () => {
+      for await (const _chunk of storage.open(first.storageKey)) {
+        // staged files are no longer available at their original key
+      }
+    }).rejects.toMatchObject({ code: "ENOENT" });
+    await storage.rollbackDeletion(rollback);
+    const restored: Buffer[] = [];
+    for await (const chunk of storage.open(first.storageKey)) {
+      restored.push(Buffer.from(chunk));
+    }
+    expect(Buffer.concat(restored)).toEqual(pdf);
+
+    const commit = await storage.stageDeletion([first.storageKey]);
+    await storage.commitDeletion(commit);
+    await expect(async () => {
+      for await (const _chunk of storage.open(first.storageKey)) {
+        // committed files remain deleted
+      }
+    }).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("removes old source files that have no database owner", async () => {
     const known = await storage.storeSourceFile({
       stream: Readable.from(pdf),

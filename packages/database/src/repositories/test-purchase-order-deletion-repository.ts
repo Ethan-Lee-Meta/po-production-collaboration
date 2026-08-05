@@ -25,7 +25,7 @@ export interface TestPurchaseOrderDeletionPlan {
   storageKeys: string[];
 }
 
-interface PurchaseOrderRow {
+interface PurchaseOrderRow extends Record<string, unknown> {
   id: string;
   customerId: string;
   poNumber: string;
@@ -34,12 +34,12 @@ interface PurchaseOrderRow {
   extraData: unknown;
 }
 
-interface ResourceRow {
+interface ResourceRow extends Record<string, unknown> {
   id: string;
   storageKey: string;
 }
 
-interface IdRow {
+interface IdRow extends Record<string, unknown> {
   id: string;
 }
 
@@ -143,7 +143,9 @@ export class TestPurchaseOrderDeletionRepository {
       where purchase_order_id = ${id}
     `);
 
-    const storageKeys = new Set(sourceFiles.map(({ storageKey }) => storageKey));
+    const storageKeys = new Set(
+      sourceFiles.map(({ storageKey }) => storageKey),
+    );
     for (const batch of generationBatches) {
       const shared = await this.database.execute<IdRow>(sql`
         select purchase_order_id as id

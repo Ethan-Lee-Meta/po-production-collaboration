@@ -12,6 +12,7 @@ import {
   type ImportRepository,
   ImportReviewMismatchError,
   ImportReviewStateError,
+  ImportTestFlagForbiddenError,
   type PurchaseOrderRepository,
   SourceFileNotFoundError,
   WorkflowAlreadyActivatedError,
@@ -79,6 +80,8 @@ function actor(request: FastifyRequest) {
     requestId: request.id,
     sourceClient:
       request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
+    isAdmin:
+      request.authContext?.user.permissions.includes("system.admin") ?? false,
   };
 }
 
@@ -224,6 +227,13 @@ function mapReviewError(error: unknown): never {
       "CONFLICT",
       "PO 已被其他操作更新，请刷新后重试。",
       409,
+    );
+  }
+  if (error instanceof ImportTestFlagForbiddenError) {
+    throw applicationError(
+      "FORBIDDEN",
+      "只有管理员可以将 PO 标记为测试 PO。",
+      403,
     );
   }
   throw error;

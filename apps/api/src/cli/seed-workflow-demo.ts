@@ -201,7 +201,7 @@ async function createScenario(
       orderedQuantity,
       orderDate: "2026-08-04",
       exFactoryDate: "2026-09-15",
-      extraData: { localWorkflowDemo: true, scenario: suffix },
+      extraData: { isTest: true, localWorkflowDemo: true, scenario: suffix },
     },
     actor(requiredPerson("liu-liang")),
   );

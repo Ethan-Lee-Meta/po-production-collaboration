@@ -17,6 +17,7 @@ import {
   purchaseOrderFingerprint,
   purchaseOrderSnapshot,
 } from "./purchase-order-versioning.js";
+import { isTestPurchaseOrderExtraData } from "./test-purchase-order-deletion-repository.js";
 import { TranslationRepository } from "./translation-repository.js";
 
 export class DuplicateSourceFileError extends Error {
@@ -34,6 +35,7 @@ export class ImportMixedCustomerError extends Error {}
 export class ImportCustomerMismatchError extends Error {}
 export class ImportCancelledPurchaseOrderError extends Error {}
 export class ImportPurchaseOrderConflictError extends Error {}
+export class ImportTestFlagForbiddenError extends Error {}
 
 export interface QueueSourceFileInput {
   customerId?: string | undefined;
@@ -49,6 +51,7 @@ export interface ImportActor {
   id: string;
   requestId: string;
   sourceClient: string;
+  isAdmin?: boolean;
 }
 
 export interface AcceptImportReviewInput {
@@ -360,6 +363,14 @@ export class ImportRepository {
     input: AcceptImportReviewInput,
     actor: ImportActor,
   ) {
+    if (
+      !actor.isAdmin &&
+      input.drafts.some((draft) =>
+        isTestPurchaseOrderExtraData(draft.extraData),
+      )
+    ) {
+      throw new ImportTestFlagForbiddenError();
+    }
     const translatedInput: AcceptImportReviewInput = {
       ...input,
       drafts: await this.translations.translateDrafts(input.drafts),

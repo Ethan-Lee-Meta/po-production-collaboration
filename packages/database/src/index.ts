@@ -9,6 +9,7 @@ export * from "./repositories/job-repository.js";
 export * from "./repositories/progress-repository.js";
 export * from "./repositories/purchase-order-repository.js";
 export * from "./repositories/translation-repository.js";
+export * from "./repositories/test-purchase-order-deletion-repository.js";
 export * from "./repositories/workflow-repository.js";
 export * as schema from "./schema/index.js";
 export * from "./seeds/customers.js";

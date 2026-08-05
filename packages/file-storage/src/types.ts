@@ -19,11 +19,24 @@ export interface StoredSourceFile {
   created: boolean;
 }
 
+export interface StagedStorageDeletionEntry {
+  originalKey: string;
+  stagedKey: string;
+}
+
+export interface StagedStorageDeletion {
+  operationId: string;
+  entries: StagedStorageDeletionEntry[];
+}
+
 export interface SourceFileStorage {
   initialize(): Promise<void>;
   storeSourceFile(input: StoreSourceFileInput): Promise<StoredSourceFile>;
   open(storageKey: string): Readable;
   delete(storageKey: string): Promise<void>;
+  stageDeletion(storageKeys: readonly string[]): Promise<StagedStorageDeletion>;
+  rollbackDeletion(stage: StagedStorageDeletion): Promise<void>;
+  commitDeletion(stage: StagedStorageDeletion): Promise<void>;
   cleanupTemporaryFiles(olderThan: Date): Promise<number>;
   cleanupOrphanedSourceFiles(
     knownStorageKeys: ReadonlySet<string>,

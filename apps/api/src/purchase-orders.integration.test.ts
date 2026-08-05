@@ -255,6 +255,59 @@ describeWithDatabase("customer and PO API", () => {
     expect(audit?.action).toBe("purchase_order.cancelled");
   });
 
+  it("allows only an administrator to permanently delete an explicitly marked test PO", async () => {
+    const formal = await createPo({ poNumber: "PO-FORMAL" });
+    const formalDelete = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/purchase-orders/${formal.json().id}/test`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        rowVersion: 1,
+        confirmationPoNumber: "PO-FORMAL",
+        reason: "不应删除正式订单",
+      },
+    });
+    expect(formalDelete.statusCode).toBe(409);
+
+    const testPo = await createPo({
+      poNumber: "PO-TEST-DELETE",
+      extraData: { isTest: true },
+    });
+    const id = testPo.json().id as string;
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/purchase-orders/${id}/test`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        rowVersion: 1,
+        confirmationPoNumber: "PO-TEST-DELETE",
+        reason: "清理自动化测试数据",
+      },
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toMatchObject({
+      deleted: true,
+      poNumber: "PO-TEST-DELETE",
+    });
+
+    const missing = await app.inject({
+      method: "GET",
+      url: `/api/v1/purchase-orders/${id}`,
+      headers: { cookie: auth.cookie },
+    });
+    expect(missing.statusCode).toBe(404);
+    const deletionAudit = await connection.db
+      .select()
+      .from(schema.auditEvents)
+      .where(eq(schema.auditEvents.action, "test_purchase_order.deleted"));
+    expect(deletionAudit).toHaveLength(1);
+    expect(deletionAudit[0]).toMatchObject({
+      entityId: id,
+      purchaseOrderId: null,
+      actorId: expect.any(String),
+    });
+  });
+
   it("paginates without repeating PO records", async () => {
     await createPo({ poNumber: "PO-1" });
     await createPo({ poNumber: "PO-2" });

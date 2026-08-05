@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm";
 
 import type { Database } from "../client.js";
+import { isTestPurchaseOrderExtraData } from "./test-purchase-order-deletion-repository.js";
 import { auditEvents } from "../schema/audit.js";
 import { customers } from "../schema/customers.js";
 import {
@@ -28,6 +29,7 @@ export class PurchaseOrderConflictError extends Error {}
 export class PurchaseOrderCancelledError extends Error {}
 export class CustomerNotFoundError extends Error {}
 export class PurchaseOrderMutationEmptyError extends Error {}
+export class PurchaseOrderTestFlagForbiddenError extends Error {}
 
 export interface CreatePurchaseOrderRecord {
   customerId: string;
@@ -218,8 +220,16 @@ export class PurchaseOrderRepository {
 
   async create(
     input: CreatePurchaseOrderRecord,
-    actor: { id: string; requestId: string; sourceClient: string },
+    actor: {
+      id: string;
+      requestId: string;
+      sourceClient: string;
+      isAdmin?: boolean;
+    },
   ) {
+    if (isTestPurchaseOrderExtraData(input.extraData) && !actor.isAdmin) {
+      throw new PurchaseOrderTestFlagForbiddenError();
+    }
     let id: string;
     try {
       id = await this.database.transaction(async (transaction) => {
@@ -290,7 +300,12 @@ export class PurchaseOrderRepository {
   async mutate(
     id: string,
     input: PurchaseOrderMutationRecord,
-    actor: { id: string; requestId: string; sourceClient: string },
+    actor: {
+      id: string;
+      requestId: string;
+      sourceClient: string;
+      isAdmin?: boolean;
+    },
   ) {
     const { rowVersion, reason, ...changes } = input;
     if (Object.keys(changes).length === 0) {
@@ -308,6 +323,14 @@ export class PurchaseOrderRepository {
       }
       if (current.state === "cancelled") {
         throw new PurchaseOrderCancelledError();
+      }
+      if (
+        changes.extraData !== undefined &&
+        isTestPurchaseOrderExtraData(current.extraData) !==
+          isTestPurchaseOrderExtraData(changes.extraData) &&
+        !actor.isAdmin
+      ) {
+        throw new PurchaseOrderTestFlagForbiddenError();
       }
       if (current.rowVersion !== rowVersion) {
         throw new PurchaseOrderConflictError();
@@ -363,7 +386,12 @@ export class PurchaseOrderRepository {
   async cancel(
     id: string,
     input: { rowVersion: number; reason: string },
-    actor: { id: string; requestId: string; sourceClient: string },
+    actor: {
+      id: string;
+      requestId: string;
+      sourceClient: string;
+      isAdmin?: boolean;
+    },
   ) {
     await this.database.transaction(async (transaction) => {
       const [current] = await transaction
