@@ -76,7 +76,9 @@
   min-height: 150px;
   padding: 20px;
   text-align: left;
-  transition: transform 160ms ease, box-shadow 160ms ease;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .admin-metrics button:hover {

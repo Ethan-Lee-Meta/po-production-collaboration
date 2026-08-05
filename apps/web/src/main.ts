@@ -1,3 +1,4 @@
+import { renderAdminPage } from "./admin-page.js";
 import { ApiError, api } from "./api.js";
 import {
   buildQuery,
@@ -87,9 +88,7 @@ function isTestPurchaseOrder(po: PurchaseOrder): boolean {
   );
 }
 
-function icon(
-  name: "overview" | "purchase-orders" | "progress" | "imports" | "documents",
-): string {
+function icon(name: RouteKey): string {
   const paths = {
     overview:
       '<path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/>',
@@ -101,6 +100,8 @@ function icon(
       '<path d="M11 3h2v10l3-3 1.4 1.4L12 16.8l-5.4-5.4L8 10l3 3V3ZM4 19h16v2H4v-2Z"/>',
     documents:
       '<path d="M6 3h9l4 4v14H6V3Zm8 2v4h3l-3-4ZM9 13h7v-2H9v2Zm0 4h7v-2H9v2Z"/>',
+    admin:
+      '<path d="M12 2a3 3 0 0 1 3 3v1.1a7.2 7.2 0 0 1 1.7 1l1-.6a3 3 0 0 1 4.1 1.1 3 3 0 0 1-1.1 4.1l-1 .6c.1.6.1 1.3 0 1.9l1 .6a3 3 0 0 1 1.1 4.1 3 3 0 0 1-4.1 1.1l-1-.6a7.2 7.2 0 0 1-1.7 1V21a3 3 0 0 1-6 0v-1.1a7.2 7.2 0 0 1-1.7-1l-1 .6a3 3 0 0 1-4.1-1.1 3 3 0 0 1 1.1-4.1l1-.6a7.8 7.8 0 0 1 0-1.9l-1-.6A3 3 0 0 1 2.2 7a3 3 0 0 1 4.1-1.1l1 .6a7.2 7.2 0 0 1 1.7-1V5a3 3 0 0 1 3-3Zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/>',
   };
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
 }
@@ -2390,6 +2391,14 @@ async function renderRoute(): Promise<void> {
         break;
       case "documents":
         await renderDocuments();
+        break;
+      case "admin":
+        await renderAdminPage({
+          customers: state.customers,
+          root: workspace(),
+          session: state.session,
+          toast,
+        });
         break;
     }
   } catch (error) {

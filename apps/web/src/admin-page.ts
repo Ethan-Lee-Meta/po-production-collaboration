@@ -51,7 +51,10 @@ function isTestPurchaseOrder(po: PurchaseOrder): boolean {
   );
 }
 
-function customerLabel(customerId: string | null, customers: Customer[]): string {
+function customerLabel(
+  customerId: string | null,
+  customers: Customer[],
+): string {
   if (!customerId) return "我方主体";
   const customer = customers.find(({ id }) => id === customerId);
   return customer
@@ -148,10 +151,7 @@ function tabButton(tab: AdminTab, active: AdminTab, label: string): string {
   return `<button type="button" data-admin-tab="${tab}" class="${tab === active ? "active" : ""}">${label}</button>`;
 }
 
-function overviewMarkup(
-  data: AdminData,
-  customers: Customer[],
-): string {
+function overviewMarkup(data: AdminData, customers: Customer[]): string {
   const testPos = data.purchaseOrders.filter(isTestPurchaseOrder);
   const missingProfiles = customers.filter(
     (customer) =>
@@ -183,7 +183,8 @@ function testPosMarkup(data: AdminData): string {
   }
   return `<section class="admin-panel"><header><div><p class="section-code">TEST DATA</p><h2>测试 PO 管理</h2></div><small>当前批次读取前 100 张 PO；全量分页将在阶段 3 接通。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户</th><th>PO / 批号</th><th>款号 / 颜色</th><th>数量</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody>${items
     .map(
-      (po) => `<tr><td><b>${escapeHtml(po.customerCode)}</b><br /><small>${escapeHtml(po.customerName)}</small></td><td><b>${escapeHtml(po.poNumber)}</b><br /><small>${escapeHtml(po.batchNumber)}</small></td><td>${escapeHtml(po.customerStyle)}<br /><small>${escapeHtml(po.colorZh || po.colorOriginal || "—")}</small></td><td>${formatQuantity(po.orderedQuantity)}</td><td>${poStateLabel(po.state)}</td><td>${formatDateTime(po.updatedAt)}</td><td><button type="button" class="button button-danger" data-delete-test-po="${po.id}">删除测试 PO</button></td></tr>`,
+      (po) =>
+        `<tr><td><b>${escapeHtml(po.customerCode)}</b><br /><small>${escapeHtml(po.customerName)}</small></td><td><b>${escapeHtml(po.poNumber)}</b><br /><small>${escapeHtml(po.batchNumber)}</small></td><td>${escapeHtml(po.customerStyle)}<br /><small>${escapeHtml(po.colorZh || po.colorOriginal || "—")}</small></td><td>${formatQuantity(po.orderedQuantity)}</td><td>${poStateLabel[po.state]}</td><td>${formatDateTime(po.updatedAt)}</td><td><button type="button" class="button button-danger" data-delete-test-po="${po.id}">删除测试 PO</button></td></tr>`,
     )
     .join("")}</tbody></table></div></section>`;
 }
@@ -218,7 +219,8 @@ function profilesMarkup(
   const rows = data.tradeProfiles.length
     ? data.tradeProfiles
         .map(
-          (profile) => `<tr><td>${profileKindLabel(profile.kind)}</td><td><b>${escapeHtml(profile.data.legalName)}</b><br /><small>${escapeHtml(customerLabel(profile.customerId, customers))}</small></td><td>${escapeHtml(profile.data.countryCode)}</td><td>${escapeHtml(profile.data.defaultCurrency ?? "—")}</td><td>${profile.active ? "启用" : "停用"}</td><td>${formatDate(profile.updatedAt)}</td><td><button type="button" class="button button-secondary" data-edit-profile="${profile.id}">编辑</button></td></tr>`,
+          (profile) =>
+            `<tr><td>${profileKindLabel(profile.kind)}</td><td><b>${escapeHtml(profile.data.legalName)}</b><br /><small>${escapeHtml(customerLabel(profile.customerId, customers))}</small></td><td>${escapeHtml(profile.data.countryCode)}</td><td>${escapeHtml(profile.data.defaultCurrency ?? "—")}</td><td>${profile.active ? "启用" : "停用"}</td><td>${formatDate(profile.updatedAt)}</td><td><button type="button" class="button button-secondary" data-edit-profile="${profile.id}">编辑</button></td></tr>`,
         )
         .join("")
     : '<tr><td colspan="7">尚未建立主体资料。</td></tr>';
@@ -229,10 +231,14 @@ function profilesMarkup(
     </section>`;
 }
 
-function customersMarkup(customers: Customer[], profiles: TradeProfile[]): string {
+function customersMarkup(
+  customers: Customer[],
+  profiles: TradeProfile[],
+): string {
   return `<section class="admin-panel"><header><div><p class="section-code">CUSTOMER MASTER DATA</p><h2>客户资料</h2></div><small>本批次先接通集中查看；启停与编辑接口将在本阶段下一批提交中补齐。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户代码</th><th>客户名称</th><th>别名</th><th>默认币种</th><th>主体资料</th><th>状态</th></tr></thead><tbody>${customers
     .map(
-      (customer) => `<tr><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${profiles.filter(({ customerId }) => customerId === customer.id).length} 条</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td></tr>`,
+      (customer) =>
+        `<tr><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${profiles.filter(({ customerId }) => customerId === customer.id).length} 条</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td></tr>`,
     )
     .join("")}</tbody></table></div></section>`;
 }
@@ -264,7 +270,8 @@ export async function renderAdminPage({
   const render = (): void => {
     let content = overviewMarkup(data, customers);
     if (activeTab === "translations") {
-      content = '<section class="admin-translation-frame"><header><div><p class="section-code">TRANSLATION DICTIONARY</p><h2>中英文对照</h2></div><a class="button button-secondary" href="/translations.html" target="_blank" rel="noreferrer">在新窗口打开</a></header><iframe src="/translations.html" title="中英文翻译词库"></iframe></section>';
+      content =
+        '<section class="admin-translation-frame"><header><div><p class="section-code">TRANSLATION DICTIONARY</p><h2>中英文对照</h2></div><a class="button button-secondary" href="/translations.html" target="_blank" rel="noreferrer">在新窗口打开</a></header><iframe src="/translations.html" title="中英文翻译词库"></iframe></section>';
     } else if (activeTab === "test-pos") {
       content = testPosMarkup(data);
     } else if (activeTab === "special-process") {
@@ -356,12 +363,14 @@ export async function renderAdminPage({
         }
       });
 
-    root.querySelectorAll<HTMLElement>("[data-new-profile]").forEach((button) => {
-      button.addEventListener("click", () => {
-        editingProfileId = null;
-        render();
+    root
+      .querySelectorAll<HTMLElement>("[data-new-profile]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          editingProfileId = null;
+          render();
+        });
       });
-    });
     root
       .querySelectorAll<HTMLElement>("[data-edit-profile]")
       .forEach((button) => {
