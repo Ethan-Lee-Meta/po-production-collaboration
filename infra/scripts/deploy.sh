@@ -13,14 +13,67 @@ environment_file=/etc/po-flow/compose.env
 nginx_config_source="$release_directory/infra/nginx/po-flow.conf"
 nginx_config_target=/etc/nginx/sites-available/po-flow
 web_directory="$release_directory/apps/web/dist"
+web_verifier="$release_directory/infra/scripts/verify-web-artifacts.sh"
+release_sha=${RELEASE_SHA:-$(basename "$release_directory")}
 
-if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$nginx_config_source" ]]; then
-  echo "Release or environment configuration is missing." >&2
+if [[ ! "$release_sha" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+  echo "Release revision must be a 7-40 character Git commit SHA: $release_sha" >&2
+  exit 64
+fi
+release_sha=${release_sha,,}
+
+if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$nginx_config_source" || ! -f "$web_verifier" ]]; then
+  echo "Release, verification script, or environment configuration is missing." >&2
   exit 66
 fi
 
+current_release=$(readlink -f /srv/po-flow/current 2>/dev/null || true)
+current_api=$(
+  docker ps \
+    --filter label=com.docker.compose.project=po-flow \
+    --filter label=com.docker.compose.service=api \
+    --format '{{.Image}} (container {{.ID}})' \
+    | head -n 1
+)
+
+cat <<EOF
+Deployment plan
+  target release: $release_directory
+  target revision: $release_sha
+  target image:   $image_tag
+  current release: ${current_release:-none}
+  current API:     ${current_api:-none}
+  rollback target: ${current_release:-none}
+EOF
+
 # Nginx only needs directory traversal; release contents keep their archive modes.
 chmod o+x "$release_directory"
+
+revision_matches() {
+  local left=${1,,}
+  local right=${2,,}
+  [[ "$left" == "$right" || "$left" == "$right"* || "$right" == "$left"* ]]
+}
+
+image_revision() {
+  docker image inspect \
+    --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+    "$1"
+}
+
+verify_image_identity() {
+  local revision
+  revision=$(image_revision "$image_tag")
+  if [[ -z "$revision" || "$revision" == "<no value>" ]]; then
+    echo "Deployment image has no Git revision label: $image_tag" >&2
+    return 1
+  fi
+  if ! revision_matches "$revision" "$release_sha"; then
+    echo "Image revision $revision does not match release revision $release_sha." >&2
+    return 1
+  fi
+  echo "Image identity verified: $(docker image inspect --format '{{.Id}}' "$image_tag") @ $revision"
+}
 
 install_nginx_config() {
   local backup_file
@@ -48,6 +101,8 @@ install_nginx_config() {
 
 extract_web_client() {
   local container_id
+  local revision
+  revision=$(image_revision "$image_tag")
   container_id=$(docker create "$image_tag")
   rm -rf "$web_directory"
   mkdir -p "$web_directory"
@@ -56,19 +111,48 @@ extract_web_client() {
     return 1
   fi
   docker rm -f "$container_id" >/dev/null
-  if [[ ! -f "$web_directory/index.html" || ! -f "$web_directory/assets/main.js" ]]; then
-    echo "Deployment image does not contain the production web client." >&2
-    return 1
-  fi
+  bash "$web_verifier" "$web_directory" "$revision"
   find "$web_directory" -type d -exec chmod 0755 {} +
   find "$web_directory" -type f -exec chmod 0644 {} +
 }
 
+verify_public_web() {
+  local index_body
+  local translation_body
+  local release_body
+  local missing_status
+
+  for attempt in $(seq 1 20); do
+    if index_body=$(curl --fail --silent http://127.0.0.1/); then
+      break
+    fi
+    sleep 1
+  done
+  translation_body=$(curl --fail --silent http://127.0.0.1/translations.html)
+  release_body=$(curl --fail --silent http://127.0.0.1/release.json)
+  missing_status=$(
+    curl --silent --output /dev/null --write-out '%{http_code}' \
+      http://127.0.0.1/assets/definitely-missing.js
+  )
+
+  grep -Fq 'id="app"' <<<"$index_body"
+  grep -Fq 'id="translation-app"' <<<"$translation_body"
+  grep -Fq '"commit"' <<<"$release_body"
+  if [[ "$missing_status" != "404" ]]; then
+    echo "Missing static assets must return 404, received $missing_status." >&2
+    return 1
+  fi
+  echo "Public web smoke test passed for main and translation pages."
+}
+
 export APP_IMAGE="$image_tag"
+export RELEASE_SHA="$release_sha"
 if ! docker image inspect "$image_tag" >/dev/null 2>&1; then
   docker compose --env-file "$environment_file" -f "$compose_file" build api
 fi
+verify_image_identity
 extract_web_client
+
 docker compose --env-file "$environment_file" -f "$compose_file" up -d postgres
 if [[ -n "${ADMIN_PASSWORD:-}" ]]; then
   docker compose --env-file "$environment_file" -f "$compose_file" run --rm \
@@ -87,7 +171,12 @@ for attempt in $(seq 1 30); do
     fi
     ln -sfn "$release_directory" /srv/po-flow/current
     install_nginx_config
-    echo "Deployment healthy: $image_tag"
+    verify_public_web
+    echo "Deployment healthy"
+    echo "  release:  $release_directory"
+    echo "  revision: $(image_revision "$image_tag")"
+    echo "  image:     $(docker image inspect --format '{{.Id}}' "$image_tag")"
+    echo "  rollback:  ${current_release:-none}"
     exit 0
   fi
   sleep 2
