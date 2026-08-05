@@ -1,0 +1,182 @@
+name: Finalize phase 2 special-process audit
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-2
+    paths:
+      - .github/workflows/finalize-phase2-special-process-audit.yml
+
+permissions:
+  contents: write
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-2
+          fetch-depth: 0
+
+      - name: Apply final audit changes
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          repository_path = Path("packages/database/src/repositories/workflow-repository.ts")
+          repository = repository_path.read_text(encoding="utf-8")
+          repository = repository.replace("  V3_RESPONSIBILITIES,\n", "", 1)
+          old_timestamp = "updatedAt: isInitial ? now : null,"
+          if old_timestamp not in repository:
+              raise SystemExit("Status timestamp marker missing")
+          repository = repository.replace(
+              old_timestamp,
+              "updatedAt: isInitial ? now : undefined,",
+              1,
+          )
+          repository_path.write_text(repository, encoding="utf-8", newline="")
+
+          admin_path = Path("apps/web/src/admin-page.ts")
+          admin = admin_path.read_text(encoding="utf-8")
+          current = '<p>当前负责人：<b>${escapeHtml(data.specialProcess.delegate?.displayName ?? "尚未分配")}</b></p>'
+          if current not in admin:
+              raise SystemExit("Special-process delegate paragraph missing")
+          admin = admin.replace(
+              current,
+              current
+              + '\n        <p>最近修改：<b>${formatDateTime(data.specialProcess.delegate?.updatedAt)}</b></p>'
+              + '\n        <p>负责人变更会写入审计记录；管理员的特殊工序决定权始终保留。</p>',
+              1,
+          )
+          admin_path.write_text(admin, encoding="utf-8", newline="")
+
+          index_path = Path("apps/web/index.html")
+          index = index_path.read_text(encoding="utf-8")
+          legacy_script = '    <script type="module" src="/assets/translations-link.js"></script>\n'
+          if legacy_script in index:
+              index = index.replace(legacy_script, "", 1)
+          index_path.write_text(index, encoding="utf-8", newline="")
+
+          test_path = Path("packages/database/src/repositories/workflow-repository.integration.test.ts")
+          test_text = test_path.read_text(encoding="utf-8")
+          old_contract_import = 'import { V3_RESPONSIBILITIES } from "@po-flow/contracts";'
+          if old_contract_import not in test_text:
+              raise SystemExit("Workflow test contract import missing")
+          test_text = test_text.replace(
+              old_contract_import,
+              '''import {
+                SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+                V3_RESPONSIBILITIES,
+              } from "@po-flow/contracts";''',
+              1,
+          )
+          schema_marker = "import {\n  customers,"
+          if schema_marker not in test_text:
+              raise SystemExit("Workflow test schema import marker missing")
+          test_text = test_text.replace(
+              schema_marker,
+              "import {\n  auditEvents,\n  customers,",
+              1,
+          )
+          test_marker = '  it("activates the complete V3 snapshot and releases the first real task", async () => {'
+          if test_marker not in test_text:
+              raise SystemExit("Workflow activation test marker missing")
+          audit_test = '''  it("audits special-process delegate changes", async () => {
+                const delegateId = people.get("liu_liang");
+                if (!delegateId) throw new Error("Expected delegate user");
+                const auditActor = actor();
+
+                const assignment = await repository.assignResponsibility({
+                  audit: auditActor,
+                  reason: "后台管理更新特殊工序负责人",
+                  responsibilityKey: SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+                  roleKey: "special_process_delegate",
+                  updatedBy: auditActor.id,
+                  userId: delegateId,
+                  variant: "default",
+                });
+                if (!assignment) throw new Error("Expected responsibility assignment");
+
+                await expect(repository.specialProcessDelegate()).resolves.toMatchObject({
+                  userId: delegateId,
+                });
+                await expect(
+                  connection.db
+                    .select({ action: auditEvents.action, reason: auditEvents.reason })
+                    .from(auditEvents)
+                    .where(eq(auditEvents.entityId, assignment.id)),
+                ).resolves.toEqual([
+                  {
+                    action: "workflow.responsibility-assigned",
+                    reason: "后台管理更新特殊工序负责人",
+                  },
+                ]);
+              });
+
+          '''
+          test_text = test_text.replace(test_marker, audit_test + test_marker, 1)
+          test_path.write_text(test_text, encoding="utf-8", newline="")
+          PY
+
+      - name: Set up workspace
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.18.0 --activate
+          pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            apps/api/src/routes/progress.ts \
+            apps/web/index.html \
+            apps/web/src/admin-page.ts \
+            packages/database/src/repositories/workflow-repository.ts \
+            packages/database/src/repositories/workflow-repository.integration.test.ts
+
+      - name: Typecheck database
+        run: pnpm --filter @po-flow/database typecheck
+
+      - name: Typecheck API and web
+        run: |
+          pnpm --filter @po-flow/api typecheck
+          pnpm --filter @po-flow/web typecheck
+
+      - name: Run workflow repository integration test
+        run: pnpm --filter @po-flow/database exec vitest run src/repositories/workflow-repository.integration.test.ts
+
+      - name: Run full workspace check
+        run: pnpm check
+
+      - name: Remove temporary workflows
+        run: |
+          find .github/workflows -maxdepth 1 -type f \
+            \( -name 'apply-phase2-special-process-audit*.yml' \
+               -o -name 'finalize-phase2-special-process-audit.yml' \) \
+            -delete
+
+      - name: Commit validated audit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: audit special-process delegate changes"
+          git push origin HEAD:codex/integration-hardening-phase-2
