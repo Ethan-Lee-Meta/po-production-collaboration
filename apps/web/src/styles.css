@@ -3236,3 +3236,37 @@ svg {
     transition-duration: 0.01ms !important;
   }
 }
+
+.test-po-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.35rem;
+  padding: 0.08rem 0.42rem;
+  border: 1px solid #b66a18;
+  border-radius: 999px;
+  background: #fff5e6;
+  color: #8a4900;
+  font-size: 0.7rem;
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.test-po-option {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid #d7b27b;
+  background: #fffaf1;
+}
+
+.test-po-option input[type="checkbox"] {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.test-po-option small {
+  color: #72532b;
+}

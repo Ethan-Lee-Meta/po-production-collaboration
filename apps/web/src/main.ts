@@ -81,6 +81,12 @@ function hasPermission(permission: string): boolean {
   return state.session?.user.permissions.includes(permission) ?? false;
 }
 
+function isTestPurchaseOrder(po: PurchaseOrder): boolean {
+  return (
+    po.extraData?.isTest === true || po.extraData?.localWorkflowDemo === true
+  );
+}
+
 function icon(
   name: "overview" | "purchase-orders" | "progress" | "imports" | "documents",
 ): string {
@@ -386,7 +392,7 @@ function poRows(items: PurchaseOrder[]): string {
     return '<div class="empty-state table-empty"><b>没有符合条件的 PO</b><span>修改筛选条件，或导入/新建一张 PO。</span></div>';
   return `<div class="data-table po-table" role="table">
     <div class="table-head" role="row"><span>图片</span><span>客户 / PO</span><span>款号与颜色</span><span>目的地</span><span>数量</span><span>出货日期</span><span>状态</span><span></span></div>
-    ${items.map((po) => `<button class="table-row" role="row" data-action="po-detail" data-id="${po.id}"><span>${poImagePlaceholder("small")}</span><span><i class="customer-stamp">${escapeHtml(po.customerCode)}</i><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)}</small></span><span><b>${escapeHtml(po.customerStyle)}</b><small>${escapeHtml(po.descriptionZh)} · ${escapeHtml(po.colorZh)}</small></span><span>${escapeHtml(po.destinationCountry)}</span><span><b>${formatQuantity(po.orderedQuantity)}</b><small> 件</small></span><span class="${daysUntil(po.exFactoryDate) < 0 && po.state === "active" ? "overdue" : ""}">${formatDate(po.exFactoryDate)}</span><span><i class="status state-${po.state}">${poStateLabel[po.state]}</i></span><span class="row-arrow">→</span></button>`).join("")}
+    ${items.map((po) => `<button class="table-row" role="row" data-action="po-detail" data-id="${po.id}"><span>${poImagePlaceholder("small")}</span><span><i class="customer-stamp">${escapeHtml(po.customerCode)}</i><b>${escapeHtml(po.poNumber)}${isTestPurchaseOrder(po) ? ' <i class="test-po-badge">测试</i>' : ""}</b><small>${escapeHtml(po.batchNumber)}</small></span><span><b>${escapeHtml(po.customerStyle)}</b><small>${escapeHtml(po.descriptionZh)} · ${escapeHtml(po.colorZh)}</small></span><span>${escapeHtml(po.destinationCountry)}</span><span><b>${formatQuantity(po.orderedQuantity)}</b><small> 件</small></span><span class="${daysUntil(po.exFactoryDate) < 0 && po.state === "active" ? "overdue" : ""}">${formatDate(po.exFactoryDate)}</span><span><i class="status state-${po.state}">${poStateLabel[po.state]}</i></span><span class="row-arrow">→</span></button>`).join("")}
   </div>`;
 }
 
@@ -467,8 +473,10 @@ async function showPurchaseOrder(id: string): Promise<void> {
     const drawer = root.querySelector<HTMLElement>(".drawer");
     if (!drawer) return;
     const canWritePo = hasPermission("po.write");
+    const canDeleteTestPo =
+      hasPermission("system.admin") && isTestPurchaseOrder(po);
     drawer.innerHTML = `
-      <header class="drawer-head"><div><p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.customerName)}</p><h2>${escapeHtml(po.poNumber)}</h2><span>${escapeHtml(po.batchNumber)} · ${poStateLabel[po.state]}</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header>
+      <header class="drawer-head"><div><p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.customerName)}</p><h2>${escapeHtml(po.poNumber)}${isTestPurchaseOrder(po) ? ' <i class="test-po-badge">测试 PO</i>' : ""}</h2><span>${escapeHtml(po.batchNumber)} · ${poStateLabel[po.state]}</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header>
       <div class="po-hero po-hero-with-image">${poImagePlaceholder("large")}<div><span>款式</span><h3>${escapeHtml(po.descriptionZh)}</h3><p>${escapeHtml(po.customerStyle)} · ${escapeHtml(po.colorZh)}</p></div></div>
       <dl class="detail-grid">
         <div><dt>订单数量</dt><dd>${formatQuantity(po.orderedQuantity)} 件</dd></div><div><dt>出货方式</dt><dd>${escapeHtml(po.freightMethodZh ?? po.freightMethodOriginal ?? "未填写")}</dd></div>
@@ -486,6 +494,7 @@ async function showPurchaseOrder(id: string): Promise<void> {
           ? `<div class="drawer-actions">
               ${["draft", "review"].includes(po.state) ? '<button class="button button-primary" data-action="activate-po">激活生产流程</button>' : ""}
               ${po.state !== "cancelled" ? '<button class="button button-secondary" data-action="edit-po">修改 PO 资料</button><button class="button button-secondary" data-action="shipping-date">修改出货日期</button><button class="button button-danger" data-action="cancel-po">取消 PO</button>' : ""}
+              ${canDeleteTestPo ? '<button class="button button-danger" data-action="delete-test-po">删除测试 PO</button>' : ""}
             </div>`
           : ""
       }
@@ -498,7 +507,7 @@ async function showPurchaseOrder(id: string): Promise<void> {
       ?.addEventListener("click", async () => {
         if (
           !window.confirm(
-            `确认激活 ${po.poNumber} 的 V3 生产流程？激活后将生成 12 个节点。`,
+            `确认激活 ${po.poNumber} 的 V3 生产流程？激活后将生成 13 个节点。`,
           )
         )
           return;
@@ -520,6 +529,9 @@ async function showPurchaseOrder(id: string): Promise<void> {
     drawer
       .querySelector("[data-action=cancel-po]")
       ?.addEventListener("click", () => showCancelPoForm(po));
+    drawer
+      .querySelector("[data-action=delete-test-po]")
+      ?.addEventListener("click", () => showDeleteTestPoForm(po));
   } catch (error) {
     closeModal();
     toast(errorMessage(error), "error");
@@ -527,6 +539,11 @@ async function showPurchaseOrder(id: string): Promise<void> {
 }
 
 function showEditPoForm(po: PurchaseOrder): void {
+  const testMarkerControl = hasPermission("system.admin")
+    ? po.extraData?.localWorkflowDemo === true
+      ? '<label class="span-2 test-po-option"><span>测试 PO</span><input type="checkbox" checked disabled /><small>本地演示 PO 固定视为测试数据。</small></label>'
+      : `<label class="span-2 test-po-option"><span>测试 PO</span><input name="isTest" type="checkbox" value="true" ${isTestPurchaseOrder(po) ? "checked" : ""} /><small>只有明确标记为测试的 PO 才能由管理员彻底删除。</small></label>`
+    : "";
   const root = modal(
     `<form class="wide-modal po-edit-modal" id="po-edit-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><div class="po-edit-heading">${poImagePlaceholder("medium")}<div><p class="section-code">EDIT PURCHASE ORDER</p><h2>修改 PO 资料</h2><span>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)} · ${escapeHtml(po.batchNumber)}</span></div></div>
       <div class="form-grid">
@@ -547,6 +564,7 @@ function showEditPoForm(po: PurchaseOrder): void {
         <label><span>中文运输方式</span><input name="freightMethodZh" value="${safeValue(po.freightMethodZh)}" maxlength="120" /></label>
         <label><span>币种</span><input name="currency" value="${safeValue(po.currency)}" maxlength="3" /></label>
         <label><span>单价</span><input name="unitPrice" type="number" min="0" step="0.0001" value="${safeValue(po.unitPrice)}" /></label>
+        ${testMarkerControl}
         <label class="span-2"><span>修改原因 *</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="例如：补充导入时缺失资料"></textarea></label>
       </div>
       <details class="po-extra-data"><summary>其他识别信息（只读）</summary><pre>${escapeHtml(JSON.stringify(po.extraData ?? {}, null, 2))}</pre></details>
@@ -587,6 +605,15 @@ function showEditPoForm(po: PurchaseOrder): void {
           orderedQuantity: Number(text("orderedQuantity")),
           orderDate: optional("orderDate"),
           exFactoryDate: optional("exFactoryDate"),
+          ...(hasPermission("system.admin") &&
+          po.extraData?.localWorkflowDemo !== true
+            ? {
+                extraData: {
+                  ...(po.extraData ?? {}),
+                  isTest: data.get("isTest") === "true",
+                },
+              }
+            : {}),
         });
         closeModal();
         toast("PO 资料已更新，并已保存为新版本。");
@@ -648,9 +675,69 @@ function showCancelPoForm(po: PurchaseOrder): void {
     });
 }
 
-function showCreatePo(): void {
+function showDeleteTestPoForm(po: PurchaseOrder): void {
+  if (!hasPermission("system.admin") || !isTestPurchaseOrder(po)) {
+    toast("只有管理员可以删除明确标记的测试 PO。", "error");
+    return;
+  }
   const root = modal(
-    `<form class="wide-modal" id="create-po-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">NEW PURCHASE ORDER</p><h2>新建 PO</h2><p>仅在原始文件无法自动识别时手工建档。客户与 PO 号创建后不能混用。</p><div class="form-grid"><label><span>客户 *</span><select name="customerId" required>${customerOptions("", "请选择客户")}</select></label><label><span>PO 号 *</span><input name="poNumber" required maxlength="100" /></label><label><span>K 批号</span><input name="batchNumber" pattern="K[0-9]+" placeholder="留空自动递增" /></label><label><span>客款号 *</span><input name="customerStyle" required maxlength="120" /></label><label class="span-2"><span>中文款式描述 *</span><input name="descriptionZh" required maxlength="2000" /></label><label><span>中文颜色 *</span><input name="colorZh" required maxlength="120" /></label><label><span>目的国家代码 *</span><input name="destinationCountry" required minlength="2" maxlength="2" placeholder="GB" /></label><label><span>订单数量 *</span><input name="orderedQuantity" type="number" min="1" step="1" required /></label><label><span>订单日期 *</span><input name="orderDate" type="date" required /></label><label><span>出货日期 *</span><input name="exFactoryDate" type="date" required /></label><label><span>出货方式</span><input name="freightMethodZh" maxlength="120" /></label></div><button class="button button-primary" type="submit">建立 PO 草稿</button></form>`,
+    `<form class="compact-modal danger-modal" id="delete-test-po-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">DELETE TEST ORDER</p><h2>删除测试 PO</h2><div class="compact-po-identity">${poImagePlaceholder("small")}<p>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)}</p></div><div class="alert-box"><b>不可恢复</b><p>将彻底删除这张测试 PO、生产节点、所有版本与操作历史，以及仅属于它的原始文件和导出文件。正式 PO 不能使用此功能。</p></div><label><span>删除原因</span><textarea name="reason" required minlength="2" maxlength="1000" placeholder="例如：清理本地联调测试数据"></textarea></label><label><span>输入 PO 号确认</span><input name="confirmationPoNumber" required autocomplete="off" placeholder="${escapeHtml(po.poNumber)}" /></label><button class="button button-danger" type="submit">删除测试 PO</button></form>`,
+  );
+  root
+    .querySelector<HTMLFormElement>("#delete-test-po-form")
+    ?.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const confirmationPoNumber = String(
+        data.get("confirmationPoNumber") ?? "",
+      ).trim();
+      const reason = String(data.get("reason") ?? "").trim();
+      if (confirmationPoNumber !== po.poNumber) {
+        toast("输入的 PO 号不一致，未执行删除。", "error");
+        return;
+      }
+      if (
+        !window.confirm(
+          `最后确认：永久删除测试 PO ${po.poNumber} 及其文件、进度和全部历史记录？此操作不可恢复。`,
+        )
+      ) {
+        return;
+      }
+      const button = form.querySelector<HTMLButtonElement>(
+        "button[type=submit]",
+      );
+      if (button) {
+        button.disabled = true;
+        button.textContent = "正在彻底删除...";
+      }
+      try {
+        const result = await api.deleteTestPurchaseOrder(po.id, {
+          rowVersion: po.rowVersion,
+          confirmationPoNumber,
+          reason,
+        });
+        closeModal();
+        toast(
+          `测试 PO ${result.poNumber} 已删除，共清理 ${result.deletedFileCount} 个文件。`,
+        );
+        await renderRoute();
+      } catch (error) {
+        toast(errorMessage(error), "error");
+        if (button) {
+          button.disabled = false;
+          button.textContent = "删除测试 PO";
+        }
+      }
+    });
+}
+
+function showCreatePo(): void {
+  const testMarkerControl = hasPermission("system.admin")
+    ? '<label class="span-2 test-po-option"><span>测试 PO</span><input name="isTest" type="checkbox" value="true" /><small>勾选后，该 PO 可由管理员使用“删除测试 PO”彻底清理。</small></label>'
+    : "";
+  const root = modal(
+    `<form class="wide-modal" id="create-po-form"><button class="modal-close" type="button" data-action="close-overlay">×</button><p class="section-code">NEW PURCHASE ORDER</p><h2>新建 PO</h2><p>仅在原始文件无法自动识别时手工建档。客户与 PO 号创建后不能混用。</p><div class="form-grid"><label><span>客户 *</span><select name="customerId" required>${customerOptions("", "请选择客户")}</select></label><label><span>PO 号 *</span><input name="poNumber" required maxlength="100" /></label><label><span>K 批号</span><input name="batchNumber" pattern="K[0-9]+" placeholder="留空自动递增" /></label><label><span>客款号 *</span><input name="customerStyle" required maxlength="120" /></label><label class="span-2"><span>中文款式描述 *</span><input name="descriptionZh" required maxlength="2000" /></label><label><span>中文颜色 *</span><input name="colorZh" required maxlength="120" /></label><label><span>目的国家代码 *</span><input name="destinationCountry" required minlength="2" maxlength="2" placeholder="GB" /></label><label><span>订单数量 *</span><input name="orderedQuantity" type="number" min="1" step="1" required /></label><label><span>订单日期 *</span><input name="orderDate" type="date" required /></label><label><span>出货日期 *</span><input name="exFactoryDate" type="date" required /></label><label><span>出货方式</span><input name="freightMethodZh" maxlength="120" /></label>${testMarkerControl}</div><button class="button button-primary" type="submit">建立 PO 草稿</button></form>`,
   );
   root
     .querySelector<HTMLFormElement>("#create-po-form")
@@ -660,9 +747,13 @@ function showCreatePo(): void {
       const data = new FormData(form);
       const body: Record<string, unknown> = {};
       for (const [key, raw] of data.entries()) {
+        if (key === "isTest") continue;
         const value = String(raw).trim();
         if (value)
           body[key] = key === "orderedQuantity" ? Number(value) : value;
+      }
+      if (data.get("isTest") === "true") {
+        body.extraData = { isTest: true };
       }
       try {
         await api.createPurchaseOrder(body);

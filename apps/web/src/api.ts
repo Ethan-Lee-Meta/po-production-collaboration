@@ -105,6 +105,11 @@ export const api = {
     ),
   cancelPurchaseOrder: (id: string, body: Record<string, unknown>) =>
     request<PurchaseOrder>(`/purchase-orders/${id}/cancel`, json("POST", body)),
+  deleteTestPurchaseOrder: (id: string, body: Record<string, unknown>) =>
+    request<{ deleted: true; deletedFileCount: number; poNumber: string }>(
+      `/purchase-orders/${id}/test`,
+      json("DELETE", body),
+    ),
   activateWorkflow: (id: string, expectedRowVersion: number) =>
     request(
       `/purchase-orders/${id}/workflow/activate`,

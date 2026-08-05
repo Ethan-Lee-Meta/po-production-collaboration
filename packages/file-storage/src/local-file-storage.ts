@@ -5,6 +5,7 @@ import {
   mkdir,
   readdir,
   rename,
+  rm,
   stat,
   unlink,
   writeFile,
@@ -19,6 +20,7 @@ import {
   InvalidSourceFilenameError,
   type SourceFileStorage,
   SourceFileTooLargeError,
+  type StagedStorageDeletion,
   StorageCollisionError,
   StorageKeyError,
   type StoredCommentImportFile,
@@ -185,12 +187,14 @@ export class LocalFileStorage implements SourceFileStorage {
   private readonly sourceRoot: string;
   private readonly generatedRoot: string;
   private readonly temporaryRoot: string;
+  private readonly trashRoot: string;
 
   constructor(root: string) {
     this.root = path.resolve(root);
     this.sourceRoot = path.join(this.root, "source-files");
     this.generatedRoot = path.join(this.root, "generated-files");
     this.temporaryRoot = path.join(this.root, ".tmp");
+    this.trashRoot = path.join(this.root, ".trash");
   }
 
   async initialize(): Promise<void> {
@@ -198,6 +202,7 @@ export class LocalFileStorage implements SourceFileStorage {
       mkdir(this.sourceRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.generatedRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.trashRoot, { recursive: true, mode: 0o750 }),
     ]);
   }
 
@@ -283,6 +288,66 @@ export class LocalFileStorage implements SourceFileStorage {
         throw error;
       }
     }
+  }
+
+  async stageDeletion(
+    storageKeys: readonly string[],
+  ): Promise<StagedStorageDeletion> {
+    await this.initialize();
+    const operationId = randomUUID();
+    const entries: StagedStorageDeletion["entries"] = [];
+    const uniqueKeys = [...new Set(storageKeys)];
+    const operationRoot = path.join(this.trashRoot, operationId);
+    await mkdir(operationRoot, { recursive: true, mode: 0o750 });
+    try {
+      for (const [index, originalKey] of uniqueKeys.entries()) {
+        const originalPath = this.resolveStorageKey(originalKey);
+        try {
+          await stat(originalPath);
+        } catch (error) {
+          if (isNotFoundError(error)) continue;
+          throw error;
+        }
+        const stagedKey = `.trash/${operationId}/${String(index).padStart(4, "0")}`;
+        await rename(originalPath, this.resolveStorageKey(stagedKey));
+        entries.push({ originalKey, stagedKey });
+      }
+      return { entries, operationId };
+    } catch (error) {
+      await this.rollbackDeletion({ entries, operationId }).catch(
+        () => undefined,
+      );
+      throw error;
+    }
+  }
+
+  async rollbackDeletion(stage: StagedStorageDeletion): Promise<void> {
+    for (const entry of [...stage.entries].reverse()) {
+      const stagedPath = this.resolveStorageKey(entry.stagedKey);
+      try {
+        await stat(stagedPath);
+      } catch (error) {
+        if (isNotFoundError(error)) continue;
+        throw error;
+      }
+      const originalPath = this.resolveStorageKey(entry.originalKey);
+      await mkdir(path.dirname(originalPath), {
+        recursive: true,
+        mode: 0o750,
+      });
+      await rename(stagedPath, originalPath);
+    }
+    await rm(path.join(this.trashRoot, stage.operationId), {
+      recursive: true,
+      force: true,
+    });
+  }
+
+  async commitDeletion(stage: StagedStorageDeletion): Promise<void> {
+    await rm(path.join(this.trashRoot, stage.operationId), {
+      recursive: true,
+      force: true,
+    });
   }
 
   async cleanupTemporaryFiles(olderThan: Date): Promise<number> {

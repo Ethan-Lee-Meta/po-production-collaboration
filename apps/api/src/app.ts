@@ -12,6 +12,7 @@ import {
   ImportRepository,
   ProgressRepository,
   PurchaseOrderRepository,
+  TestPurchaseOrderDeletionRepository,
   TranslationRepository,
   WorkflowRepository,
 } from "@po-flow/database";
@@ -138,8 +139,12 @@ export async function buildApp(
     });
     await app.register(purchaseOrderRoutes, {
       prefix: "/api/v1/purchase-orders",
+      deletionRepository: new TestPurchaseOrderDeletionRepository(
+        options.databaseConnection.db,
+      ),
       guards: authGuards,
       repository: new PurchaseOrderRepository(options.databaseConnection.db),
+      storage: options.fileStorage,
     });
     await app.register(progressRoutes, {
       prefix: "/api/v1",

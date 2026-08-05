@@ -90,3 +90,12 @@ export const cancelPurchaseOrderSchema = z.object({
 });
 
 export type CancelPurchaseOrder = z.infer<typeof cancelPurchaseOrderSchema>;
+
+export const deleteTestPurchaseOrderSchema = z.object({
+  rowVersion: z.int().positive(),
+  confirmationPoNumber: z.string().trim().min(1).max(100),
+  reason: z.string().trim().min(2).max(1_000),
+});
+export type DeleteTestPurchaseOrderInput = z.infer<
+  typeof deleteTestPurchaseOrderSchema
+>;
