@@ -17,7 +17,13 @@ import { purchaseOrders } from "../schema/purchase-orders.js";
 
 export interface PurchaseOrderListPageFilters {
   customerId?: string | undefined;
-  state?: "draft" | "review" | "active" | "completed" | "cancelled" | undefined;
+  state?:
+    | "draft"
+    | "review"
+    | "active"
+    | "completed"
+    | "cancelled"
+    | undefined;
   orderDateFrom?: string | undefined;
   orderDateTo?: string | undefined;
   exFactoryDateFrom?: string | undefined;
@@ -115,7 +121,9 @@ function baseConditions(filters: PurchaseOrderListPageFilters): SQL[] {
   return conditions;
 }
 
-function cursorCondition(filters: PurchaseOrderListPageFilters): SQL | undefined {
+function cursorCondition(
+  filters: PurchaseOrderListPageFilters,
+): SQL | undefined {
   if (!filters.cursor) return undefined;
   return or(
     lt(purchaseOrders.updatedAt, filters.cursor.updatedAt),
