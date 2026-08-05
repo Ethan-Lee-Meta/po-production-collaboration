@@ -95,7 +95,8 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
       })
       .returning();
     const actorId = people.get("jeven");
-    if (!purchaseOrder || !actorId) throw new Error("Expected test PO and actor");
+    if (!purchaseOrder || !actorId)
+      throw new Error("Expected test PO and actor");
     await workflowRepository.activatePurchaseOrder(
       purchaseOrder.id,
       purchaseOrder.rowVersion,
@@ -136,6 +137,8 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     expect(second.items).toHaveLength(1);
     expect(second.items[0]?.exFactoryDate).toBeNull();
     expect(second.nextCursor).toBeNull();
-    expect(new Set([...first.items, ...second.items].map((task) => task.id))).toHaveSize(3);
+    expect(
+      new Set([...first.items, ...second.items].map((task) => task.id)),
+    ).toHaveSize(3);
   });
 });
