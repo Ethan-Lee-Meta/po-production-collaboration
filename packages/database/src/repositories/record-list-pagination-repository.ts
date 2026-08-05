@@ -75,15 +75,29 @@ const generationBatchSelection = {
   sizeBytes: generatedFiles.sizeBytes,
 };
 
-function descendingCursorCondition(
-  createdAt: typeof sourceFiles.createdAt,
-  id: typeof sourceFiles.id,
+function importCursorCondition(
   cursor: DescendingRecordCursor | undefined,
 ): SQL | undefined {
   if (!cursor) return undefined;
   return or(
-    lt(createdAt, cursor.createdAt),
-    and(eq(createdAt, cursor.createdAt), lt(id, cursor.id)),
+    lt(sourceFiles.createdAt, cursor.createdAt),
+    and(
+      eq(sourceFiles.createdAt, cursor.createdAt),
+      lt(sourceFiles.id, cursor.id),
+    ),
+  );
+}
+
+function documentCursorCondition(
+  cursor: DescendingRecordCursor | undefined,
+): SQL | undefined {
+  if (!cursor) return undefined;
+  return or(
+    lt(generationBatches.createdAt, cursor.createdAt),
+    and(
+      eq(generationBatches.createdAt, cursor.createdAt),
+      lt(generationBatches.id, cursor.id),
+    ),
   );
 }
 
@@ -98,11 +112,7 @@ export class RecordListPaginationRepository {
       options.state ? eq(sourceFiles.state, options.state) : undefined,
     ].filter((condition): condition is SQL => condition !== undefined);
     const pageConditions = [...baseConditions];
-    const cursorCondition = descendingCursorCondition(
-      sourceFiles.createdAt,
-      sourceFiles.id,
-      options.cursor,
-    );
+    const cursorCondition = importCursorCondition(options.cursor);
     if (cursorCondition) pageConditions.push(cursorCondition);
 
     const [rows, totals] = await Promise.all([
@@ -123,11 +133,7 @@ export class RecordListPaginationRepository {
   }
 
   async listDocuments(options: DocumentRecordPageOptions) {
-    const cursorCondition = descendingCursorCondition(
-      generationBatches.createdAt,
-      generationBatches.id,
-      options.cursor,
-    );
+    const cursorCondition = documentCursorCondition(options.cursor);
     const [rows, totals] = await Promise.all([
       this.database
         .select(generationBatchSelection)
