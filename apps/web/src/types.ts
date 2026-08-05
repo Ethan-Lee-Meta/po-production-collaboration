@@ -3,7 +3,8 @@ export type RouteKey =
   | "purchase-orders"
   | "progress"
   | "imports"
-  | "documents";
+  | "documents"
+  | "admin";
 
 export interface AuthenticatedUser {
   id: string;
@@ -25,6 +26,34 @@ export interface Customer {
   aliases: string[];
   defaultCurrency: string | null;
   active: boolean;
+}
+
+export interface MissingTranslation {
+  kind: "color" | "description";
+  sourceText: string;
+  customerCode: string | null;
+  occurrenceCount: number;
+  lastSeenAt: string;
+  examplePoNumber: string | null;
+}
+
+export interface WorkflowEligibleUser {
+  id: string;
+  username: string;
+  displayName: string;
+  roleKeys: string[];
+}
+
+export interface SpecialProcessDelegate {
+  userId: string;
+  username: string;
+  displayName: string;
+  updatedAt: string;
+}
+
+export interface SpecialProcessDelegateResponse {
+  delegate: SpecialProcessDelegate | null;
+  eligibleUsers: WorkflowEligibleUser[];
 }
 
 export type PurchaseOrderState =
