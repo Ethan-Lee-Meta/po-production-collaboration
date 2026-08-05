@@ -67,10 +67,12 @@ function errorMessage(error: unknown): string {
 function customerOptions(selected = "", allLabel = "全部客户"): string {
   return [
     `<option value="">${allLabel}</option>`,
-    ...state.customers.map(
-      (customer) =>
-        `<option value="${escapeHtml(customer.id)}" ${customer.id === selected ? "selected" : ""}>${escapeHtml(customer.code)} · ${escapeHtml(customer.name)}</option>`,
-    ),
+    ...state.customers
+      .filter((customer) => customer.active)
+      .map(
+        (customer) =>
+          `<option value="${escapeHtml(customer.id)}" ${customer.id === selected ? "selected" : ""}>${escapeHtml(customer.code)} · ${escapeHtml(customer.name)}</option>`,
+      ),
   ].join("");
 }
 
@@ -162,7 +164,7 @@ function renderLogin(message = ""): void {
 
 async function loadCustomers(): Promise<void> {
   const response = await api.customers();
-  state.customers = response.items.filter((customer) => customer.active);
+  state.customers = response.items;
 }
 
 function renderShell(): void {
