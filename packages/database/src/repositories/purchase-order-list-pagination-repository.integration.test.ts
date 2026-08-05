@@ -159,9 +159,7 @@ describeWithDatabase("PurchaseOrderListPaginationRepository", () => {
       limit: 2,
     });
     expect(second.total).toBe(3);
-    expect(second.items.map(({ id }) => id)).toEqual([
-      ids.purchaseOrder2,
-    ]);
+    expect(second.items.map(({ id }) => id)).toEqual([ids.purchaseOrder2]);
     expect(second.nextCursor).toBeNull();
     expect(
       new Set([...first.items, ...second.items].map(({ id }) => id)).size,
