@@ -1,0 +1,190 @@
+name: Restore stable phase 2 workflow behavior
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-2
+    paths:
+      - .github/workflows/restore-phase2-workflow-behavior.yml
+
+permissions:
+  contents: write
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-2
+          fetch-depth: 0
+
+      - name: Restore stable workflow repository and add focused audit
+        run: |
+          git checkout origin/main -- packages/database/src/repositories/workflow-repository.ts
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/database/src/repositories/workflow-repository.ts")
+          text = path.read_text(encoding="utf-8")
+          old = '''  async assignResponsibility(input: {
+            responsibilityKey: string;
+            variant: ResponsibilityVariant;
+            roleKey: string;
+            userId: string;
+            updatedBy: string;
+          }) {
+            const [assignment] = await this.database
+              .insert(workflowResponsibilityAssignments)
+              .values(input)
+              .onConflictDoUpdate({
+                target: [
+                  workflowResponsibilityAssignments.responsibilityKey,
+                  workflowResponsibilityAssignments.variant,
+                ],
+                set: {
+                  roleKey: input.roleKey,
+                  userId: input.userId,
+                  updatedBy: input.updatedBy,
+                  updatedAt: new Date(),
+                },
+              })
+              .returning();
+            return assignment;
+          }
+          '''
+          new = '''  async assignResponsibility(input: {
+            responsibilityKey: string;
+            variant: ResponsibilityVariant;
+            roleKey: string;
+            userId: string;
+            updatedBy: string;
+            audit?: WorkflowActor;
+            reason?: string;
+          }) {
+            return this.database.transaction(async (transaction) => {
+              const [current] = await transaction
+                .select()
+                .from(workflowResponsibilityAssignments)
+                .where(
+                  and(
+                    eq(
+                      workflowResponsibilityAssignments.responsibilityKey,
+                      input.responsibilityKey,
+                    ),
+                    eq(
+                      workflowResponsibilityAssignments.variant,
+                      input.variant,
+                    ),
+                  ),
+                )
+                .for("update")
+                .limit(1);
+
+              const [assignment] = await transaction
+                .insert(workflowResponsibilityAssignments)
+                .values({
+                  responsibilityKey: input.responsibilityKey,
+                  variant: input.variant,
+                  roleKey: input.roleKey,
+                  userId: input.userId,
+                  updatedBy: input.updatedBy,
+                })
+                .onConflictDoUpdate({
+                  target: [
+                    workflowResponsibilityAssignments.responsibilityKey,
+                    workflowResponsibilityAssignments.variant,
+                  ],
+                  set: {
+                    roleKey: input.roleKey,
+                    userId: input.userId,
+                    updatedBy: input.updatedBy,
+                    updatedAt: new Date(),
+                  },
+                })
+                .returning();
+
+              if (assignment && input.audit) {
+                await transaction.insert(auditEvents).values({
+                  action: "workflow.responsibility-assigned",
+                  actorId: input.audit.id,
+                  entityId: assignment.id,
+                  entityType: "workflow_responsibility_assignment",
+                  newValue: assignment,
+                  oldValue: current ?? null,
+                  reason: input.reason ?? "更新流程负责人",
+                  requestId: input.audit.requestId,
+                  sourceClient: input.audit.sourceClient,
+                });
+              }
+              return assignment;
+            });
+          }
+          '''
+          if text.count(old) != 1:
+              raise SystemExit(
+                  f"expected one assignResponsibility block, found {text.count(old)}"
+              )
+          path.write_text(text.replace(old, new, 1), encoding="utf-8", newline="")
+          PY
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format source
+        run: pnpm exec biome format --write packages/database/src/repositories/workflow-repository.ts
+
+      - name: Remove temporary implementation workflows
+        run: |
+          rm -f \
+            .github/workflows/apply-phase2-special-process-audit.yml \
+            .github/workflows/apply-phase2-special-process-audit-v2.yml \
+            .github/workflows/apply-phase2-special-process-audit-v3.yml \
+            .github/workflows/diagnose-phase2-workflow-test.yml \
+            .github/workflows/finalize-phase2-special-process-audit.yml \
+            .github/workflows/finalize-phase2-special-process-audit-v2.yml \
+            .github/workflows/finalize-phase2-special-process-audit-v3.yml \
+            .github/workflows/finalize-phase2-special-process-audit-v4.yml \
+            .github/workflows/finalize-phase2-special-process-audit-v5.yml \
+            .github/workflows/finalize-phase2-admin.yml \
+            .github/workflows/fix-phase-2-format.yml \
+            .github/workflows/fix-phase2-typecheck.yml \
+            .github/workflows/restore-phase2-workflow-behavior.yml
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit stable phase 2
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: preserve stable workflow behavior in admin phase"
+          git push origin HEAD:codex/integration-hardening-phase-2
