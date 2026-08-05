@@ -40,40 +40,44 @@ jobs:
 
           repository = Path("packages/database/src/repositories/translation-repository.ts")
           content = repository.read_text()
-          old = '''    if (query) {
-              conditions.push(
-                or(
-                  ilike(translationEntries.sourceText, `%${query}%`),
-                  ilike(translationEntries.targetText, `%${query}%`),
-                )!,
-              );
-            }
-          '''
-          new = '''    if (query) {
-              const queryCondition = or(
-                ilike(translationEntries.sourceText, `%${query}%`),
-                ilike(translationEntries.targetText, `%${query}%`),
-              );
-              if (queryCondition) conditions.push(queryCondition);
-            }
-          '''
+          old = "\n".join([
+              "    if (query) {",
+              "      conditions.push(",
+              "        or(",
+              "          ilike(translationEntries.sourceText, `%${query}%`),",
+              "          ilike(translationEntries.targetText, `%${query}%`),",
+              "        )!,",
+              "      );",
+              "    }",
+          ])
+          new = "\n".join([
+              "    if (query) {",
+              "      const queryCondition = or(",
+              "        ilike(translationEntries.sourceText, `%${query}%`),",
+              "        ilike(translationEntries.targetText, `%${query}%`),",
+              "      );",
+              "      if (queryCondition) conditions.push(queryCondition);",
+              "    }",
+          ])
           if old not in content:
               raise SystemExit("translation repository target not found")
           repository.write_text(content.replace(old, new))
 
           admin = Path("apps/web/src/translations-admin.ts")
           content = admin.read_text()
-          old = '''const root = document.querySelector<HTMLDivElement>("#translation-app");
-          if (!root) throw new Error("Translation application root is missing");
-          '''
-          new = '''function requireRoot(): HTMLDivElement {
-            const element = document.querySelector<HTMLDivElement>("#translation-app");
-            if (!element) throw new Error("Translation application root is missing");
-            return element;
-          }
-
-          const root = requireRoot();
-          '''
+          old = "\n".join([
+              'const root = document.querySelector<HTMLDivElement>("#translation-app");',
+              'if (!root) throw new Error("Translation application root is missing");',
+          ])
+          new = "\n".join([
+              "function requireRoot(): HTMLDivElement {",
+              '  const element = document.querySelector<HTMLDivElement>("#translation-app");',
+              '  if (!element) throw new Error("Translation application root is missing");',
+              "  return element;",
+              "}",
+              "",
+              "const root = requireRoot();",
+          ])
           if old not in content:
               raise SystemExit("translation admin root target not found")
           admin.write_text(content.replace(old, new))
