@@ -17,11 +17,13 @@ import {
   ProgressTaskNotFoundError,
   ProgressVersionConflictError,
   SpecialProcessDecisionLockedError,
+  type WorkflowRepository,
   WorkflowActivationConflictError,
   WorkflowAlreadyActivatedError,
   WorkflowPurchaseOrderNotFoundError,
   WorkflowPurchaseOrderStateError,
-  type WorkflowRepository,
+  type WorkflowTaskPageCursor,
+  type WorkflowTaskPaginationRepository,
   WorkflowTemplateUnavailableError,
 } from "@po-flow/database";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -34,6 +36,7 @@ interface ProgressRoutesOptions {
   guards: AuthGuards;
   identityRepository: IdentityRepository;
   progressRepository: ProgressRepository;
+  taskPaginationRepository: WorkflowTaskPaginationRepository;
   workflowRepository: WorkflowRepository;
 }
 
@@ -54,7 +57,14 @@ const taskQuerySchema = z.object({
   exFactoryDateFrom: z.iso.date().optional(),
   exFactoryDateTo: z.iso.date().optional(),
   keyword: z.string().trim().min(1).max(120).optional(),
+  cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+const taskCursorSchema = z.object({
+  exFactoryDate: z.iso.date().nullable(),
+  id: z.uuid(),
+  sequence: z.number().int().nonnegative(),
 });
 
 function invalidRequest(message = "请求数据无效。"): ApplicationError {
@@ -71,6 +81,21 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     throw invalidRequest();
   }
   return parsed.data;
+}
+
+function decodeTaskCursor(value: string | undefined): WorkflowTaskPageCursor | undefined {
+  if (!value) return undefined;
+  try {
+    return taskCursorSchema.parse(
+      JSON.parse(Buffer.from(value, "base64url").toString("utf8")),
+    );
+  } catch {
+    throw invalidRequest("分页游标无效。");
+  }
+}
+
+function encodeTaskCursor(cursor: WorkflowTaskPageCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
 function progressActor(request: FastifyRequest) {
@@ -239,20 +264,28 @@ export async function progressRoutes(
     async (request) => {
       const query = parse(taskQuerySchema, request.query);
       const actor = progressActor(request);
-      const { scope, ...filters } = query;
-      if (scope === "all") {
-        if (!actor.isAdmin) {
-          throw forbidden();
-        }
-        return {
-          items: await options.workflowRepository.listAllTasks(filters),
-        };
-      }
+      const { scope, cursor, ...filters } = query;
+      const pageFilters = {
+        ...filters,
+        cursor: decodeTaskCursor(cursor),
+      };
+      const page =
+        scope === "all"
+          ? actor.isAdmin
+            ? await options.taskPaginationRepository.listAllTasks(pageFilters)
+            : (() => {
+                throw forbidden();
+              })()
+          : await options.taskPaginationRepository.listTasksForUser(
+              actor.id,
+              pageFilters,
+            );
       return {
-        items: await options.workflowRepository.listTasksForUser(
-          actor.id,
-          filters,
-        ),
+        items: page.items,
+        nextCursor: page.nextCursor
+          ? encodeTaskCursor(page.nextCursor)
+          : null,
+        total: page.total,
       };
     },
   );
