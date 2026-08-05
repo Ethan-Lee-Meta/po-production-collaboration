@@ -106,7 +106,7 @@ function renderLogin(message = ""): void {
       <section class="login-story" aria-label="建意介绍">
         <div class="login-grid" aria-hidden="true"></div>
         <p class="section-code">PRODUCTION LEDGER · 生产台账</p>
-        <h1><span>建</span>序</h1>
+        <h1><span>建</span>意</h1>
         <p class="login-lead">让每一张 PO 沿着清楚的生产节点前进。</p>
         <div class="login-track" aria-hidden="true">
           ${["PO", "毛料", "前整", "后整", "船务", "交货"].map((item, index) => `<span style="--i:${index}">${item}</span>`).join("")}
