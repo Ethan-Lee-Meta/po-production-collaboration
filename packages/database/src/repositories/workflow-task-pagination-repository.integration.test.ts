@@ -138,7 +138,7 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     expect(second.items[0]?.exFactoryDate).toBeNull();
     expect(second.nextCursor).toBeNull();
     expect(
-      new Set([...first.items, ...second.items].map((task) => task.id)),
-    ).toHaveSize(3);
+      new Set([...first.items, ...second.items].map((task) => task.id)).size,
+    ).toBe(3);
   });
 });
