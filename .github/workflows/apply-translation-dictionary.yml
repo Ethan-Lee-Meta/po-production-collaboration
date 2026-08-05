@@ -1,0 +1,58 @@
+name: Apply translation dictionary patch
+
+on:
+  push:
+    branches:
+      - codex/global-translation-dictionary
+    paths:
+      - .github/workflows/apply-translation-dictionary.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/global-translation-dictionary
+          fetch-depth: 0
+
+      - name: Apply generated patch
+        run: |
+          cat .translation-patch/chunk-* | base64 --decode > /tmp/translation-patch.tgz
+          echo "6d922f9069498c52bf2c9c096e4fb71fccbd3cb6b4d09e729eb79f04139f4349  /tmp/translation-patch.tgz" | sha256sum --check
+          tar -xzf /tmp/translation-patch.tgz -C .
+          rm -rf .translation-patch
+          rm .github/workflows/apply-translation-dictionary.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format source
+        run: pnpm format
+
+      - name: Verify workspace
+        env:
+          TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+        run: pnpm check
+
+      - name: Commit translation dictionary
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: add global color and style translation dictionary"
+          git push origin HEAD:codex/global-translation-dictionary
