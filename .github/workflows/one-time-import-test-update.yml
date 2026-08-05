@@ -1,0 +1,49 @@
+name: One-time import test update
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/one-time-import-test-update.yml
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Update source-only Chinese field expectations
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("apps/api/src/imports.integration.test.ts")
+          content = path.read_text()
+          old = '''      colorOriginal: "navy",
+              colorZh: "navy",
+              descriptionOriginal: "Longline Seam Cardigan navy",
+              descriptionZh: "Longline Seam Cardigan navy",
+          '''
+          new = '''      colorOriginal: "navy",
+              colorZh: "",
+              descriptionOriginal: "Longline Seam Cardigan navy",
+              descriptionZh: "",
+          '''
+          if old not in content:
+              raise SystemExit("source-only expectation target not found")
+          path.write_text(content.replace(old, new))
+          PY
+
+      - name: Commit test update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/api/src/imports.integration.test.ts
+          git commit -m "test: expect untranslated Chinese fields to remain blank"
+          git push origin HEAD:main
