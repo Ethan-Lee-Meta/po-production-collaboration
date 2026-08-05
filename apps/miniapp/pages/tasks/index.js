@@ -208,7 +208,8 @@ Page({
   },
 
   async loadMore() {
-    if (!this.data.nextCursor || this.data.loadingMore || this.data.loading) return;
+    if (!this.data.nextCursor || this.data.loadingMore || this.data.loading)
+      return;
     return this.fetchTasks(true);
   },
 
