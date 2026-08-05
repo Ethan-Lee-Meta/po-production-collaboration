@@ -15,6 +15,7 @@ export const routes: ReadonlyArray<{
   { key: "progress", label: "完整进度", index: "03" },
   { key: "imports", label: "PO 导入", index: "04" },
   { key: "documents", label: "文件中心", index: "05" },
+  { key: "admin", label: "后台管理", index: "06" },
 ];
 
 const routePermissions: Record<RouteKey, string> = {
@@ -23,6 +24,7 @@ const routePermissions: Record<RouteKey, string> = {
   progress: "progress.read",
   imports: "import.read",
   documents: "document.generate",
+  admin: "system.admin",
 };
 
 export function canAccessRoute(
