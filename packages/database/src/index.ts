@@ -7,6 +7,7 @@ export * from "./repositories/identity-repository.js";
 export * from "./repositories/import-repository.js";
 export * from "./repositories/job-repository.js";
 export * from "./repositories/progress-repository.js";
+export * from "./repositories/purchase-order-list-pagination-repository.js";
 export * from "./repositories/purchase-order-repository.js";
 export * from "./repositories/record-list-pagination-repository.js";
 export * from "./repositories/translation-repository.js";
