@@ -4,6 +4,7 @@ import {
   DocumentRepository,
   ImportRepository,
   JobRepository,
+  TranslationRepository,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
 import {
@@ -35,6 +36,7 @@ if (process.env.NODE_ENV !== "test") {
   await storage.initialize();
   const imports = new ImportRepository(database.db);
   const documents = new DocumentRepository(database.db);
+  const translations = new TranslationRepository(database.db);
   const now = Date.now();
   const temporaryFilesRemoved = await storage.cleanupTemporaryFiles(
     new Date(now - 60 * 60 * 1_000),
@@ -55,7 +57,7 @@ if (process.env.NODE_ENV !== "test") {
   const handlers = new Map<string, JobHandler>([
     [
       "parse_source_file",
-      new ParseSourceFileHandler(imports, storage, parsers),
+      new ParseSourceFileHandler(imports, storage, parsers, translations),
     ],
     ["generate_document", new GenerateDocumentHandler(documents, storage)],
   ]);

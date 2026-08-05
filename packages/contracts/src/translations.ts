@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const translationKindSchema = z.enum(["color", "style", "style_id"]);
+export const translationKindSchema = z.enum(["color", "style"]);
 
 export type TranslationKind = z.infer<typeof translationKindSchema>;
 

@@ -11,6 +11,7 @@ import {
   migrateDatabase,
   schema,
   seedCustomers,
+  TranslationRepository,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
 import {
@@ -41,7 +42,7 @@ describeWithDatabase("parse-source-file worker journey", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "customers", "audit_events", "source_files", "jobs" CASCADE',
+      'TRUNCATE TABLE "users", "customers", "audit_events", "source_files", "jobs", "translation_entries", "missing_translations" CASCADE',
     );
     await seedCustomers(connection.db);
   });
@@ -93,6 +94,7 @@ describeWithDatabase("parse-source-file worker journey", () => {
             imports,
             storage,
             new ParserRegistry([], new ManualReviewParser()),
+            new TranslationRepository(connection.db),
           ),
         ],
       ]),
@@ -124,7 +126,7 @@ describeWithDatabase("parse-source-file worker journey", () => {
     });
   });
 
-  it("assigns the customer detected by the parser", async () => {
+  it("assigns the customer and translates the parser draft", async () => {
     const [user] = await connection.db
       .insert(schema.users)
       .values({
@@ -143,6 +145,34 @@ describeWithDatabase("parse-source-file worker journey", () => {
       maxBytes: 1_024,
     });
     const imports = new ImportRepository(connection.db);
+    const translations = new TranslationRepository(connection.db);
+    await translations.save({
+      active: true,
+      confidence: "confirmed",
+      customerCode: null,
+      kind: "color",
+      notes: null,
+      sourceText: "Black",
+      targetText: "黑色",
+    });
+    await translations.save({
+      active: true,
+      confidence: "confirmed",
+      customerCode: null,
+      kind: "style",
+      notes: null,
+      sourceText: "Longline Seam Cardigan",
+      targetText: "长款拼缝针织开衫",
+    });
+    await translations.save({
+      active: true,
+      confidence: "confirmed",
+      customerCode: "WALLIS",
+      kind: "style",
+      notes: "客户专属",
+      sourceText: "Longline Seam Cardigan",
+      targetText: "Wallis 长款拼缝针织开衫",
+    });
     const queued = await imports.queue(
       {
         sha256: stored.sha256,
@@ -163,7 +193,14 @@ describeWithDatabase("parse-source-file worker journey", () => {
         reasons: ["test fixture"],
       }),
       extract: async () => [],
-      normalize: async () => [{ customerCode: "WALLIS", extraData: {} }],
+      normalize: async () => [
+        {
+          colorOriginal: "Black",
+          customerCode: "WALLIS",
+          descriptionOriginal: "Longline Seam Cardigan",
+          extraData: {},
+        },
+      ],
       validate: () => [],
     };
     const worker = new DurableWorker({
@@ -174,6 +211,7 @@ describeWithDatabase("parse-source-file worker journey", () => {
             imports,
             storage,
             new ParserRegistry([wallisParser], new ManualReviewParser()),
+            translations,
           ),
         ],
       ]),
@@ -192,6 +230,14 @@ describeWithDatabase("parse-source-file worker journey", () => {
         customerName: "Wallis",
         parserKey: "wallis-test",
         state: "review",
+        metadata: {
+          drafts: [
+            expect.objectContaining({
+              colorZh: "黑色",
+              descriptionZh: "Wallis 长款拼缝针织开衫",
+            }),
+          ],
+        },
       },
     );
   });

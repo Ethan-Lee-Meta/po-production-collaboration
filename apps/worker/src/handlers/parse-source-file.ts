@@ -1,4 +1,8 @@
-import type { ClaimedJob, ImportRepository } from "@po-flow/database";
+import type {
+  ClaimedJob,
+  ImportRepository,
+  TranslationRepository,
+} from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import type { ParserRegistry } from "@po-flow/po-parsers";
 
@@ -17,6 +21,7 @@ export class ParseSourceFileHandler implements JobHandler {
     private readonly imports: ImportRepository,
     private readonly storage: SourceFileStorage,
     private readonly parsers: ParserRegistry,
+    private readonly translations: TranslationRepository,
   ) {}
 
   async execute(job: ClaimedJob): Promise<Record<string, unknown>> {
@@ -34,8 +39,9 @@ export class ParseSourceFileHandler implements JobHandler {
       submittedAt: sourceFile.createdAt,
       open: () => this.storage.open(sourceFile.storageKey),
     });
+    const drafts = await this.translations.translateDrafts(result.drafts);
     const customerCodes = [
-      ...new Set(result.drafts.map((draft) => draft.customerCode)),
+      ...new Set(drafts.map((draft) => draft.customerCode)),
     ];
     const customerCode =
       customerCodes.length === 1 ? customerCodes[0] : undefined;
@@ -47,12 +53,12 @@ export class ParseSourceFileHandler implements JobHandler {
         detection: result.detection,
         fields: result.fields,
         issues: result.issues,
-        drafts: result.drafts,
+        drafts,
       },
     });
     return {
       issueCount: result.issues.length,
-      purchaseOrderCount: result.drafts.length,
+      purchaseOrderCount: drafts.length,
       parserKey: result.parserKey,
       parserVersion: result.parserVersion,
       sourceFileId: id,

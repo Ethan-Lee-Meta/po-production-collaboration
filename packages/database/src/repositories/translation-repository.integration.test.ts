@@ -43,22 +43,31 @@ describeWithDatabase("TranslationRepository", () => {
     await connection.close();
   });
 
-  it("prioritizes customer Style ID and exact color mappings", async () => {
+  it("uses a customer translation before the all-customer translation", async () => {
+    await repository.save({
+      active: true,
+      confidence: "confirmed",
+      customerCode: null,
+      kind: "style",
+      notes: null,
+      sourceText: "Tunic",
+      targetText: "长款上衣",
+    });
     await repository.save({
       active: true,
       confidence: "confirmed",
       customerCode: "WALLIS",
-      kind: "style_id",
-      notes: null,
-      sourceText: "BYY15524",
-      targetText: "罗纹细节高领系带针织连衣裙",
+      kind: "style",
+      notes: "客户习惯",
+      sourceText: "Tunic",
+      targetText: "Wallis 长款上衣",
     });
     await repository.save({
       active: true,
       confidence: "confirmed",
       customerCode: null,
       kind: "color",
-      notes: "Black must remain a single color.",
+      notes: null,
       sourceText: "Black",
       targetText: "黑色",
     });
@@ -67,13 +76,54 @@ describeWithDatabase("TranslationRepository", () => {
       repository.translateDraft(
         draft({
           colorOriginal: "Black",
-          descriptionOriginal: "Wrong parser wording",
+          descriptionOriginal: "Tunic",
         }),
       ),
     ).resolves.toMatchObject({
       colorZh: "黑色",
-      descriptionZh: "罗纹细节高领系带针织连衣裙",
+      descriptionZh: "Wallis 长款上衣",
     });
+
+    await expect(
+      repository.translateDraft(
+        draft({
+          customerCode: "BURTON",
+          descriptionOriginal: "Tunic",
+        }),
+      ),
+    ).resolves.toMatchObject({
+      descriptionZh: "长款上衣",
+    });
+  });
+
+  it("does not use Customer Style ID as a translation key", async () => {
+    await repository.save({
+      active: true,
+      confidence: "confirmed",
+      customerCode: null,
+      kind: "style",
+      notes: null,
+      sourceText: "Longline Seam Cardigan",
+      targetText: "长款拼缝针织开衫",
+    });
+
+    await expect(
+      repository.translateDraft(
+        draft({
+          customerStyle: "BYY15524",
+          descriptionOriginal: "Longline Seam Cardigan",
+        }),
+      ),
+    ).resolves.toMatchObject({
+      descriptionZh: "长款拼缝针织开衫",
+    });
+
+    const pending = await repository.listMissing({ limit: 20 });
+    expect(pending).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sourceText: "BYY15524" }),
+      ]),
+    );
   });
 
   it("translates a combination only when every component is known", async () => {
@@ -106,7 +156,7 @@ describeWithDatabase("TranslationRepository", () => {
     expect(black.colorZh).toBe("黑色");
   });
 
-  it("keeps unknown Chinese fields blank and records pending terms", async () => {
+  it("keeps unknown Chinese fields blank and records only color and style", async () => {
     const translated = await repository.translateDraft(
       draft({
         colorOriginal: "Unregistered Shade",
@@ -128,12 +178,36 @@ describeWithDatabase("TranslationRepository", () => {
           kind: "style",
           sourceText: "Unregistered Garment",
         }),
-        expect.objectContaining({
-          kind: "style_id",
-          sourceText: "NEW-STYLE-1",
-        }),
       ]),
     );
+    expect(pending).toHaveLength(2);
+  });
+
+  it("removes customer pending records when an all-customer entry is added", async () => {
+    await repository.translateDraft(
+      draft({ descriptionOriginal: "New Cardigan" }),
+    );
+    await repository.translateDraft(
+      draft({
+        customerCode: "BURTON",
+        descriptionOriginal: "New Cardigan",
+      }),
+    );
+    await expect(repository.listMissing({ limit: 20 })).resolves.toHaveLength(
+      2,
+    );
+
+    await repository.save({
+      active: true,
+      confidence: "confirmed",
+      customerCode: null,
+      kind: "style",
+      notes: null,
+      sourceText: "New Cardigan",
+      targetText: "新款针织开衫",
+    });
+
+    await expect(repository.listMissing({ limit: 20 })).resolves.toEqual([]);
   });
 
   it("never overwrites manually entered Chinese values", async () => {
