@@ -14,6 +14,20 @@ jobs:
   apply:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_PASSWORD: po_flow
+          POSTGRES_USER: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - name: Check out branch
         uses: actions/checkout@v6
@@ -26,6 +40,113 @@ jobs:
           cat .translation-patch/chunk-* | base64 --decode > /tmp/translation-patch.tgz
           echo "6d922f9069498c52bf2c9c096e4fb71fccbd3cb6b4d09e729eb79f04139f4349  /tmp/translation-patch.tgz" | sha256sum --check
           tar -xzf /tmp/translation-patch.tgz -C .
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/database/src/repositories/translation-repository.ts")
+          content = path.read_text()
+          content = content.replace(
+              '''import type {
+            ImportReviewDraft,
+            TranslationEntryInput,
+            TranslationKind,
+          } from "@po-flow/contracts";''',
+              '''import type { TranslationEntryInput, TranslationKind } from "@po-flow/contracts";''',
+          )
+          content = content.replace(
+              '''function nonEmpty(value: string | null | undefined): string | null {
+            const trimmed = value?.trim();
+            return trimmed ? trimmed : null;
+          }
+
+          export class TranslationRepository {''',
+              '''function nonEmpty(value: string | null | undefined): string | null {
+            const trimmed = value?.trim();
+            return trimmed ? trimmed : null;
+          }
+
+          interface TranslatablePurchaseOrderDraft {
+            customerCode?: string | null | undefined;
+            descriptionOriginal?: string | null | undefined;
+            descriptionZh?: string | null | undefined;
+            colorOriginal?: string | null | undefined;
+            colorZh?: string | null | undefined;
+          }
+
+          type TranslatedDraft<T extends TranslatablePurchaseOrderDraft> = T & {
+            colorZh: string;
+            descriptionZh: string;
+          };
+
+          export class TranslationRepository {''',
+          )
+          content = content.replace(
+              '''  private async translateColor(
+            sourceText: string,
+            customerCode: string,
+          ): Promise<string | null> {''',
+              '''  private async translateColor(
+            sourceText: string,
+            customerCode: string | null | undefined,
+          ): Promise<string | null> {''',
+          )
+          start = content.index("  async translateDraft(")
+          end = content.rindex("\n}")
+          methods = '''  async translateDraft<T extends TranslatablePurchaseOrderDraft>(
+            draft: T,
+            options: { recordMissing?: boolean } = {},
+          ): Promise<TranslatedDraft<T>> {
+            const recordMissing = options.recordMissing ?? true;
+            const customerCode = normalizedCustomerCode(draft.customerCode);
+            let descriptionZh = nonEmpty(draft.descriptionZh);
+            let colorZh = nonEmpty(draft.colorZh);
+
+            if (!descriptionZh && draft.descriptionOriginal) {
+              descriptionZh = await this.lookup(
+                "style",
+                draft.descriptionOriginal,
+                customerCode,
+              );
+              if (!descriptionZh && recordMissing) {
+                await this.recordMissing({
+                  kind: "style",
+                  sourceText: draft.descriptionOriginal,
+                  customerCode,
+                });
+              }
+            }
+
+            if (!colorZh && draft.colorOriginal) {
+              colorZh = await this.translateColor(draft.colorOriginal, customerCode);
+              if (!colorZh && recordMissing) {
+                await this.recordMissing({
+                  kind: "color",
+                  sourceText: draft.colorOriginal,
+                  customerCode,
+                });
+              }
+            }
+
+            return {
+              ...draft,
+              colorZh: colorZh ?? "",
+              descriptionZh: descriptionZh ?? "",
+            };
+          }
+
+          async translateDrafts<T extends TranslatablePurchaseOrderDraft>(
+            drafts: readonly T[],
+            options: { recordMissing?: boolean } = {},
+          ): Promise<TranslatedDraft<T>[]> {
+            const translated: TranslatedDraft<T>[] = [];
+            for (const draft of drafts) {
+              translated.push(await this.translateDraft(draft, options));
+            }
+            return translated;
+          }'''
+          content = content[:start] + methods + content[end:]
+          path.write_text(content)
+          PY
           rm -rf .translation-patch
           rm .github/workflows/apply-translation-dictionary.yml
 
