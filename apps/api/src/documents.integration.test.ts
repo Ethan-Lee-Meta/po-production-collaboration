@@ -301,7 +301,7 @@ describeWithDatabase("document generation API", () => {
     await workbook.xlsx.load(Uint8Array.from(output.buffer).buffer);
     const sheet = workbook.getWorksheet("客户进度");
     if (!sheet) throw new Error("Expected customer progress worksheet");
-    sheet.getCell("O2").value = "客户要求更新交期";
+    sheet.getCell("P2").value = "客户要求更新交期";
     const body = multipartWorkbook(
       Buffer.from(await workbook.xlsx.writeBuffer()),
     );

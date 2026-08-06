@@ -1,4 +1,4 @@
-import { V3_FACTORY_FIELD_KEYS, V3_FIELDS } from "@po-flow/contracts";
+import { type V3_FACTORY_FIELD_KEYS, V3_FIELDS } from "@po-flow/contracts";
 import ExcelJS from "exceljs";
 
 import type {
