@@ -11,7 +11,7 @@ import {
   seedWorkflowV3,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -37,7 +37,7 @@ function authCookies(setCookie: string | string[] | undefined) {
 
 function multipartBody(options: {
   content: Buffer;
-  expectedVersion: number;
+  expectedVersion: number | string;
   filename: string;
   mediaType: string;
 }) {
@@ -68,6 +68,7 @@ describeWithDatabase("style image API", () => {
   let connection: DatabaseConnection;
   let storageRoot: string;
   let adminAuth: { cookie: string; csrf: string };
+  let operatorAuth: { cookie: string; csrf: string };
   let viewerAuth: { cookie: string; csrf: string };
   let taskId: string;
   let purchaseOrderId: string;
@@ -110,11 +111,13 @@ describeWithDatabase("style image API", () => {
       .insert(schema.users)
       .values([
         { username: "admin", displayName: "管理员", passwordHash },
+        { username: "operator", displayName: "前整人员", passwordHash },
         { username: "viewer", displayName: "只读", passwordHash },
       ])
       .returning({ id: schema.users.id, username: schema.users.username });
     for (const [username, roleKey] of [
       ["admin", "administrator"],
+      ["operator", "front_finishing"],
       ["viewer", "viewer"],
     ] as const) {
       const user = inserted.find(
@@ -137,7 +140,8 @@ describeWithDatabase("style image API", () => {
       return authCookies(response.headers["set-cookie"]);
     }
     adminAuth = await login("admin", "127.0.9.1");
-    viewerAuth = await login("viewer", "127.0.9.2");
+    operatorAuth = await login("operator", "127.0.9.2");
+    viewerAuth = await login("viewer", "127.0.9.3");
 
     const created = await app.inject({
       method: "POST",
@@ -176,7 +180,10 @@ describeWithDatabase("style image API", () => {
       .select({ id: schema.purchaseOrderStageTasks.id })
       .from(schema.purchaseOrderStageTasks)
       .where(
-        eq(schema.purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId),
+        and(
+          eq(schema.purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId),
+          eq(schema.purchaseOrderStageTasks.stageKey, "po_setup"),
+        ),
       );
     if (!task) throw new Error("Expected PO setup task");
     taskId = task.id;
@@ -190,7 +197,7 @@ describeWithDatabase("style image API", () => {
 
   async function upload(
     auth: { cookie: string; csrf: string },
-    expectedVersion: number,
+    expectedVersion: number | string,
     content = png("first"),
     mediaType = "image/png",
     filename = "style.png",
@@ -246,6 +253,19 @@ describeWithDatabase("style image API", () => {
     expect(content.headers["content-type"]).toContain("image/png");
     expect(content.rawPayload).toEqual(png("first"));
 
+    const operatorHistory = await app.inject({
+      method: "GET",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/style-images`,
+      headers: { cookie: operatorAuth.cookie },
+    });
+    expect(operatorHistory.statusCode).toBe(403);
+    const operatorContent = await app.inject({
+      method: "GET",
+      url: `/api/v1/style-images/${firstImageId}/content`,
+      headers: { cookie: operatorAuth.cookie },
+    });
+    expect(operatorContent.statusCode).toBe(403);
+
     const audits = await connection.db
       .select()
       .from(schema.auditEvents)
@@ -256,8 +276,9 @@ describeWithDatabase("style image API", () => {
     ]);
   });
 
-  it("rejects readonly uploads, stale versions, invalid images, and text updates", async () => {
+  it("rejects readonly uploads, stale versions, invalid images, invalid versions, and text updates", async () => {
     expect((await upload(viewerAuth, 0)).statusCode).toBe(403);
+    expect((await upload(adminAuth, "invalid")).statusCode).toBe(400);
     expect((await upload(adminAuth, 0)).statusCode).toBe(201);
     expect((await upload(adminAuth, 0, png("stale"))).statusCode).toBe(409);
     expect(
