@@ -110,11 +110,7 @@ function downloadProtectedFile(contentUrl) {
         }
         clearExpiredSession(contentUrl, response.statusCode);
         reject(
-          responseError(
-            response.data,
-            response.statusCode,
-            "款式图片读取失败",
-          ),
+          responseError(response.data, response.statusCode, "款式图片读取失败"),
         );
       },
       fail(error) {
