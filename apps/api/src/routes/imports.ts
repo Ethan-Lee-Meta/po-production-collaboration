@@ -8,11 +8,14 @@ import {
   ImportCustomerMismatchError,
   ImportCustomerNotFoundError,
   type ImportedStyleImageRepository,
+  importedStyleImageForDraft,
   ImportMixedCustomerError,
   ImportPurchaseOrderConflictError,
   type ImportRepository,
   ImportReviewMismatchError,
   ImportReviewStateError,
+  ImportStyleImageDecisionMismatchError,
+  ImportStyleImageDecisionRequiredError,
   ImportTestFlagForbiddenError,
   type PurchaseOrderRepository,
   type RecordListPaginationRepository,
@@ -50,6 +53,10 @@ const listQuerySchema = z.object({
   state: sourceFileStateSchema.optional(),
   cursor: z.string().max(500).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+const styleImageQuerySchema = z.object({
+  draftKey: z.string().trim().min(1).max(150),
 });
 
 const idParamsSchema = {
@@ -187,6 +194,20 @@ function mapReviewError(error: unknown): never {
       409,
     );
   }
+  if (error instanceof ImportStyleImageDecisionRequiredError) {
+    throw applicationError(
+      "VALIDATION_ERROR",
+      "请逐行确认是否保留自动提取的款式图片。",
+      400,
+    );
+  }
+  if (error instanceof ImportStyleImageDecisionMismatchError) {
+    throw applicationError(
+      "CONFLICT",
+      "自动提取图片已经变化，请刷新预览后重新确认。",
+      409,
+    );
+  }
   if (error instanceof ImportMixedCustomerError) {
     throw applicationError(
       "VALIDATION_ERROR",
@@ -270,6 +291,45 @@ export async function importRoutes(
         throw applicationError("NOT_FOUND", "导入文件不存在。", 404);
       }
       return publicSourceFile(sourceFile);
+    },
+  );
+
+  app.get<{
+    Params: { id: string };
+    Querystring: Record<string, string | undefined>;
+  }>(
+    "/:id/style-image",
+    { preHandler: readGuards, schema: { params: idParamsSchema } },
+    async (request, reply) => {
+      const query = parse(styleImageQuerySchema, request.query);
+      const sourceFile = await options.repository.findById(request.params.id);
+      if (!sourceFile) {
+        throw applicationError("NOT_FOUND", "导入文件不存在。", 404);
+      }
+      if (sourceFile.state !== "review") {
+        throw applicationError(
+          "CONFLICT",
+          "只有待核对文件可以预览自动提取图片。",
+          409,
+        );
+      }
+      const image = importedStyleImageForDraft(
+        sourceFile.metadata,
+        query.draftKey,
+      );
+      if (!image) {
+        throw applicationError("NOT_FOUND", "该 PO 没有可预览的自动图片。", 404);
+      }
+      return reply
+        .header("Cache-Control", "private, no-store")
+        .header("ETag", `"${image.sha256}"`)
+        .header("X-Content-Type-Options", "nosniff")
+        .header(
+          "Content-Disposition",
+          `inline; filename*=UTF-8''${encodeURIComponent(image.originalName)}`,
+        )
+        .type(image.mediaType)
+        .send(options.storage.open(image.storageKey));
     },
   );
 
