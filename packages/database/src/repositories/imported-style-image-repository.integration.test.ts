@@ -149,7 +149,9 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
     return prepared;
   }
 
-  async function createActivatedPurchaseOrder(extraData: Record<string, unknown>) {
+  async function createActivatedPurchaseOrder(
+    extraData: Record<string, unknown>,
+  ) {
     const [purchaseOrder] = await connection.db
       .insert(purchaseOrders)
       .values({
