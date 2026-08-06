@@ -68,7 +68,8 @@ export class ParseSourceFileHandler implements JobHandler {
           code: "STYLE_IMAGE_STORE_FAILED",
           draftKey: image.draftKey,
           fieldKey: "image",
-          message: "已识别到款式图片，但图片内容未通过安全校验，请人工上传确认。",
+          message:
+            "已识别到款式图片，但图片内容未通过安全校验，请人工上传确认。",
           severity: "review",
         });
       }
