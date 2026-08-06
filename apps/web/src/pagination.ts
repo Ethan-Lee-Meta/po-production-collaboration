@@ -1,5 +1,9 @@
 import type { ListResponse } from "./types.js";
 
+export interface CursorPage<T> extends ListResponse<T> {
+  total?: number;
+}
+
 function pathWithCursor(path: string, cursor: string): string {
   const url = new URL(path, "https://po-flow.local");
   url.searchParams.set("cursor", cursor);
@@ -8,8 +12,8 @@ function pathWithCursor(path: string, cursor: string): string {
 
 export async function collectCursorPages<T>(
   path: string,
-  fetchPage: (pagePath: string) => Promise<ListResponse<T>>,
-): Promise<ListResponse<T>> {
+  fetchPage: (pagePath: string) => Promise<CursorPage<T>>,
+): Promise<CursorPage<T>> {
   const items: T[] = [];
   const seenCursors = new Set<string>();
   let nextPath = path;
