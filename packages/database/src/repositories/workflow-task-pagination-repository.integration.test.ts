@@ -102,6 +102,7 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
       purchaseOrder.rowVersion,
       { id: actorId, requestId: "pagination-test", sourceClient: "test" },
     );
+    return purchaseOrder;
   }
 
   it("returns stable pages, an exact total, and null shipping dates last", async () => {
@@ -140,5 +141,42 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     expect(
       new Set([...first.items, ...second.items].map((task) => task.id)).size,
     ).toBe(3);
+  });
+
+  it("resolves all matching PO ids while preserving the assignee scope", async () => {
+    const odd = await createAndActivate("K101", "PO-ODD", "2026-09-10");
+    const even = await createAndActivate("K102", "PO-EVEN", "2026-09-12");
+    await createAndActivate("K103", "OTHER-PO", "2026-10-01");
+
+    const filters = {
+      bucket: "waiting" as const,
+      customerId,
+      exFactoryDateFrom: "2026-09-01",
+      exFactoryDateTo: "2026-09-30",
+      keyword: "PO-",
+      limit: 1,
+      purchaseOrderState: "active" as const,
+      stageKey: "front_finishing",
+    };
+    const allIds = await paginationRepository.listAllPurchaseOrderIds(filters);
+    expect(allIds).toEqual([odd.id, even.id]);
+
+    const oddAssignee = people.get("peng_jiawei");
+    const evenAssignee = people.get("ke_xiaojun");
+    if (!oddAssignee || !evenAssignee) {
+      throw new Error("Expected front-finishing assignees");
+    }
+    expect(
+      await paginationRepository.listPurchaseOrderIdsForUser(
+        oddAssignee,
+        filters,
+      ),
+    ).toEqual([odd.id]);
+    expect(
+      await paginationRepository.listPurchaseOrderIdsForUser(
+        evenAssignee,
+        filters,
+      ),
+    ).toEqual([even.id]);
   });
 });
