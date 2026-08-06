@@ -25,6 +25,15 @@ describe("V3 factory fields", () => {
       "BF",
     ]);
     expect(
+      fields.map(({ stageKey, variant }) => `${stageKey}:${variant}`),
+    ).toEqual([
+      "front_finishing:odd",
+      "front_finishing:odd",
+      "front_finishing:even",
+      "front_finishing:even",
+      "back_preparation:all",
+    ]);
+    expect(
       V3_FIELDS.find((field) => field.key === "front_odd_knitting_quantity")
         ?.label,
     ).toBe("织片数量");
