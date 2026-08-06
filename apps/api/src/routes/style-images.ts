@@ -29,6 +29,9 @@ interface StyleImageRoutesOptions {
 
 const idParamsSchema = z.object({ id: z.uuid() });
 const expectedVersionSchema = z.coerce.number().int().nonnegative();
+const expectedVersionQuerySchema = z.object({
+  expectedVersion: expectedVersionSchema.optional(),
+});
 const uploadLimitBytes = 8 * 1_024 * 1_024;
 
 function applicationError(
@@ -68,6 +71,14 @@ function parseExpectedVersion(value: unknown): number {
     throw applicationError("VALIDATION_ERROR", "图片字段版本无效。", 400);
   }
   return parsed.data;
+}
+
+function parseExpectedVersionQuery(value: unknown): number | undefined {
+  const parsed = expectedVersionQuerySchema.safeParse(value);
+  if (!parsed.success) {
+    throw applicationError("VALIDATION_ERROR", "图片字段版本无效。", 400);
+  }
+  return parsed.data.expectedVersion;
 }
 
 function withContentUrl<T extends { id: string }>(image: T) {
@@ -228,7 +239,7 @@ export async function styleImageRoutes(
     },
   );
 
-  app.post<{ Params: unknown }>(
+  app.post<{ Params: unknown; Querystring: unknown }>(
     "/workflow-tasks/:id/style-image",
     {
       preHandler: writeGuards,
@@ -244,12 +255,20 @@ export async function styleImageRoutes(
       }
       const taskId = parseId(request.params);
       const currentActor = actor(request);
-      let expectedVersion: number | undefined;
+      let expectedVersion = parseExpectedVersionQuery(request.query);
       let preflightComplete = false;
       let stored: Awaited<
         ReturnType<SourceFileStorage["storeStyleImage"]>
       > | null = null;
       try {
+        if (expectedVersion !== undefined) {
+          await options.repository.assertCanReplace(
+            taskId,
+            expectedVersion,
+            currentActor,
+          );
+          preflightComplete = true;
+        }
         for await (const part of request.parts({
           limits: { fields: 1, fileSize: maxBytes, files: 1, parts: 2 },
         })) {
@@ -268,13 +287,26 @@ export async function styleImageRoutes(
               maxBytes,
             });
           } else if (part.fieldname === "expectedVersion") {
-            expectedVersion = parseExpectedVersion(part.value);
-            await options.repository.assertCanReplace(
-              taskId,
-              expectedVersion,
-              currentActor,
-            );
-            preflightComplete = true;
+            const multipartVersion = parseExpectedVersion(part.value);
+            if (
+              expectedVersion !== undefined &&
+              expectedVersion !== multipartVersion
+            ) {
+              throw applicationError(
+                "VALIDATION_ERROR",
+                "查询参数与表单中的图片字段版本不一致。",
+                400,
+              );
+            }
+            expectedVersion = multipartVersion;
+            if (!preflightComplete) {
+              await options.repository.assertCanReplace(
+                taskId,
+                expectedVersion,
+                currentActor,
+              );
+              preflightComplete = true;
+            }
           }
         }
         if (!stored || expectedVersion === undefined) {

@@ -1,5 +1,13 @@
 const api = require("../../services/api");
 const {
+  currentStyleImage,
+  filenameFromPath,
+  formatStyleImageBytes,
+  presentStyleImageHistory,
+  styleImageContext,
+  validateStyleImageSelection,
+} = require("../../services/style-image-domain");
+const {
   fieldInputType,
   progressPercent,
   progressStateLabels,
@@ -36,6 +44,17 @@ Page({
     manualFieldIndex: -1,
     manualReason: "",
     manualSaving: false,
+    styleImageFieldIndex: -1,
+    styleImageLoading: false,
+    styleImageError: "",
+    styleImageCurrent: null,
+    styleImageHistory: [],
+    styleImageCanUpload: false,
+    styleImageBlockedReason: "",
+    styleImageSelection: null,
+    styleImageUploading: false,
+    styleImageHistoryExpanded: false,
+    styleImagePreviewingIndex: -1,
   },
 
   onLoad(options) {
@@ -73,7 +92,7 @@ Page({
         };
       });
       const selectedFieldIndex = fields.findIndex(
-        (field) => field.key === selectedFieldKey,
+        (field) => field.key === selectedFieldKey && field.type !== "image",
       );
       const fieldSummary = fields.reduce(
         (summary, field) => {
@@ -89,20 +108,248 @@ Page({
         },
         { complete: 0, partial: 0, pending: 0 },
       );
+      const decoratedTask = {
+        ...task,
+        stateLabel: progressStateLabels[task.state] || task.state,
+        progressPercent: progressPercent(task),
+      };
       this.setData({
-        task: {
-          ...task,
-          stateLabel: progressStateLabels[task.state] || task.state,
-          progressPercent: progressPercent(task),
-        },
+        task: decoratedTask,
         fields,
         fieldSummary,
         selectedFieldIndex,
       });
+      await this.loadStyleImages(decoratedTask, fields);
     } catch (error) {
       this.setData({ error: error.message });
     } finally {
       this.setData({ loading: false });
+    }
+  },
+
+  async loadStyleImages(task = this.data.task, fields = this.data.fields) {
+    const fieldIndex = fields.findIndex((field) => field.type === "image");
+    const field = fields[fieldIndex];
+    const context = styleImageContext(task, field);
+    this.styleImageLoadId = (this.styleImageLoadId || 0) + 1;
+    const loadId = this.styleImageLoadId;
+    if (!context) {
+      this.setData({
+        styleImageFieldIndex: -1,
+        styleImageLoading: false,
+        styleImageError: "",
+        styleImageCurrent: null,
+        styleImageHistory: [],
+        styleImageCanUpload: false,
+        styleImageBlockedReason: "",
+        styleImageSelection: null,
+      });
+      return;
+    }
+    this.setData({
+      styleImageFieldIndex: fieldIndex,
+      styleImageLoading: true,
+      styleImageError: "",
+      styleImageCanUpload: context.canUpload,
+      styleImageBlockedReason: context.uploadBlockedReason || "",
+    });
+    try {
+      const history = await api.get(
+        `/purchase-orders/${task.purchaseOrderId}/style-images`,
+      );
+      if (loadId !== this.styleImageLoadId) return;
+      const presented = presentStyleImageHistory(history);
+      const current = currentStyleImage(history);
+      let currentPreviewPath = "";
+      let previewError = "";
+      if (current) {
+        try {
+          currentPreviewPath = await api.downloadProtectedFile(
+            current.contentUrl,
+          );
+        } catch (error) {
+          previewError = error.message;
+        }
+      }
+      if (loadId !== this.styleImageLoadId) return;
+      const styleImageHistory = presented.map((image) => ({
+        ...image,
+        previewPath:
+          image.id === history.currentImageId ? currentPreviewPath : "",
+      }));
+      this.setData({
+        styleImageLoading: false,
+        styleImageError: previewError,
+        styleImageCurrent: current
+          ? {
+              ...styleImageHistory.find((image) => image.id === current.id),
+              previewPath: currentPreviewPath,
+            }
+          : null,
+        styleImageHistory,
+      });
+    } catch (error) {
+      if (loadId !== this.styleImageLoadId) return;
+      this.setData({
+        styleImageLoading: false,
+        styleImageError: error.message,
+        styleImageCurrent: null,
+        styleImageHistory: [],
+      });
+    }
+  },
+
+  retryStyleImages() {
+    this.loadStyleImages();
+  },
+
+  toggleStyleImageHistory() {
+    this.setData({
+      styleImageHistoryExpanded: !this.data.styleImageHistoryExpanded,
+    });
+  },
+
+  chooseStyleImage() {
+    if (!this.data.styleImageCanUpload || this.data.styleImageUploading) {
+      wx.showToast({
+        title: this.data.styleImageBlockedReason || "当前不能替换图片",
+        icon: "none",
+      });
+      return;
+    }
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ["image"],
+      sourceType: ["album", "camera"],
+      success: (result) => {
+        const selected = result.tempFiles?.[0];
+        const validationError = validateStyleImageSelection(selected);
+        if (validationError) {
+          wx.showToast({ title: validationError, icon: "none" });
+          return;
+        }
+        this.setData({
+          styleImageError: "",
+          styleImageSelection: {
+            name: filenameFromPath(selected.tempFilePath),
+            size: selected.size,
+            sizeLabel: formatStyleImageBytes(selected.size),
+            tempFilePath: selected.tempFilePath,
+          },
+        });
+      },
+      fail: (error) => {
+        if (!String(error.errMsg || "").includes("cancel")) {
+          this.setData({
+            styleImageError: error.errMsg || "图片选择失败，请重试。",
+          });
+        }
+      },
+    });
+  },
+
+  clearStyleImageSelection() {
+    if (this.data.styleImageUploading) return;
+    this.setData({ styleImageSelection: null });
+  },
+
+  async uploadSelectedStyleImage() {
+    const selection = this.data.styleImageSelection;
+    const field = this.data.fields[this.data.styleImageFieldIndex];
+    if (
+      !this.data.styleImageCanUpload ||
+      !field?.status ||
+      this.data.styleImageUploading
+    ) {
+      wx.showToast({
+        title: this.data.styleImageBlockedReason || "当前不能替换图片",
+        icon: "none",
+      });
+      return;
+    }
+    const validationError = validateStyleImageSelection(selection);
+    if (validationError) {
+      wx.showToast({ title: validationError, icon: "none" });
+      return;
+    }
+    const replacing = Boolean(this.data.styleImageCurrent);
+    this.setData({ styleImageUploading: true, styleImageError: "" });
+    try {
+      await api.uploadStyleImage(
+        this.data.taskId,
+        field.status.version,
+        selection.tempFilePath,
+      );
+      this.setData({ styleImageSelection: null });
+      await this.loadTask("image");
+      wx.showToast({
+        title: replacing ? "图片已替换" : "图片已上传",
+        icon: "success",
+      });
+    } catch (error) {
+      if (error.code === "CONFLICT" || error.statusCode === 409) {
+        wx.showModal({
+          title: "图片已变化",
+          content:
+            "其他人员可能已替换图片。页面将刷新最新版本，请重新选择后上传。",
+          showCancel: false,
+          success: () => this.loadTask(),
+        });
+      } else {
+        this.setData({ styleImageError: error.message });
+        wx.showToast({ title: error.message, icon: "none" });
+      }
+    } finally {
+      this.setData({ styleImageUploading: false });
+    }
+  },
+
+  previewCurrentStyleImage() {
+    const current = this.data.styleImageCurrent;
+    if (!current) return;
+    if (current.previewPath) {
+      wx.previewImage({
+        current: current.previewPath,
+        urls: [current.previewPath],
+      });
+      return;
+    }
+    const index = this.data.styleImageHistory.findIndex(
+      (image) => image.id === current.id,
+    );
+    if (index >= 0) this.previewStyleImageByIndex(index);
+  },
+
+  previewHistoryStyleImage(event) {
+    this.previewStyleImageByIndex(Number(event.currentTarget.dataset.index));
+  },
+
+  async previewStyleImageByIndex(index) {
+    const image = this.data.styleImageHistory[index];
+    if (!image || this.data.styleImagePreviewingIndex >= 0) return;
+    if (image.previewPath) {
+      wx.previewImage({
+        current: image.previewPath,
+        urls: [image.previewPath],
+      });
+      return;
+    }
+    this.setData({ styleImagePreviewingIndex: index, styleImageError: "" });
+    try {
+      const previewPath = await api.downloadProtectedFile(image.contentUrl);
+      const updates = {
+        [`styleImageHistory[${index}].previewPath`]: previewPath,
+      };
+      if (image.isCurrent) {
+        updates["styleImageCurrent.previewPath"] = previewPath;
+      }
+      this.setData(updates);
+      wx.previewImage({ current: previewPath, urls: [previewPath] });
+    } catch (error) {
+      this.setData({ styleImageError: error.message });
+      wx.showToast({ title: error.message, icon: "none" });
+    } finally {
+      this.setData({ styleImagePreviewingIndex: -1 });
     }
   },
 

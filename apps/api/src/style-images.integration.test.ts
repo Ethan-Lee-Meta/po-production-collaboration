@@ -40,6 +40,7 @@ function multipartBody(options: {
   expectedVersion: number | string;
   fileFirst?: boolean;
   filename: string;
+  includeVersionField?: boolean;
   mediaType: string;
 }) {
   const boundary = `po-flow-image-${crypto.randomUUID()}`;
@@ -53,12 +54,14 @@ function multipartBody(options: {
     options.content,
     Buffer.from("\r\n"),
   ]);
+  const versionParts =
+    options.includeVersionField === false ? [] : [versionPart];
   return {
     contentType: `multipart/form-data; boundary=${boundary}`,
     payload: Buffer.concat([
       ...(options.fileFirst
-        ? [filePart, versionPart]
-        : [versionPart, filePart]),
+        ? [filePart, ...versionParts]
+        : [...versionParts, filePart]),
       Buffer.from(`--${boundary}--\r\n`),
     ]),
   };
@@ -237,17 +240,24 @@ describeWithDatabase("style image API", () => {
     mediaType = "image/png",
     filename = "style.png",
     fileFirst = false,
+    queryVersion?: number | string,
+    includeVersionField = true,
   ) {
     const body = multipartBody({
       content,
       expectedVersion,
       fileFirst,
       filename,
+      includeVersionField,
       mediaType,
     });
+    const query =
+      queryVersion === undefined
+        ? ""
+        : `?expectedVersion=${encodeURIComponent(String(queryVersion))}`;
     return app.inject({
       method: "POST",
-      url: `/api/v1/workflow-tasks/${taskId}/style-image`,
+      url: `/api/v1/workflow-tasks/${taskId}/style-image${query}`,
       headers: {
         cookie: auth.cookie,
         "content-type": body.contentType,
@@ -315,6 +325,36 @@ describeWithDatabase("style image API", () => {
       "purchase_order.style_image.replaced",
       "purchase_order.style_image.uploaded",
     ]);
+  });
+
+  it("preflights query versions before reading miniapp upload files", async () => {
+    expect(await storedImageCount()).toBe(0);
+    const invalid = await upload(
+      adminAuth,
+      imageVersion,
+      png("invalid-query"),
+      "image/png",
+      "style.png",
+      true,
+      "invalid",
+      false,
+    );
+    expect(invalid.statusCode).toBe(400);
+    expect(await storedImageCount()).toBe(0);
+
+    const uploaded = await upload(
+      adminAuth,
+      imageVersion,
+      png("miniapp-query"),
+      "image/png",
+      "style.png",
+      true,
+      imageVersion,
+      false,
+    );
+    expect(uploaded.statusCode).toBe(201);
+    expect(uploaded.json().image.source).toBe("manual");
+    expect(await storedImageCount()).toBe(1);
   });
 
   it("rejects requests before storing unauthorized, stale, invalid, or misordered files", async () => {
