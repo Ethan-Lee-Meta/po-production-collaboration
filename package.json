@@ -9,12 +9,13 @@
   },
   "scripts": {
     "build": "pnpm -r --if-present build",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm miniapp:task-filter-check && pnpm test && pnpm build",
     "clean": "pnpm -r --if-present run clean",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint": "biome lint .",
     "miniapp:release-check": "node apps/miniapp/scripts/validate-release.mjs",
+    "miniapp:task-filter-check": "node apps/miniapp/scripts/validate-task-filter-options.mjs",
     "test": "pnpm -r --workspace-concurrency=1 --if-present test",
     "typecheck": "pnpm -r --if-present typecheck"
   },
