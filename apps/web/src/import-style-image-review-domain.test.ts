@@ -151,18 +151,19 @@ describe("import style image review domain", () => {
     const source = registerImportSourceFile(sourceFile());
     selectImportStyleImageCandidate(source.id, "PO-2", "pdf:candidate-1");
 
+    const refreshedSource = sourceFile();
+    const styleImages = Array.isArray(refreshedSource.metadata.styleImages)
+      ? refreshedSource.metadata.styleImages.filter((value) => {
+          const item =
+            typeof value === "object" && value !== null
+              ? (value as Record<string, unknown>)
+              : null;
+          return item?.candidateKey !== "pdf:candidate-1";
+        })
+      : [];
     const refreshed = registerImportSourceFile({
-      ...sourceFile(),
-      metadata: {
-        ...sourceFile().metadata,
-        styleImages: sourceFile().metadata.styleImages?.filter(
-          (value) =>
-            typeof value !== "object" ||
-            value === null ||
-            !("candidateKey" in value) ||
-            value.candidateKey !== "pdf:candidate-1",
-        ),
-      },
+      ...refreshedSource,
+      metadata: { ...refreshedSource.metadata, styleImages },
       updatedAt: "2026-08-06T12:02:00.000Z",
     });
 
