@@ -2133,6 +2133,30 @@ svg {
   align-items: center;
   justify-content: space-between;
 }
+.document-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.document-selection-actions .button,
+.document-selection-pagination .button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 9px;
+}
+.document-selection-pagination {
+  display: flex;
+  margin-top: 9px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.document-selection-pagination span {
+  min-width: 86px;
+  color: var(--muted);
+  font-size: 9px;
+  text-align: center;
+}
 .document-selection-head label,
 .document-selection-list label {
   flex-direction: row;
