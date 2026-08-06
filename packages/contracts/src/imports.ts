@@ -11,6 +11,12 @@ export const sourceFileStateSchema = z.enum([
 
 export type SourceFileState = z.infer<typeof sourceFileStateSchema>;
 
+export const importStyleImageDecisionSchema = z.enum(["accept", "exclude"]);
+
+export type ImportStyleImageDecision = z.infer<
+  typeof importStyleImageDecisionSchema
+>;
+
 export const importReviewDraftSchema = z.object({
   draftKey: z.string().trim().min(1).max(150),
   customerCode: z.string().trim().min(1).max(30).toUpperCase(),
@@ -29,6 +35,7 @@ export const importReviewDraftSchema = z.object({
   orderedQuantity: z.int().positive(),
   orderDate: z.iso.date().nullable().optional(),
   exFactoryDate: z.iso.date().nullable().optional(),
+  styleImageDecision: importStyleImageDecisionSchema.optional(),
   extraData: z.record(z.string(), z.unknown()).optional(),
 });
 
