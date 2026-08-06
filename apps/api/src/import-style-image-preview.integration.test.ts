@@ -1,7 +1,7 @@
-import { Readable } from "node:stream";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 
 import {
   createDatabase,
@@ -10,6 +10,7 @@ import {
   schema,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
+import { eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -188,7 +189,7 @@ describeWithDatabase("import style image preview API", () => {
     await connection.db
       .update(schema.sourceFiles)
       .set({ state: "accepted" })
-      .where(({ id }, { eq }) => eq(id, sourceFileId));
+      .where(eq(schema.sourceFiles.id, sourceFileId));
     const stale = await app.inject({
       method: "GET",
       url: `/api/v1/imports/${sourceFileId}/style-image?draftKey=${encodeURIComponent(draftKey)}`,
