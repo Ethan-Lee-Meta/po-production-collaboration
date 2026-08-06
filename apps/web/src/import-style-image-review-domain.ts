@@ -96,10 +96,29 @@ function selectionKey(sourceFileId: string, draftKey: string): string {
   return `${sourceFileId}:${draftKey}`;
 }
 
+function clearStaleSelections(sourceFile: SourceFileRecord): void {
+  const prefix = `${sourceFile.id}:`;
+  for (const [key, selection] of selections) {
+    if (!key.startsWith(prefix)) continue;
+    const draftKey = key.slice(prefix.length);
+    const candidates = importStyleImageCandidatesForDraft(sourceFile, draftKey);
+    if (
+      candidates.length === 0 ||
+      (selection.candidateKey &&
+        !candidates.some(
+          (candidate) => candidate.candidateKey === selection.candidateKey,
+        ))
+    ) {
+      selections.delete(key);
+    }
+  }
+}
+
 export function registerImportSourceFile<T extends SourceFileRecord>(
   sourceFile: T,
 ): T {
   sourceFiles.set(sourceFile.id, sourceFile);
+  clearStaleSelections(sourceFile);
   return sourceFile;
 }
 
