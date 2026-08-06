@@ -10,6 +10,8 @@ describe("V3 factory fields", () => {
       ),
     );
     expect(fields).toHaveLength(5);
+    expect(new Set(fields.map((field) => field.key)).size).toBe(fields.length);
+    expect(new Set(fields.map((field) => field.column)).size).toBe(fields.length);
     expect(fields.every((field) => field.type === "text")).toBe(true);
     expect(fields.every((field) => !field.required)).toBe(true);
     expect(fields.every((field) => !field.controlsRelease)).toBe(true);
@@ -24,8 +26,8 @@ describe("V3 factory fields", () => {
       V3_FIELDS.find((field) => field.key === "front_odd_knitting_quantity")
         ?.label,
     ).toBe("织片数量");
-    expect(V3_FIELDS.find((field) => field.key === "washing_quantity")?.label).toBe(
-      "洗水数量",
-    );
+    expect(
+      V3_FIELDS.find((field) => field.key === "washing_quantity")?.label,
+    ).toBe("洗水数量");
   });
 });
