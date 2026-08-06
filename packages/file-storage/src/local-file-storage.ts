@@ -18,9 +18,11 @@ import {
   EmptySourceFileError,
   GeneratedFileTooLargeError,
   InvalidSourceFilenameError,
+  InvalidStyleImageFilenameError,
   type SourceFileStorage,
   SourceFileTooLargeError,
   type StagedStorageDeletion,
+  StyleImageTooLargeError,
   StorageCollisionError,
   StorageKeyError,
   type StoredCommentImportFile,
@@ -29,7 +31,10 @@ import {
   type StoreGeneratedFileInput,
   type StoreGeneratedStreamInput,
   type StoreSourceFileInput,
+  type StoredStyleImage,
+  type StoreStyleImageInput,
   UnsupportedSourceFileError,
+  UnsupportedStyleImageError,
 } from "./types.js";
 
 interface SourceType {
@@ -38,6 +43,44 @@ interface SourceType {
   acceptedDeclaredMediaTypes: ReadonlySet<string>;
   signatureMatches(prefix: Buffer): boolean;
 }
+
+interface StyleImageType {
+  extension: ".jpg" | ".png" | ".webp";
+  mediaType: string;
+  acceptedExtensions: ReadonlySet<string>;
+  acceptedDeclaredMediaTypes: ReadonlySet<string>;
+  signatureMatches(prefix: Buffer): boolean;
+}
+
+const styleImageTypes: readonly StyleImageType[] = [
+  {
+    extension: ".jpg",
+    mediaType: "image/jpeg",
+    acceptedExtensions: new Set([".jpg", ".jpeg"]),
+    acceptedDeclaredMediaTypes: new Set(["image/jpeg", "image/pjpeg"]),
+    signatureMatches: (prefix) =>
+      prefix.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
+  },
+  {
+    extension: ".png",
+    mediaType: "image/png",
+    acceptedExtensions: new Set([".png"]),
+    acceptedDeclaredMediaTypes: new Set(["image/png"]),
+    signatureMatches: (prefix) =>
+      prefix
+        .subarray(0, 8)
+        .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  },
+  {
+    extension: ".webp",
+    mediaType: "image/webp",
+    acceptedExtensions: new Set([".webp"]),
+    acceptedDeclaredMediaTypes: new Set(["image/webp"]),
+    signatureMatches: (prefix) =>
+      prefix.subarray(0, 4).equals(Buffer.from("RIFF")) &&
+      prefix.subarray(8, 12).equals(Buffer.from("WEBP")),
+  },
+];
 
 const sourceTypes: readonly SourceType[] = [
   {
@@ -72,7 +115,11 @@ class InspectingTransform extends Transform {
   sizeBytes = 0;
   prefix = Buffer.alloc(0);
 
-  constructor(private readonly maxBytes: number) {
+  constructor(
+    private readonly maxBytes: number,
+    private readonly tooLargeError: (maxBytes: number) => Error = (maxBytes) =>
+      new SourceFileTooLargeError(maxBytes),
+  ) {
     super();
   }
 
@@ -86,13 +133,13 @@ class InspectingTransform extends Transform {
       : Buffer.from(chunk, encoding);
     this.sizeBytes += buffer.byteLength;
     if (this.sizeBytes > this.maxBytes) {
-      callback(new SourceFileTooLargeError(this.maxBytes));
+      callback(this.tooLargeError(this.maxBytes));
       return;
     }
 
     this.hash.update(buffer);
-    if (this.prefix.byteLength < 8) {
-      const needed = 8 - this.prefix.byteLength;
+    if (this.prefix.byteLength < 12) {
+      const needed = 12 - this.prefix.byteLength;
       this.prefix = Buffer.concat([this.prefix, buffer.subarray(0, needed)]);
     }
     callback(null, buffer);
@@ -150,10 +197,7 @@ function hasControlCharacters(value: string): boolean {
   });
 }
 
-function sourceTypeFor(
-  originalName: string,
-  declaredMediaType: string,
-): SourceType {
+function validateFilename(originalName: string, error: Error): void {
   if (
     originalName.length === 0 ||
     Buffer.byteLength(originalName, "utf8") > 255 ||
@@ -161,9 +205,15 @@ function sourceTypeFor(
     originalName.includes("\\") ||
     hasControlCharacters(originalName)
   ) {
-    throw new InvalidSourceFilenameError();
+    throw error;
   }
+}
 
+function sourceTypeFor(
+  originalName: string,
+  declaredMediaType: string,
+): SourceType {
+  validateFilename(originalName, new InvalidSourceFilenameError());
   const extension = path.extname(originalName).toLowerCase();
   const sourceType = sourceTypes.find(
     (candidate) => candidate.extension === extension,
@@ -182,10 +232,31 @@ function sourceTypeFor(
   return sourceType;
 }
 
+function styleImageTypeFor(
+  originalName: string,
+  declaredMediaType: string,
+): StyleImageType {
+  validateFilename(originalName, new InvalidStyleImageFilenameError());
+  const extension = path.extname(originalName).toLowerCase();
+  const normalizedMediaType = declaredMediaType
+    .split(";", 1)[0]
+    ?.trim()
+    .toLowerCase();
+  const imageType = styleImageTypes.find(
+    (candidate) =>
+      candidate.acceptedExtensions.has(extension) &&
+      normalizedMediaType &&
+      candidate.acceptedDeclaredMediaTypes.has(normalizedMediaType),
+  );
+  if (!imageType) throw new UnsupportedStyleImageError();
+  return imageType;
+}
+
 export class LocalFileStorage implements SourceFileStorage {
   readonly root: string;
   private readonly sourceRoot: string;
   private readonly generatedRoot: string;
+  private readonly styleImageRoot: string;
   private readonly temporaryRoot: string;
   private readonly trashRoot: string;
 
@@ -193,6 +264,7 @@ export class LocalFileStorage implements SourceFileStorage {
     this.root = path.resolve(root);
     this.sourceRoot = path.join(this.root, "source-files");
     this.generatedRoot = path.join(this.root, "generated-files");
+    this.styleImageRoot = path.join(this.root, "style-images");
     this.temporaryRoot = path.join(this.root, ".tmp");
     this.trashRoot = path.join(this.root, ".trash");
   }
@@ -201,6 +273,7 @@ export class LocalFileStorage implements SourceFileStorage {
     await Promise.all([
       mkdir(this.sourceRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.generatedRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.styleImageRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.trashRoot, { recursive: true, mode: 0o750 }),
     ]);
@@ -273,6 +346,73 @@ export class LocalFileStorage implements SourceFileStorage {
       mediaType: sourceType.mediaType,
       sizeBytes: inspector.sizeBytes,
       created,
+    };
+  }
+
+  async storeStyleImage(
+    input: StoreStyleImageInput,
+  ): Promise<StoredStyleImage> {
+    if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes <= 0) {
+      throw new RangeError("maxBytes must be a positive safe integer");
+    }
+    const imageType = styleImageTypeFor(
+      input.originalName,
+      input.declaredMediaType,
+    );
+    await this.initialize();
+    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    const inspector = new InspectingTransform(
+      input.maxBytes,
+      (maxBytes) => new StyleImageTooLargeError(maxBytes),
+    );
+    try {
+      await pipeline(
+        input.stream,
+        inspector,
+        createWriteStream(temporaryPath, { flags: "wx", mode: 0o640 }),
+      );
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
+    }
+    if (inspector.sizeBytes === 0) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw new EmptySourceFileError();
+    }
+    if (!imageType.signatureMatches(inspector.prefix)) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw new UnsupportedStyleImageError();
+    }
+
+    const sha256 = inspector.hash.digest("hex");
+    const directoryKey = `style-images/${sha256.slice(0, 2)}`;
+    const storageKey = `${directoryKey}/${sha256}${imageType.extension}`;
+    const destinationDirectory = this.resolveStorageKey(directoryKey);
+    const destinationPath = this.resolveStorageKey(storageKey);
+    await mkdir(destinationDirectory, { recursive: true, mode: 0o750 });
+    let created = true;
+    try {
+      await link(temporaryPath, destinationPath);
+    } catch (error) {
+      if (!isAlreadyExistsError(error)) {
+        await unlink(temporaryPath).catch(() => undefined);
+        throw error;
+      }
+      created = false;
+      const existing = await stat(destinationPath);
+      if (existing.size !== inspector.sizeBytes) {
+        await unlink(temporaryPath).catch(() => undefined);
+        throw new StorageCollisionError();
+      }
+    }
+    await unlink(temporaryPath);
+    return {
+      created,
+      mediaType: imageType.mediaType,
+      originalName: input.originalName,
+      sha256,
+      sizeBytes: inspector.sizeBytes,
+      storageKey,
     };
   }
 

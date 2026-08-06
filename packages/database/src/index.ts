@@ -11,6 +11,7 @@ export * from "./repositories/progress-repository.js";
 export * from "./repositories/purchase-order-list-pagination-repository.js";
 export * from "./repositories/purchase-order-repository.js";
 export * from "./repositories/record-list-pagination-repository.js";
+export * from "./repositories/style-image-repository.js";
 export * from "./repositories/translation-repository.js";
 export * from "./repositories/test-purchase-order-deletion-repository.js";
 export * from "./repositories/workflow-repository.js";
