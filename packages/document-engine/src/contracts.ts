@@ -3,16 +3,9 @@ import type {
   PurchaseOrderDocumentData,
   TradeProfileData,
 } from "@po-flow/contracts";
-import type ExcelJS from "exceljs";
 import type { Readable } from "node:stream";
 
 export type DocumentTemplateKey = ContractDocumentTemplateKey;
-
-type WorkbookImageInput = Parameters<ExcelJS.Workbook["addImage"]>[0];
-type WorkbookImageBuffer = Extract<
-  WorkbookImageInput,
-  { buffer: unknown }
->["buffer"];
 
 export interface DocumentTradeProfileSnapshot {
   data: TradeProfileData;
@@ -50,7 +43,7 @@ export interface DocumentCommentSnapshot {
 }
 
 export interface DocumentStyleImageSnapshot {
-  data: WorkbookImageBuffer;
+  data: Buffer;
   mediaType: "image/jpeg" | "image/png" | "image/webp";
   originalName: string;
 }
