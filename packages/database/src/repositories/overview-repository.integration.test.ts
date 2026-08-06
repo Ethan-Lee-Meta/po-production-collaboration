@@ -171,7 +171,7 @@ describeWithDatabase("OverviewRepository", () => {
       .orderBy(asc(purchaseOrderStageTasks.id));
     if (tasks.length < 4) throw new Error("Expected overview workflow tasks");
     const workerA = people.get("peng_jiawei");
-    const workerB = people.get("chen_xiaodong");
+    const workerB = people.get("hong");
     if (!workerA || !workerB) throw new Error("Expected overview workers");
 
     await connection.db
