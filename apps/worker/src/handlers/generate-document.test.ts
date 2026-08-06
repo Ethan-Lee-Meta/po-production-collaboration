@@ -1,15 +1,28 @@
-import type { ClaimedJob, DocumentRepository } from "@po-flow/database";
+import type {
+  ClaimedJob,
+  DocumentRepository,
+  StyleImageRepository,
+} from "@po-flow/database";
+import type { DocumentPurchaseOrderSnapshot } from "@po-flow/document-engine";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-import { GenerateDocumentHandler } from "./generate-document.js";
+import {
+  attachCurrentStyleImages,
+  GenerateDocumentHandler,
+} from "./generate-document.js";
 
 const batchId = "60000000-0000-4000-8000-000000000001";
 const job = {
   id: "80000000-0000-4000-8000-000000000001",
   payload: { generationBatchId: batchId },
 } as unknown as ClaimedJob;
+
+const onePixelPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64",
+);
 
 describe("GenerateDocumentHandler", () => {
   it("streams a source archive to storage and marks it completed", async () => {
@@ -68,9 +81,13 @@ describe("GenerateDocumentHandler", () => {
         },
       ),
     };
+    const styleImages = {
+      findCurrentFilesForPurchaseOrders: vi.fn().mockResolvedValue([]),
+    };
     const handler = new GenerateDocumentHandler(
       documents as unknown as DocumentRepository,
       storage as unknown as SourceFileStorage,
+      styleImages as unknown as StyleImageRepository,
     );
 
     await expect(handler.execute(job)).resolves.toMatchObject({
@@ -88,5 +105,62 @@ describe("GenerateDocumentHandler", () => {
         mediaType: "application/zip",
       }),
     );
+    expect(styleImages.findCurrentFilesForPurchaseOrders).not.toHaveBeenCalled();
+  });
+
+  it("attaches only readable current images without exposing storage keys", async () => {
+    const purchaseOrders = [
+      { id: "po-1" },
+      { id: "po-2" },
+    ] as unknown as readonly DocumentPurchaseOrderSnapshot[];
+    const styleImages = {
+      findCurrentFilesForPurchaseOrders: vi.fn().mockResolvedValue([
+        {
+          id: "image-1",
+          mediaType: "image/png",
+          originalName: "manual-style.png",
+          purchaseOrderId: "po-1",
+          sha256: "a".repeat(64),
+          sizeBytes: onePixelPng.length,
+          source: "manual",
+          storageKey: "style-images/private/manual-style.png",
+        },
+        {
+          id: "image-2",
+          mediaType: "image/png",
+          originalName: "missing-style.png",
+          purchaseOrderId: "po-2",
+          sha256: "b".repeat(64),
+          sizeBytes: onePixelPng.length,
+          source: "import",
+          storageKey: "style-images/private/missing-style.png",
+        },
+      ]),
+    };
+    const storage = {
+      open: vi.fn((storageKey: string) => {
+        if (storageKey.includes("missing")) throw new Error("missing");
+        return Readable.from(onePixelPng);
+      }),
+    };
+
+    const attached = await attachCurrentStyleImages(
+      purchaseOrders,
+      styleImages as unknown as StyleImageRepository,
+      storage as unknown as SourceFileStorage,
+    );
+
+    expect(styleImages.findCurrentFilesForPurchaseOrders).toHaveBeenCalledWith([
+      "po-1",
+      "po-2",
+    ]);
+    expect(attached[0]?.styleImage).toEqual({
+      data: onePixelPng,
+      mediaType: "image/png",
+      originalName: "manual-style.png",
+    });
+    expect(attached[0]).not.toHaveProperty("storageKey");
+    expect(attached[0]?.styleImage).not.toHaveProperty("storageKey");
+    expect(attached[1]?.styleImage).toBeUndefined();
   });
 });
