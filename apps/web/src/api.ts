@@ -1,3 +1,4 @@
+import { collectCursorPages } from "./pagination.js";
 import type {
   AuthSession,
   BusinessDocumentTemplateKey,
@@ -79,6 +80,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+function requestAllPages<T>(path: string): Promise<ListResponse<T>> {
+  return collectCursorPages(path, (pagePath) =>
+    request<ListResponse<T>>(pagePath),
+  );
+}
+
 function json(method: string, body: unknown): RequestInit {
   return { method, body: JSON.stringify(body) };
 }
@@ -112,7 +119,7 @@ export const api = {
       json("PUT", { userId }),
     ),
   purchaseOrders: (query = "") =>
-    request<ListResponse<PurchaseOrder>>(`/purchase-orders${query}`),
+    requestAllPages<PurchaseOrder>(`/purchase-orders${query}`),
   purchaseOrder: (id: string) =>
     request<PurchaseOrder>(`/purchase-orders/${id}`),
   createPurchaseOrder: (body: Record<string, unknown>) =>
@@ -140,12 +147,12 @@ export const api = {
       json("POST", { expectedRowVersion }),
     ),
   tasks: (query: string) =>
-    request<ListResponse<WorkflowTask>>(`/workflow-tasks${query}`),
+    requestAllPages<WorkflowTask>(`/workflow-tasks${query}`),
   task: (id: string) => request<WorkflowTaskDetail>(`/workflow-tasks/${id}`),
   purchaseOrderProgress: (id: string) =>
     request<PurchaseOrderProgress>(`/purchase-orders/${id}/progress`),
   imports: (query = "") =>
-    request<ListResponse<SourceFileRecord>>(`/imports${query}`),
+    requestAllPages<SourceFileRecord>(`/imports${query}`),
   import: (id: string) => request<SourceFileRecord>(`/imports/${id}`),
   acceptImport: (id: string, body: Record<string, unknown>) =>
     request<{
@@ -154,7 +161,8 @@ export const api = {
       purchaseOrderIds: string[];
       sourceFile: SourceFileRecord;
     }>(`/imports/${id}/accept`, json("POST", body)),
-  documents: () => request<ListResponse<GenerationBatch>>("/documents"),
+  documents: (query = "") =>
+    requestAllPages<GenerationBatch>(`/documents${query}`),
   document: (id: string) => request<GenerationBatch>(`/documents/${id}`),
   generateDocument: (
     templateKey: DocumentTemplateKey,
