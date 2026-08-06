@@ -1,3 +1,4 @@
+import { hasGlobalProgressScope } from "@po-flow/contracts";
 import {
   StyleImageNotFoundError,
   StyleImagePermissionError,
@@ -27,6 +28,7 @@ interface StyleImageRoutesOptions {
 }
 
 const idParamsSchema = z.object({ id: z.uuid() });
+const expectedVersionSchema = z.coerce.number().int().nonnegative();
 const uploadLimitBytes = 8 * 1_024 * 1_024;
 
 function applicationError(
@@ -44,6 +46,7 @@ function actor(request: FastifyRequest) {
   }
   return {
     id: user.id,
+    canViewAll: hasGlobalProgressScope(user.roles),
     isAdmin: user.roles.includes("administrator"),
     requestId: request.id,
     sourceClient:
@@ -57,6 +60,14 @@ function parseId(value: unknown) {
     throw applicationError("VALIDATION_ERROR", "请求数据无效。", 400);
   }
   return parsed.data.id;
+}
+
+function parseExpectedVersion(value: unknown): number {
+  const parsed = expectedVersionSchema.safeParse(value);
+  if (!parsed.success) {
+    throw applicationError("VALIDATION_ERROR", "图片字段版本无效。", 400);
+  }
+  return parsed.data;
 }
 
 function withContentUrl<T extends { id: string }>(image: T) {
@@ -82,7 +93,7 @@ function mapError(error: unknown): never {
   if (error instanceof StyleImagePermissionError) {
     throw applicationError(
       "FORBIDDEN",
-      "当前账号不能替换该 PO 的款式图片。",
+      "当前账号无权查看或替换该 PO 的款式图片。",
       403,
     );
   }
@@ -136,6 +147,20 @@ function mapError(error: unknown): never {
   throw error;
 }
 
+async function assertCanReadPurchaseOrder(
+  request: FastifyRequest,
+  purchaseOrderId: string,
+  repository: StyleImageRepository,
+) {
+  const currentActor = actor(request);
+  if (
+    !currentActor.canViewAll &&
+    !(await repository.canReadPurchaseOrder(purchaseOrderId, currentActor.id))
+  ) {
+    throw new StyleImagePermissionError();
+  }
+}
+
 export async function styleImageRoutes(
   app: FastifyInstance,
   options: StyleImageRoutesOptions,
@@ -155,13 +180,22 @@ export async function styleImageRoutes(
     "/purchase-orders/:id/style-images",
     { preHandler: readGuards },
     async (request) => {
-      const result = await options.repository.listForPurchaseOrder(
-        parseId(request.params),
-      );
-      return {
-        currentImageId: result.currentImageId,
-        items: result.items.map(withContentUrl),
-      };
+      const purchaseOrderId = parseId(request.params);
+      try {
+        await assertCanReadPurchaseOrder(
+          request,
+          purchaseOrderId,
+          options.repository,
+        );
+        const result =
+          await options.repository.listForPurchaseOrder(purchaseOrderId);
+        return {
+          currentImageId: result.currentImageId,
+          items: result.items.map(withContentUrl),
+        };
+      } catch (error) {
+        return mapError(error);
+      }
     },
   );
 
@@ -169,17 +203,26 @@ export async function styleImageRoutes(
     "/style-images/:id/content",
     { preHandler: readGuards },
     async (request, reply) => {
-      const image = await options.repository.findById(parseId(request.params));
-      if (!image) return mapError(new StyleImageNotFoundError());
-      return reply
-        .header("Cache-Control", "private, max-age=86400, immutable")
-        .header("ETag", `"${image.sha256}"`)
-        .header(
-          "Content-Disposition",
-          `inline; filename*=UTF-8''${encodeURIComponent(image.originalName)}`,
-        )
-        .type(image.mediaType)
-        .send(options.storage.open(image.storageKey));
+      try {
+        const image = await options.repository.findById(parseId(request.params));
+        if (!image) return mapError(new StyleImageNotFoundError());
+        await assertCanReadPurchaseOrder(
+          request,
+          image.purchaseOrderId,
+          options.repository,
+        );
+        return reply
+          .header("Cache-Control", "private, max-age=86400, immutable")
+          .header("ETag", `"${image.sha256}"`)
+          .header(
+            "Content-Disposition",
+            `inline; filename*=UTF-8''${encodeURIComponent(image.originalName)}`,
+          )
+          .type(image.mediaType)
+          .send(options.storage.open(image.storageKey));
+      } catch (error) {
+        return mapError(error);
+      }
     },
   );
 
@@ -213,11 +256,7 @@ export async function styleImageRoutes(
               maxBytes,
             });
           } else if (part.fieldname === "expectedVersion") {
-            expectedVersion = z.coerce
-              .number()
-              .int()
-              .nonnegative()
-              .parse(part.value);
+            expectedVersion = parseExpectedVersion(part.value);
           }
         }
         if (!stored || expectedVersion === undefined) {
