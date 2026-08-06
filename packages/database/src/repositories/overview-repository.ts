@@ -45,10 +45,7 @@ export class OverviewRepository {
     const taskScope = options.includeAllTasks
       ? undefined
       : eq(purchaseOrderStageTasks.assigneeUserId, options.userId);
-    const upcomingLimit = Math.min(
-      Math.max(options.upcomingLimit ?? 7, 1),
-      20,
-    );
+    const upcomingLimit = Math.min(Math.max(options.upcomingLimit ?? 7, 1), 20);
 
     const [purchaseOrderMetrics, taskMetrics, customerDistribution, upcoming] =
       await Promise.all([
