@@ -120,7 +120,10 @@ function decodeCursor(value: string | undefined) {
 
 function encodeCursor(record: { createdAt: Date; id: string }): string {
   return Buffer.from(
-    JSON.stringify({ createdAt: record.createdAt.toISOString(), id: record.id }),
+    JSON.stringify({
+      createdAt: record.createdAt.toISOString(),
+      id: record.id,
+    }),
   ).toString("base64url");
 }
 
@@ -335,11 +338,7 @@ export async function importRoutes(
             query.draftKey as string,
           );
       if (!image) {
-        throw applicationError(
-          "NOT_FOUND",
-          "该候选图片不存在或已失效。",
-          404,
-        );
+        throw applicationError("NOT_FOUND", "该候选图片不存在或已失效。", 404);
       }
       return reply
         .header("Cache-Control", "private, no-store")
