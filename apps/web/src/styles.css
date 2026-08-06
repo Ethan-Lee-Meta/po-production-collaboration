@@ -3294,3 +3294,49 @@ svg {
 .test-po-option small {
   color: #72532b;
 }
+
+.progress-access-notice {
+  display: flex;
+  margin: -8px 0 14px;
+  padding: 10px 14px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.progress-access-notice b {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.progress-access-notice span {
+  color: var(--muted);
+  font-size: 10px;
+}
+.progress-access-notice.notice-readonly {
+  border-left: 4px solid var(--amber);
+}
+.progress-access-notice.notice-admin {
+  border-left: 4px solid var(--ink);
+}
+.progress-access-notice.notice-global,
+.progress-access-notice.notice-mine {
+  border-left: 4px solid var(--green-2);
+}
+.task-access {
+  display: inline-flex;
+  margin-top: 5px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+}
+.task-access.can-edit {
+  border-color: var(--green-2);
+  color: var(--green-2);
+}
+.task-access.read-only {
+  color: var(--muted);
+}
+

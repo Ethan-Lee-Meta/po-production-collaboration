@@ -1,5 +1,7 @@
 import {
   activatePurchaseOrderWorkflowRequestSchema,
+  hasGlobalProgressScope,
+  progressEditAccess,
   purchaseOrderStateSchema,
   SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
   specialProcessDecisionRequestSchema,
@@ -111,6 +113,8 @@ function progressActor(request: FastifyRequest) {
   }
   return {
     id: user.id,
+    canViewAll: hasGlobalProgressScope(user.roles),
+    canWrite: user.permissions.includes("progress.write"),
     isAdmin: user.roles.includes("administrator"),
     requestId: request.id,
     sourceClient:
@@ -271,7 +275,7 @@ export async function progressRoutes(
         ...filters,
         cursor: decodeTaskCursor(cursor),
       };
-      if (scope === "all" && !actor.isAdmin) throw forbidden();
+      if (scope === "all" && !actor.canViewAll) throw forbidden();
       const page =
         scope === "all"
           ? await options.taskPaginationRepository.listAllTasks(pageFilters)
@@ -321,6 +325,21 @@ export async function progressRoutes(
       }
       return {
         ...progress,
+        tasks: progress.tasks.map((task) => {
+          const access = progressEditAccess({
+            actorId: actor.id,
+            assigneeUserId: task.assigneeUserId,
+            canWrite: actor.canWrite,
+            isAdmin: actor.isAdmin,
+            purchaseOrderState: progress.purchaseOrder.state,
+            taskState: task.state,
+          });
+          return {
+            ...task,
+            canEdit: access.canEdit,
+            editBlockReason: access.blockReason,
+          };
+        }),
         canDecideSpecialProcess:
           actor.isAdmin ||
           (await options.progressRepository.canDecideSpecialProcess(actor.id)),

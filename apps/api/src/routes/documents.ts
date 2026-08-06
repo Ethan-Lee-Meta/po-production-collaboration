@@ -3,6 +3,7 @@ import type { Readable } from "node:stream";
 import {
   createFilteredProgressGenerationSchema,
   createGenerationBatchSchema,
+  hasGlobalProgressScope,
 } from "@po-flow/contracts";
 import {
   CommentImportValidationError,
@@ -200,7 +201,8 @@ export async function documentRoutes(
       const input = parse(createFilteredProgressGenerationSchema, request.body);
       const user = authenticatedUser(request);
       const filters = { ...input.filters, limit: 1 };
-      const purchaseOrderIds = user.roles.includes("administrator")
+      const canViewAll = hasGlobalProgressScope(user.roles);
+      const purchaseOrderIds = canViewAll
         ? await options.taskPaginationRepository.listAllPurchaseOrderIds(
             filters,
           )
@@ -220,7 +222,7 @@ export async function documentRoutes(
           filters: {
             ...input.filters,
             selectionMode: "server_filters",
-            taskScope: user.roles.includes("administrator") ? "all" : "mine",
+            taskScope: canViewAll ? "all" : "mine",
           },
           purchaseOrderIds,
           templateKey: input.templateKey,
