@@ -84,7 +84,8 @@ function presentStyleImageHistory(history) {
     previewPath: "",
     sizeLabel: formatStyleImageBytes(image.sizeBytes),
     sourceLabel: styleImageSourceLabel(image.source),
-    versionLabel: image.id === currentImageId ? "当前版本" : `历史版本 ${index}`,
+    versionLabel:
+      image.id === currentImageId ? "当前版本" : `历史版本 ${index}`,
   }));
 }
 
