@@ -1,0 +1,41 @@
+name: Apply customer factory summary phase 5
+
+on:
+  push:
+    branches:
+      - codex/customer-factory-summary-phase-5-batch-3
+    paths:
+      - scripts/apply-customer-factory-summary-phase-5.mjs
+      - .github/workflows/apply-customer-factory-summary-phase-5.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: codex/customer-factory-summary-phase-5-batch-3
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Apply scoped source patch
+        run: node scripts/apply-customer-factory-summary-phase-5.mjs
+      - name: Validate patch shape
+        run: |
+          git diff --check
+          test ! -e scripts/apply-customer-factory-summary-phase-5.mjs
+          test ! -e .github/workflows/apply-customer-factory-summary-phase-5.yml
+          grep -q 'Factory Summary' packages/contracts/src/workflow-v3.ts
+          grep -q 'factorySummary' packages/document-engine/src/progress-workbooks.ts
+      - name: Commit patched sources
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: add factory summary to customer progress workbook"
+          git push origin HEAD:codex/customer-factory-summary-phase-5-batch-3
