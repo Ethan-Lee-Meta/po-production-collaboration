@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { stageOptions, taskScopeForRoles } = require(
-  "../services/task-filter-options.js",
-);
+const {
+  stageOptions,
+  taskScopeForRoles,
+} = require("../services/task-filter-options.js");
 
 assert.deepEqual(
   stageOptions.map(({ key }) => key),
