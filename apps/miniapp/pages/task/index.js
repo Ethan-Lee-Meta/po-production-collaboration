@@ -272,6 +272,7 @@ Page({
       wx.showToast({ title: validationError, icon: "none" });
       return;
     }
+    const replacing = Boolean(this.data.styleImageCurrent);
     this.setData({ styleImageUploading: true, styleImageError: "" });
     try {
       await api.uploadStyleImage(
@@ -282,14 +283,15 @@ Page({
       this.setData({ styleImageSelection: null });
       await this.loadTask("image");
       wx.showToast({
-        title: this.data.styleImageCurrent ? "图片已替换" : "图片已上传",
+        title: replacing ? "图片已替换" : "图片已上传",
         icon: "success",
       });
     } catch (error) {
       if (error.code === "CONFLICT" || error.statusCode === 409) {
         wx.showModal({
           title: "图片已变化",
-          content: "其他人员可能已替换图片。页面将刷新最新版本，请重新选择后上传。",
+          content:
+            "其他人员可能已替换图片。页面将刷新最新版本，请重新选择后上传。",
           showCancel: false,
           success: () => this.loadTask(),
         });
