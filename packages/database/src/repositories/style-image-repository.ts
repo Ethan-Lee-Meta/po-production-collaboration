@@ -381,7 +381,13 @@ export class StyleImageRepository {
     const byId = new Map(images.map((image) => [image.id, image]));
     return references.flatMap(({ purchaseOrderId, reference }) => {
       const image = byId.get(reference.imageId);
-      return image && image.purchaseOrderId === purchaseOrderId ? [image] : [];
+      const source =
+        image?.source === "import" || image?.source === "manual"
+          ? image.source
+          : null;
+      return image && source && image.purchaseOrderId === purchaseOrderId
+        ? [{ ...image, source }]
+        : [];
     });
   }
 
