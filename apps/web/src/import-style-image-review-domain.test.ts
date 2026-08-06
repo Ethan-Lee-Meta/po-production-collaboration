@@ -133,10 +133,7 @@ describe("import style image review domain", () => {
     excludeImportStyleImage(source.id, "PO-2");
     expect(
       applyImportStyleImageDecisions(source.id, {
-        drafts: [
-          { draftKey: "PO-2" },
-          { draftKey: "PO-3" },
-        ],
+        drafts: [{ draftKey: "PO-2" }, { draftKey: "PO-3" }],
       }),
     ).toEqual({
       drafts: [
