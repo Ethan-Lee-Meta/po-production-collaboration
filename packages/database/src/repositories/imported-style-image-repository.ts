@@ -100,9 +100,7 @@ export class ImportedStyleImageRepository {
         .for("update")
         .limit(1);
       if (!purchaseOrder) return { state: "no_image" };
-      const imported = importedStyleImageFromExtraData(
-        purchaseOrder.extraData,
-      );
+      const imported = importedStyleImageFromExtraData(purchaseOrder.extraData);
       if (!imported) return { state: "no_image" };
 
       const [snapshot] = await transaction
