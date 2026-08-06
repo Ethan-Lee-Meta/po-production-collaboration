@@ -1,5 +1,4 @@
-import type { ProgressNodeState } from "@po-flow/contracts";
-import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { customers } from "../schema/customers.js";
@@ -31,8 +30,6 @@ export interface OverviewCustomerDistribution {
   customerName: string;
   purchaseOrderCount: number;
 }
-
-const readyStates: ProgressNodeState[] = ["ready", "partial"];
 
 function businessDateExpression(asOfDate?: string): SQL {
   return asOfDate
