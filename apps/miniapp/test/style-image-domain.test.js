@@ -20,7 +20,10 @@ test("validates miniapp image selections before upload", () => {
     null,
   );
   assert.match(
-    validateStyleImageSelection({ tempFilePath: "wxfile://tmp/empty.png", size: 0 }),
+    validateStyleImageSelection({
+      tempFilePath: "wxfile://tmp/empty.png",
+      size: 0,
+    }),
     /有效/,
   );
   assert.match(
