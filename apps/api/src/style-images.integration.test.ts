@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -38,21 +38,28 @@ function authCookies(setCookie: string | string[] | undefined) {
 function multipartBody(options: {
   content: Buffer;
   expectedVersion: number | string;
+  fileFirst?: boolean;
   filename: string;
   mediaType: string;
 }) {
   const boundary = `po-flow-image-${crypto.randomUUID()}`;
+  const versionPart = Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="expectedVersion"\r\n\r\n${options.expectedVersion}\r\n`,
+  );
+  const filePart = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${options.filename}"\r\nContent-Type: ${options.mediaType}\r\n\r\n`,
+    ),
+    options.content,
+    Buffer.from("\r\n"),
+  ]);
   return {
     contentType: `multipart/form-data; boundary=${boundary}`,
     payload: Buffer.concat([
-      Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="expectedVersion"\r\n\r\n${options.expectedVersion}\r\n`,
-      ),
-      Buffer.from(
-        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${options.filename}"\r\nContent-Type: ${options.mediaType}\r\n\r\n`,
-      ),
-      options.content,
-      Buffer.from(`\r\n--${boundary}--\r\n`),
+      ...(options.fileFirst
+        ? [filePart, versionPart]
+        : [versionPart, filePart]),
+      Buffer.from(`--${boundary}--\r\n`),
     ]),
   };
 }
@@ -101,6 +108,9 @@ describeWithDatabase("style image API", () => {
   });
 
   beforeEach(async () => {
+    const styleImageRoot = path.join(storageRoot, "style-images");
+    await rm(styleImageRoot, { recursive: true, force: true });
+    await mkdir(styleImageRoot, { recursive: true });
     await connection.client.unsafe(
       'TRUNCATE TABLE "users", "roles", "customers", "workflow_templates" CASCADE',
     );
@@ -213,16 +223,25 @@ describeWithDatabase("style image API", () => {
     await rm(storageRoot, { recursive: true, force: true });
   });
 
+  async function storedImageCount() {
+    const entries = await readdir(path.join(storageRoot, "style-images"), {
+      recursive: true,
+    });
+    return entries.filter((entry) => /\.(?:jpg|png|webp)$/.test(entry)).length;
+  }
+
   async function upload(
     auth: { cookie: string; csrf: string },
     expectedVersion: number | string,
     content = png("first"),
     mediaType = "image/png",
     filename = "style.png",
+    fileFirst = false,
   ) {
     const body = multipartBody({
       content,
       expectedVersion,
+      fileFirst,
       filename,
       mediaType,
     });
@@ -298,9 +317,29 @@ describeWithDatabase("style image API", () => {
     ]);
   });
 
-  it("rejects readonly uploads, stale versions, invalid images, invalid versions, and text updates", async () => {
+  it("rejects requests before storing unauthorized, stale, invalid, or misordered files", async () => {
+    expect(await storedImageCount()).toBe(0);
     expect((await upload(viewerAuth, imageVersion)).statusCode).toBe(403);
+    expect(await storedImageCount()).toBe(0);
+    expect(
+      (await upload(operatorAuth, imageVersion, png("unauthorized"))).statusCode,
+    ).toBe(403);
+    expect(await storedImageCount()).toBe(0);
     expect((await upload(adminAuth, "invalid")).statusCode).toBe(400);
+    expect(await storedImageCount()).toBe(0);
+    expect(
+      (
+        await upload(
+          adminAuth,
+          imageVersion,
+          png("file-first"),
+          "image/png",
+          "style.png",
+          true,
+        )
+      ).statusCode,
+    ).toBe(400);
+    expect(await storedImageCount()).toBe(0);
 
     const textUpdate = await app.inject({
       method: "PATCH",
@@ -316,11 +355,14 @@ describeWithDatabase("style image API", () => {
       },
     });
     expect(textUpdate.statusCode).toBe(400);
+    expect(await storedImageCount()).toBe(0);
 
     expect((await upload(adminAuth, imageVersion)).statusCode).toBe(201);
+    expect(await storedImageCount()).toBe(1);
     expect(
       (await upload(adminAuth, imageVersion, png("stale"))).statusCode,
     ).toBe(409);
+    expect(await storedImageCount()).toBe(1);
     expect(
       (
         await upload(
@@ -332,5 +374,6 @@ describeWithDatabase("style image API", () => {
         )
       ).statusCode,
     ).toBe(415);
+    expect(await storedImageCount()).toBe(1);
   });
 });
