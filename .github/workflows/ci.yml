@@ -55,17 +55,61 @@ jobs:
       - name: Validate PowerShell scripts
         shell: pwsh
         run: |
-          $tokens = $null
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile(
+          $scriptPaths = @(
             "apps/miniapp/scripts/open-local-devtools.ps1",
-            [ref]$tokens,
-            [ref]$errors
-          ) | Out-Null
-          if ($errors.Count -gt 0) {
-            $errors | ForEach-Object { Write-Error $_.Message }
-            exit 1
+            "apps/miniapp/scripts/configure-release.ps1"
+          )
+          foreach ($scriptPath in $scriptPaths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $scriptPath,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "${scriptPath}: $($_.Message)" }
+              exit 1
+            }
           }
+
+      - name: Validate miniapp release safety gate
+        run: |
+          set -Eeuo pipefail
+          validator="apps/miniapp/scripts/validate-release.mjs"
+          node "$validator" \
+            --app-id wx0123456789abcdef \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check true \
+            --role-preview-enabled false
+
+          assert_rejected() {
+            if node "$validator" "$@"; then
+              echo "Expected miniapp release configuration to be rejected: $*" >&2
+              exit 1
+            fi
+          }
+
+          assert_rejected \
+            --app-id touristappid \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check true \
+            --role-preview-enabled false
+          assert_rejected \
+            --app-id wx0123456789abcdef \
+            --api-base-url http://47.120.61.170/api/v1 \
+            --url-check true \
+            --role-preview-enabled false
+          assert_rejected \
+            --app-id wx0123456789abcdef \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check false \
+            --role-preview-enabled false
+          assert_rejected \
+            --app-id wx0123456789abcdef \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check true \
+            --role-preview-enabled true
 
       - name: Verify workspace
         run: pnpm check
