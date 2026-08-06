@@ -11,6 +11,7 @@ import {
   schema,
   seedCustomers,
   seedDocumentTemplates,
+  seedWorkflowV3,
 } from "@po-flow/database";
 import {
   generateBusinessWorkbook,
@@ -91,11 +92,12 @@ describeWithDatabase("document generation API", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "customers", "audit_events", "jobs", "purchase_orders", "document_templates" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "customers", "audit_events", "jobs", "purchase_orders", "document_templates", "workflow_templates" CASCADE',
     );
     await seedRoleMatrix(connection.db);
     await seedCustomers(connection.db);
     await seedDocumentTemplates(connection.db);
+    await seedWorkflowV3(connection.db);
     const [user] = await connection.db
       .insert(schema.users)
       .values({
@@ -145,6 +147,97 @@ describeWithDatabase("document generation API", () => {
     expect(response.statusCode).toBe(201);
     return response.json().id as string;
   }
+
+  async function createAndActivateProgressPurchaseOrder(
+    poNumber: string,
+    exFactoryDate: string,
+  ) {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/purchase-orders",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        customerId: wallisId,
+        poNumber,
+        customerStyle: `STYLE-${poNumber}`,
+        descriptionZh: "筛选导出测试款",
+        colorZh: "黑色",
+        destinationCountry: "GB",
+        freightMethodZh: "海运",
+        orderedQuantity: 100,
+        orderDate: "2026-07-01",
+        exFactoryDate,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const purchaseOrder = created.json();
+    const activated = await app.inject({
+      method: "POST",
+      url: `/api/v1/purchase-orders/${purchaseOrder.id}/workflow/activate`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: { expectedRowVersion: purchaseOrder.rowVersion },
+    });
+    expect(activated.statusCode).toBe(201);
+    return purchaseOrder.id as string;
+  }
+
+  it("resolves every filtered progress PO before creating a generation batch", async () => {
+    const firstId = await createAndActivateProgressPurchaseOrder(
+      "FILTER-EXPORT-1",
+      "2026-09-01",
+    );
+    const secondId = await createAndActivateProgressPurchaseOrder(
+      "FILTER-EXPORT-2",
+      "2026-09-02",
+    );
+    await createAndActivateProgressPurchaseOrder(
+      "OTHER-EXPORT-1",
+      "2026-09-03",
+    );
+
+    const queued = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/from-progress-filter",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        templateKey: "internal-progress-v1",
+        scope: "all",
+        filters: { bucket: "all", keyword: "FILTER-EXPORT" },
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    expect(queued.json()).toMatchObject({
+      state: "queued",
+      templateKey: "internal-progress-v1",
+      validationResult: { purchaseOrderCount: 2 },
+      filters: {
+        keyword: "FILTER-EXPORT",
+        resolvedPurchaseOrderCount: 2,
+        selectionMode: "all-filtered",
+        source: "progress-page",
+      },
+    });
+
+    const repository = new DocumentRepository(connection.db);
+    const generation = await repository.loadGeneration(
+      queued.json().id as string,
+    );
+    expect(generation.purchaseOrders.map(({ id }) => id).sort()).toEqual(
+      [firstId, secondId].sort(),
+    );
+
+    const empty = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/from-progress-filter",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        templateKey: "internal-progress-v1",
+        scope: "all",
+        filters: { bucket: "all", keyword: "NO-SUCH-PO" },
+      },
+    });
+    expect(empty.statusCode).toBe(400);
+  });
 
   it("freezes PO data, generates XLSX, and downloads the completed file", async () => {
     const purchaseOrderId = await createPurchaseOrder();

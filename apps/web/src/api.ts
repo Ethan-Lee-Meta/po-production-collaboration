@@ -166,6 +166,15 @@ export const api = {
       "/documents",
       json("POST", { filters, purchaseOrderIds, templateKey }),
     ),
+  generateProgressDocumentFromFilter: (
+    templateKey: "internal-progress-v1",
+    scope: "mine" | "all",
+    filters: Record<string, unknown>,
+  ) =>
+    request<GenerationBatch>(
+      "/documents/from-progress-filter",
+      json("POST", { filters, scope, templateKey }),
+    ),
   documentDataSelection: (purchaseOrderIds: string[]) =>
     request<ListResponse<PurchaseOrderDocumentDataRecord>>(
       "/documents/data/selection",

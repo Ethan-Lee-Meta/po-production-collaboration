@@ -7,7 +7,9 @@ import {
   DocumentPreflightError,
   DocumentPurchaseOrderNotFoundError,
   type DocumentRepository,
+  DocumentSelectionTooLargeError,
   DocumentTemplateNotFoundError,
+  type WorkflowRepository,
 } from "@po-flow/database";
 import { parseCustomerCommentsWorkbook } from "@po-flow/document-engine";
 import {
@@ -25,6 +27,7 @@ interface DocumentRoutesOptions {
   maxBytes: number;
   repository: DocumentRepository;
   storage: SourceFileStorage;
+  workflowRepository: WorkflowRepository;
 }
 
 const listQuerySchema = z.object({
@@ -55,6 +58,25 @@ function encodeCursor(record: { createdAt: Date; id: string }): string {
     }),
   ).toString("base64url");
 }
+
+const progressFilteredGenerationSchema = z.object({
+  templateKey: z.literal("internal-progress-v1"),
+  scope: z.enum(["mine", "all"]).default("mine"),
+  filters: z
+    .object({
+      bucket: z.enum(["ready", "waiting", "completed", "all"]).default("all"),
+      customerId: z.uuid().optional(),
+      purchaseOrderState: z
+        .enum(["draft", "review", "active", "completed", "cancelled"])
+        .optional(),
+      stageKey: z.string().trim().min(1).max(80).optional(),
+      assigneeUserId: z.uuid().optional(),
+      exFactoryDateFrom: z.iso.date().optional(),
+      exFactoryDateTo: z.iso.date().optional(),
+      keyword: z.string().trim().min(1).max(120).optional(),
+    })
+    .default({ bucket: "all" }),
+});
 
 const idParamsSchema = {
   type: "object",
@@ -142,6 +164,13 @@ function mapGenerationError(error: unknown): never {
       400,
     );
   }
+  if (error instanceof DocumentSelectionTooLargeError) {
+    throw applicationError(
+      "DOCUMENT_SELECTION_INVALID",
+      `当前筛选结果包含 ${error.selectedCount} 张 PO，超过该模板允许的 ${error.maximumCount} 张，请缩小筛选范围后重试。`,
+      400,
+    );
+  }
   if (error instanceof DocumentMixedCustomerError) {
     throw applicationError(
       "VALIDATION_ERROR",
@@ -205,6 +234,62 @@ export async function documentRoutes(
       mapGenerationError(error);
     }
   });
+
+  app.post(
+    "/from-progress-filter",
+    { preHandler: writeGuards },
+    async (request, reply) => {
+      const input = parse(progressFilteredGenerationSchema, request.body);
+      const requestActor = actor(request);
+      const isAdmin =
+        request.authContext?.user.roles.includes("administrator") ?? false;
+      if (input.scope === "all" && !isAdmin) {
+        throw applicationError(
+          "FORBIDDEN",
+          "只有管理员可以导出全部人员范围。",
+          403,
+        );
+      }
+      const purchaseOrderIds =
+        input.scope === "all"
+          ? await options.workflowRepository.resolveAllTaskPurchaseOrderIds(
+              input.filters,
+            )
+          : await options.workflowRepository.resolveTaskPurchaseOrderIdsForUser(
+              requestActor.id,
+              input.filters,
+            );
+      if (purchaseOrderIds.length === 0) {
+        throw applicationError(
+          "DOCUMENT_SELECTION_INVALID",
+          "当前筛选条件没有可导出的 PO。",
+          400,
+        );
+      }
+      try {
+        const batch = await options.repository.createGenerationBatch(
+          {
+            templateKey: input.templateKey,
+            purchaseOrderIds,
+            filters: {
+              ...input.filters,
+              scope: input.scope,
+              selectionMode: "all-filtered",
+              source: "progress-page",
+              resolvedPurchaseOrderCount: purchaseOrderIds.length,
+            },
+          },
+          requestActor,
+        );
+        if (!batch) {
+          throw new Error("Generation batch could not be loaded");
+        }
+        return reply.code(202).send(publicBatch(batch));
+      } catch (error) {
+        mapGenerationError(error);
+      }
+    },
+  );
 
   app.post(
     "/comments/import",

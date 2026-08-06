@@ -537,6 +537,22 @@ export class WorkflowRepository {
     return this.listTaskPurchaseOrderPage(filters, cursor);
   }
 
+  async resolveTaskPurchaseOrderIdsForUser(
+    userId: string,
+    filters: Omit<WorkflowTaskFilters, "limit">,
+  ) {
+    return this.collectTaskPurchaseOrderIds(
+      filters,
+      eq(purchaseOrderStageTasks.assigneeUserId, userId),
+    );
+  }
+
+  async resolveAllTaskPurchaseOrderIds(
+    filters: Omit<WorkflowTaskFilters, "limit">,
+  ) {
+    return this.collectTaskPurchaseOrderIds(filters);
+  }
+
   async findPurchaseOrderProgress(purchaseOrderId: string) {
     const tasks = await this.database
       .select(taskSelection)
@@ -887,6 +903,26 @@ export class WorkflowRepository {
       detailCount: detailRows[0]?.detailCount ?? 0,
       totalQuantity: summaryRows[0]?.totalQuantity ?? 0,
     };
+  }
+
+  private async collectTaskPurchaseOrderIds(
+    filters: Omit<WorkflowTaskFilters, "limit">,
+    scope?: SQL,
+  ): Promise<string[]> {
+    const purchaseOrderIds = new Set<string>();
+    let cursor: WorkflowTaskPurchaseOrderCursor | undefined;
+    do {
+      const page = await this.listTaskPurchaseOrderPage(
+        { ...filters, limit: 200 },
+        cursor,
+        scope,
+      );
+      for (const task of page.items) {
+        purchaseOrderIds.add(task.purchaseOrderId);
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    return [...purchaseOrderIds];
   }
 
   private async listTasks(filters: WorkflowTaskFilters, scope?: SQL) {

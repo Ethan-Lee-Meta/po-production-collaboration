@@ -181,6 +181,9 @@ export async function buildApp(
         maxBytes: options.config.uploadMaxBytes,
         repository: new DocumentRepository(options.databaseConnection.db),
         storage: options.fileStorage,
+        workflowRepository: new WorkflowRepository(
+          options.databaseConnection.db,
+        ),
       });
     }
   }

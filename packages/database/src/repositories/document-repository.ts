@@ -46,6 +46,16 @@ import { purchaseOrderStageTasks, statusValues } from "../schema/workflow.js";
 export class DocumentTemplateNotFoundError extends Error {}
 export class DocumentPurchaseOrderNotFoundError extends Error {}
 export class DocumentMixedCustomerError extends Error {}
+export class DocumentSelectionTooLargeError extends Error {
+  constructor(
+    readonly selectedCount: number,
+    readonly maximumCount: number,
+  ) {
+    super(
+      `Selected ${selectedCount} purchase orders, maximum is ${maximumCount}`,
+    );
+  }
+}
 export class GenerationBatchNotFoundError extends Error {}
 export class GeneratedFileNotFoundError extends Error {}
 export class CommentImportValidationError extends Error {}
@@ -118,7 +128,7 @@ export class DocumentRepository {
           ? template.rules.maxPurchaseOrders
           : 500;
       if (ids.length > maxPurchaseOrders) {
-        throw new DocumentPurchaseOrderNotFoundError();
+        throw new DocumentSelectionTooLargeError(ids.length, maxPurchaseOrders);
       }
 
       const poRows = await transaction

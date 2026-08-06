@@ -831,6 +831,9 @@ interface ProgressGroup {
   tasks: WorkflowTask[];
 }
 
+let progressExportScope: "mine" | "all" = "mine";
+let progressExportFilters: Record<string, unknown> = { bucket: "all" };
+
 function groupTasks(tasks: WorkflowTask[]): ProgressGroup[] {
   const groups = new Map<string, ProgressGroup>();
   for (const task of tasks) {
@@ -897,6 +900,8 @@ async function renderProgress(): Promise<void> {
     pageBy: "purchase-order",
     limit: pageSize,
   };
+  progressExportScope = taskScope();
+  progressExportFilters = { bucket: "all" };
   const initial = await api.tasks(buildQuery(currentQuery));
   state.tasks = initial.items;
   let nextCursor = initial.nextCursor ?? null;
@@ -991,6 +996,17 @@ async function renderProgress(): Promise<void> {
       pageBy: "purchase-order",
       limit: pageSize,
     };
+    progressExportScope = taskScope();
+    progressExportFilters = {
+      bucket: String(data.get("bucket") ?? "all"),
+      customerId: String(data.get("customerId") ?? "") || undefined,
+      purchaseOrderState:
+        String(data.get("purchaseOrderState") ?? "") || undefined,
+      exFactoryDateFrom:
+        String(data.get("exFactoryDateFrom") ?? "") || undefined,
+      exFactoryDateTo: String(data.get("exFactoryDateTo") ?? "") || undefined,
+      keyword: String(data.get("keyword") ?? "") || undefined,
+    };
     nextCursor = null;
     state.tasks = [];
     totalCount = 0;
@@ -1051,23 +1067,14 @@ function fieldValue(field: WorkflowTaskDetail["fields"][number]): string {
 }
 
 async function exportCurrentInternalProgress(): Promise<void> {
-  const purchaseOrderIds = groupTasks(state.tasks).map(
-    ({ po }) => po.purchaseOrderId,
-  );
-  if (purchaseOrderIds.length === 0) {
-    toast("当前没有可导出的进度。", "error");
-    return;
-  }
   try {
-    const batch = await api.generateDocument(
+    const batch = await api.generateProgressDocumentFromFilter(
       "internal-progress-v1",
-      purchaseOrderIds,
-      {
-        source: "progress-page",
-        taskScope: taskScope(),
-      },
+      progressExportScope,
+      progressExportFilters,
     );
-    toast(`已提交 ${purchaseOrderIds.length} 张 PO，正在生成内部进度表。`);
+    const purchaseOrderCount = batch.validationResult.purchaseOrderCount ?? 0;
+    toast(`已按当前筛选提交 ${purchaseOrderCount} 张 PO，正在生成内部进度表。`);
     await waitForGeneration(batch);
   } catch (error) {
     toast(errorMessage(error), "error");
