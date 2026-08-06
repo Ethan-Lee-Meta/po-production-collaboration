@@ -10,6 +10,7 @@ describe("progress access policy", () => {
     expect(hasGlobalProgressScope(["administrator"])).toBe(true);
     expect(hasGlobalProgressScope(["sales"])).toBe(true);
     expect(hasGlobalProgressScope(["viewer"])).toBe(true);
+    expect(hasGlobalProgressScope(["front_finishing", "viewer"])).toBe(true);
     expect(hasGlobalProgressScope(["front_finishing"])).toBe(false);
     expect(hasGlobalProgressScope(["shipping", "production"])).toBe(false);
   });
