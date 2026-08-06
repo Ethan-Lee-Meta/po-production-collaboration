@@ -305,7 +305,7 @@ export async function progressRoutes(
       if (!task) {
         return mapProgressError(new ProgressTaskNotFoundError());
       }
-      if (!actor.isAdmin && task.assigneeUserId !== actor.id) {
+      if (!actor.canViewAll && task.assigneeUserId !== actor.id) {
         throw forbidden();
       }
       return task;
