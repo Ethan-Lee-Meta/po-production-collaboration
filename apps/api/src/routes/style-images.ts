@@ -80,7 +80,11 @@ function mapError(error: unknown): never {
     throw applicationError("NOT_FOUND", "款式图片或对应 PO 不存在。", 404);
   }
   if (error instanceof StyleImagePermissionError) {
-    throw applicationError("FORBIDDEN", "当前账号不能替换该 PO 的款式图片。", 403);
+    throw applicationError(
+      "FORBIDDEN",
+      "当前账号不能替换该 PO 的款式图片。",
+      403,
+    );
   }
   if (
     error instanceof StyleImageVersionConflictError ||
@@ -93,7 +97,11 @@ function mapError(error: unknown): never {
     );
   }
   if (error instanceof StyleImageTaskInvalidError) {
-    throw applicationError("VALIDATION_ERROR", "只能在 PO 建档节点更新款式图片。", 400);
+    throw applicationError(
+      "VALIDATION_ERROR",
+      "只能在 PO 建档节点更新款式图片。",
+      400,
+    );
   }
   if (
     error instanceof UnsupportedStyleImageError ||
@@ -205,7 +213,11 @@ export async function styleImageRoutes(
               maxBytes,
             });
           } else if (part.fieldname === "expectedVersion") {
-            expectedVersion = z.coerce.number().int().nonnegative().parse(part.value);
+            expectedVersion = z.coerce
+              .number()
+              .int()
+              .nonnegative()
+              .parse(part.value);
           }
         }
         if (!stored || expectedVersion === undefined) {

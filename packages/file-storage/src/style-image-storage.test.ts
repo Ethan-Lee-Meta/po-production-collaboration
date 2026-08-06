@@ -70,10 +70,7 @@ describe("LocalFileStorage style images", () => {
     await expect(
       target.storeStyleImage({
         stream: Readable.from(
-          Buffer.concat([
-            Buffer.from([0xff, 0xd8, 0xff]),
-            Buffer.alloc(32, 1),
-          ]),
+          Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(32, 1)]),
         ),
         originalName: "style.jpg",
         declaredMediaType: "image/jpeg",

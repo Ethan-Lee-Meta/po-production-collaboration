@@ -117,7 +117,9 @@ describeWithDatabase("style image API", () => {
       ["admin", "administrator"],
       ["viewer", "viewer"],
     ] as const) {
-      const user = inserted.find((candidate) => candidate.username === username);
+      const user = inserted.find(
+        (candidate) => candidate.username === username,
+      );
       const role = ROLE_MATRIX.find((candidate) => candidate.key === roleKey);
       if (!user || !role) throw new Error("Expected style-image identities");
       await connection.db

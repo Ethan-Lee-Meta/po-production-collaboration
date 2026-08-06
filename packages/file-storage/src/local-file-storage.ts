@@ -197,10 +197,7 @@ function hasControlCharacters(value: string): boolean {
   });
 }
 
-function validateFilename(
-  originalName: string,
-  error: Error,
-): void {
+function validateFilename(originalName: string, error: Error): void {
   if (
     originalName.length === 0 ||
     Buffer.byteLength(originalName, "utf8") > 255 ||

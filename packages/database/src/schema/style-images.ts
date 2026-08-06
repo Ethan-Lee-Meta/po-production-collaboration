@@ -13,10 +13,7 @@ import {
 import { customers } from "./customers.js";
 import { users } from "./identity.js";
 import { purchaseOrders } from "./purchase-orders.js";
-import {
-  purchaseOrderWorkflowSnapshots,
-  statusValues,
-} from "./workflow.js";
+import { purchaseOrderWorkflowSnapshots, statusValues } from "./workflow.js";
 
 export const styleImages = pgTable(
   "style_images",
