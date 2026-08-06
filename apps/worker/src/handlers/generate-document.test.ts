@@ -105,7 +105,9 @@ describe("GenerateDocumentHandler", () => {
         mediaType: "application/zip",
       }),
     );
-    expect(styleImages.findCurrentFilesForPurchaseOrders).not.toHaveBeenCalled();
+    expect(
+      styleImages.findCurrentFilesForPurchaseOrders,
+    ).not.toHaveBeenCalled();
   });
 
   it("attaches only readable current images without exposing storage keys", async () => {
