@@ -242,7 +242,10 @@ export async function styleImageRoutes(
           400,
         );
       }
+      const taskId = parseId(request.params);
+      const currentActor = actor(request);
       let expectedVersion: number | undefined;
+      let preflightComplete = false;
       let stored: Awaited<
         ReturnType<SourceFileStorage["storeStyleImage"]>
       > | null = null;
@@ -251,6 +254,13 @@ export async function styleImageRoutes(
           limits: { fields: 1, fileSize: maxBytes, files: 1, parts: 2 },
         })) {
           if (part.type === "file") {
+            if (!preflightComplete) {
+              throw applicationError(
+                "VALIDATION_ERROR",
+                "请先提交最新图片字段版本，再提交图片文件。",
+                400,
+              );
+            }
             stored = await options.storage.storeStyleImage({
               stream: part.file,
               originalName: part.filename,
@@ -259,6 +269,12 @@ export async function styleImageRoutes(
             });
           } else if (part.fieldname === "expectedVersion") {
             expectedVersion = parseExpectedVersion(part.value);
+            await options.repository.assertCanReplace(
+              taskId,
+              expectedVersion,
+              currentActor,
+            );
+            preflightComplete = true;
           }
         }
         if (!stored || expectedVersion === undefined) {
@@ -269,10 +285,10 @@ export async function styleImageRoutes(
           );
         }
         const result = await options.repository.replace(
-          parseId(request.params),
+          taskId,
           expectedVersion,
           stored,
-          actor(request),
+          currentActor,
         );
         return reply.status(201).send({
           ...result,

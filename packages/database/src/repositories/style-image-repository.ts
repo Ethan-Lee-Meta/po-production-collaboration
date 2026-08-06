@@ -77,6 +77,52 @@ const publicSelection = {
 export class StyleImageRepository {
   constructor(private readonly database: Database) {}
 
+  async assertCanReplace(
+    taskId: string,
+    expectedVersion: number,
+    actor: StyleImageActor,
+  ): Promise<void> {
+    const [task] = await this.database
+      .select()
+      .from(purchaseOrderStageTasks)
+      .where(eq(purchaseOrderStageTasks.id, taskId))
+      .limit(1);
+    if (!task) throw new StyleImageNotFoundError();
+    if (task.stageKey !== "po_setup") throw new StyleImageTaskInvalidError();
+    if (
+      !actor.isAdmin &&
+      (!task.assigneeUserId || task.assigneeUserId !== actor.id)
+    ) {
+      throw new StyleImagePermissionError();
+    }
+
+    const [purchaseOrder] = await this.database
+      .select({ id: purchaseOrders.id, state: purchaseOrders.state })
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.id, task.purchaseOrderId))
+      .limit(1);
+    if (!purchaseOrder) throw new StyleImageNotFoundError();
+    if (purchaseOrder.state !== "active") {
+      throw new StyleImagePurchaseOrderLockedError();
+    }
+
+    const [current] = await this.database
+      .select({ version: statusValues.version })
+      .from(statusValues)
+      .where(
+        and(
+          eq(statusValues.purchaseOrderId, task.purchaseOrderId),
+          eq(statusValues.workflowSnapshotId, task.workflowSnapshotId),
+          eq(statusValues.fieldKey, workflowImageFieldKey),
+        ),
+      )
+      .limit(1);
+    if (!current) throw new StyleImageNotFoundError();
+    if (current.version !== expectedVersion) {
+      throw new StyleImageVersionConflictError();
+    }
+  }
+
   async replace(
     taskId: string,
     expectedVersion: number,
@@ -116,6 +162,7 @@ export class StyleImageRepository {
         .from(statusValues)
         .where(
           and(
+            eq(statusValues.purchaseOrderId, task.purchaseOrderId),
             eq(statusValues.workflowSnapshotId, task.workflowSnapshotId),
             eq(statusValues.fieldKey, workflowImageFieldKey),
           ),
