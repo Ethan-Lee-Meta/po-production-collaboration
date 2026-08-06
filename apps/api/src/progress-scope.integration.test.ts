@@ -173,6 +173,38 @@ describeWithDatabase("global progress read scope", () => {
     expect(forbidden.json().code).toBe("FORBIDDEN");
   });
 
+  it("allows global readers to open unassigned task details without granting edit rights", async () => {
+    await createAndActivate();
+    const viewer = requiredAuth("viewer");
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all&stageKey=production_order",
+      headers: { cookie: viewer.cookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    const task = listed.json().items[0] as { id: string } | undefined;
+    expect(task?.id).toBeTruthy();
+    if (!task) throw new Error("Expected an unassigned production-order task");
+
+    for (const username of ["viewer", "sales"] as const) {
+      const detail = await app.inject({
+        method: "GET",
+        url: `/api/v1/workflow-tasks/${task.id}`,
+        headers: { cookie: requiredAuth(username).cookie },
+      });
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json()).toMatchObject({ id: task.id, canEdit: false });
+    }
+
+    const forbidden = await app.inject({
+      method: "GET",
+      url: `/api/v1/workflow-tasks/${task.id}`,
+      headers: { cookie: requiredAuth("operator").cookie },
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json().code).toBe("FORBIDDEN");
+  });
+
   it("returns explicit edit rights and block reasons for full PO progress", async () => {
     const purchaseOrder = await createAndActivate();
 
