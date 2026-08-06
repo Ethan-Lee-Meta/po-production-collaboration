@@ -322,7 +322,8 @@ describeWithDatabase("style image API", () => {
     expect((await upload(viewerAuth, imageVersion)).statusCode).toBe(403);
     expect(await storedImageCount()).toBe(0);
     expect(
-      (await upload(operatorAuth, imageVersion, png("unauthorized"))).statusCode,
+      (await upload(operatorAuth, imageVersion, png("unauthorized")))
+        .statusCode,
     ).toBe(403);
     expect(await storedImageCount()).toBe(0);
     expect((await upload(adminAuth, "invalid")).statusCode).toBe(400);
