@@ -10,6 +10,7 @@ import {
   DocumentRepository,
   IdentityRepository,
   ImportRepository,
+  OverviewRepository,
   ProgressRepository,
   PurchaseOrderListPaginationRepository,
   PurchaseOrderRepository,
@@ -38,6 +39,7 @@ import { documentDataRoutes } from "./routes/document-data.js";
 import { documentRoutes } from "./routes/documents.js";
 import { healthRoutes } from "./routes/health.js";
 import { importRoutes } from "./routes/imports.js";
+import { overviewRoutes } from "./routes/overview.js";
 import { progressRoutes } from "./routes/progress.js";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.js";
 import { translationRoutes } from "./routes/translations.js";
@@ -142,6 +144,11 @@ export async function buildApp(
       prefix: "/api/v1/customers",
       guards: authGuards,
       repository: new CustomerRepository(options.databaseConnection.db),
+    });
+    await app.register(overviewRoutes, {
+      prefix: "/api/v1/overview",
+      guards: authGuards,
+      repository: new OverviewRepository(options.databaseConnection.db),
     });
     await app.register(purchaseOrderRoutes, {
       prefix: "/api/v1/purchase-orders",
