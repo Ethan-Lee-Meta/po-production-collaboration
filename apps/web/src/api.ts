@@ -98,7 +98,9 @@ function json(method: string, body: unknown): RequestInit {
   return { method, body: JSON.stringify(body) };
 }
 
-async function registeredImports(query = ""): Promise<ListResponse<SourceFileRecord>> {
+async function registeredImports(
+  query = "",
+): Promise<ListResponse<SourceFileRecord>> {
   const response = await requestAllPages<SourceFileRecord>(`/imports${query}`);
   response.items.forEach(registerImportSourceFile);
   return response;
