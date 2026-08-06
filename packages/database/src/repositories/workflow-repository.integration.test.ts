@@ -1,7 +1,4 @@
-import {
-  V3_FACTORY_FIELD_KEYS,
-  V3_RESPONSIBILITIES,
-} from "@po-flow/contracts";
+import { V3_FACTORY_FIELD_KEYS, V3_RESPONSIBILITIES } from "@po-flow/contracts";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -273,9 +270,10 @@ describeWithDatabase("WorkflowRepository", () => {
         definition: {
           ...definition,
           fields: definition.fields.filter(
-            (field) => !V3_FACTORY_FIELD_KEYS.includes(
-              field.key as (typeof V3_FACTORY_FIELD_KEYS)[number],
-            ),
+            (field) =>
+              !V3_FACTORY_FIELD_KEYS.includes(
+                field.key as (typeof V3_FACTORY_FIELD_KEYS)[number],
+              ),
           ),
         },
       })

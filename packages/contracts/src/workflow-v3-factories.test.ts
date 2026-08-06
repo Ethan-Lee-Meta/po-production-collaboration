@@ -11,7 +11,9 @@ describe("V3 factory fields", () => {
     );
     expect(fields).toHaveLength(5);
     expect(new Set(fields.map((field) => field.key)).size).toBe(fields.length);
-    expect(new Set(fields.map((field) => field.column)).size).toBe(fields.length);
+    expect(new Set(fields.map((field) => field.column)).size).toBe(
+      fields.length,
+    );
     expect(fields.every((field) => field.type === "text")).toBe(true);
     expect(fields.every((field) => !field.required)).toBe(true);
     expect(fields.every((field) => !field.controlsRelease)).toBe(true);
