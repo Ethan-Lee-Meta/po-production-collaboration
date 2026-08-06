@@ -40,18 +40,32 @@ function stringList(value: unknown): readonly string[] | null {
   return items.length > 0 ? items : null;
 }
 
+function legacyCandidateKey(draftKey: string, sha256: string): string {
+  return `legacy:${draftKey}:${sha256.slice(0, 20)}`;
+}
+
 function candidate(value: unknown): ImportStyleImageCandidate | null {
   const item = record(value);
   if (!item) return null;
   const mediaType = item.mediaType;
-  const eligibleDraftKeys = stringList(item.eligibleDraftKeys);
   const draftKey =
     typeof item.draftKey === "string" && item.draftKey.length > 0
       ? item.draftKey
       : undefined;
+  const sha256 =
+    typeof item.sha256 === "string" && /^[a-f0-9]{64}$/i.test(item.sha256)
+      ? item.sha256
+      : null;
+  const eligibleDraftKeys =
+    stringList(item.eligibleDraftKeys) ?? (draftKey ? [draftKey] : null);
+  const resolvedCandidateKey =
+    typeof item.candidateKey === "string" && item.candidateKey.length > 0
+      ? item.candidateKey
+      : draftKey && sha256
+        ? legacyCandidateKey(draftKey, sha256)
+        : null;
   if (
-    typeof item.candidateKey !== "string" ||
-    item.candidateKey.length === 0 ||
+    !resolvedCandidateKey ||
     !eligibleDraftKeys ||
     (draftKey && !eligibleDraftKeys.includes(draftKey)) ||
     (mediaType !== "image/jpeg" &&
@@ -59,8 +73,7 @@ function candidate(value: unknown): ImportStyleImageCandidate | null {
       mediaType !== "image/webp") ||
     typeof item.originalName !== "string" ||
     item.originalName.length === 0 ||
-    typeof item.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/i.test(item.sha256) ||
+    !sha256 ||
     typeof item.sizeBytes !== "number" ||
     !Number.isSafeInteger(item.sizeBytes) ||
     item.sizeBytes <= 0
@@ -68,13 +81,13 @@ function candidate(value: unknown): ImportStyleImageCandidate | null {
     return null;
   }
   return {
-    candidateKey: item.candidateKey,
+    candidateKey: resolvedCandidateKey,
     ...(draftKey ? { draftKey } : {}),
     eligibleDraftKeys,
     mediaType,
     originalName: item.originalName,
     provenance: record(item.provenance) ?? {},
-    sha256: item.sha256,
+    sha256,
     sizeBytes: item.sizeBytes,
   };
 }
