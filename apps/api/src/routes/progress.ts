@@ -352,6 +352,9 @@ export async function progressRoutes(
     { preHandler: writeGuards },
     async (request) => {
       const params = parse(fieldParamsSchema, request.params);
+      if (params.fieldKey === "image") {
+        throw invalidRequest("图片字段必须通过专用图片上传接口更新。");
+      }
       const body = parse(workflowFieldUpdateRequestSchema, request.body);
       try {
         return await options.progressRepository.updateField(
