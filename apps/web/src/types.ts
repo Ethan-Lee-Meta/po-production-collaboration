@@ -169,6 +169,7 @@ export interface WorkflowField {
 
 export interface WorkflowTaskDetail extends WorkflowTask {
   canEdit: boolean;
+  editBlockReason: string | null;
   fields: WorkflowField[];
 }
 

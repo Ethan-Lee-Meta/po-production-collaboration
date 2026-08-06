@@ -1,3 +1,4 @@
+import { hasGlobalProgressScope } from "@po-flow/contracts";
 import type { OverviewRepository } from "@po-flow/database";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 
@@ -20,7 +21,7 @@ function overviewActor(request: FastifyRequest) {
   }
   return {
     id: user.id,
-    isAdmin: user.roles.includes("administrator"),
+    canViewAll: hasGlobalProgressScope(user.roles),
   };
 }
 
@@ -40,7 +41,7 @@ export async function overviewRoutes(
     async (request) => {
       const actor = overviewActor(request);
       return options.repository.summary({
-        includeAllTasks: actor.isAdmin,
+        includeAllTasks: actor.canViewAll,
         userId: actor.id,
       });
     },
