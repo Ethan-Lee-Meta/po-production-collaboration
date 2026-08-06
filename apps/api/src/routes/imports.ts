@@ -330,8 +330,7 @@ export async function importRoutes(
             } else {
               activationFailures.push({
                 purchaseOrderId,
-                message:
-                  "PO 已导入，但生产流程激活失败，可在 PO 详情中重试。",
+                message: "PO 已导入，但生产流程激活失败，可在 PO 详情中重试。",
               });
             }
           }
