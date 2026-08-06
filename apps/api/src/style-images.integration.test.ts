@@ -225,7 +225,7 @@ describeWithDatabase("style image API", () => {
     expect(first.statusCode).toBe(201);
     expect(first.json()).toMatchObject({
       previousImageId: null,
-      field: { version: 1, state: "complete" },
+      field: { fieldKey: "image", version: 1, state: "complete" },
       image: { source: "manual", mediaType: "image/png" },
     });
     const firstImageId = first.json().image.id as string;
@@ -295,7 +295,7 @@ describeWithDatabase("style image API", () => {
 
     const textUpdate = await app.inject({
       method: "PATCH",
-      url: `/api/v1/workflow-tasks/${taskId}/fields/style_image`,
+      url: `/api/v1/workflow-tasks/${taskId}/fields/image`,
       headers: {
         cookie: adminAuth.cookie,
         "x-csrf-token": adminAuth.csrf,
