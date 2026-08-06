@@ -54,7 +54,8 @@ function multipartBody(options: {
     options.content,
     Buffer.from("\r\n"),
   ]);
-  const versionParts = options.includeVersionField === false ? [] : [versionPart];
+  const versionParts =
+    options.includeVersionField === false ? [] : [versionPart];
   return {
     contentType: `multipart/form-data; boundary=${boundary}`,
     payload: Buffer.concat([
