@@ -10,8 +10,7 @@ export interface StoredImportedStyleImage {
   storageKey: string;
 }
 
-export interface ImportedStyleImageDescriptor
-  extends StoredImportedStyleImage {
+export interface ImportedStyleImageDescriptor extends StoredImportedStyleImage {
   acceptedBy: string;
   sourceFileId: string;
 }
