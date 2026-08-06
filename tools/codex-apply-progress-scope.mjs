@@ -209,12 +209,9 @@ replace_or_throw(
 
 styles_path = Path("apps/web/src/styles.css")
 styles = styles_path.read_text(encoding="utf-8")
-style_marker = """.progress-results {
-  min-height: 420px;
-}"""
-if style_marker not in styles:
-    raise RuntimeError("Expected progress results style marker was not found")
-access_styles = style_marker + """
+if ".progress-access-notice {" not in styles:
+    access_styles = """
+
 .progress-access-notice {
   display: flex;
   margin: -8px 0 14px;
@@ -234,14 +231,14 @@ access_styles = style_marker + """
   font-size: 10px;
 }
 .progress-access-notice.notice-readonly {
-  border-left: 4px solid var(--warning);
+  border-left: 4px solid var(--amber);
 }
 .progress-access-notice.notice-admin {
   border-left: 4px solid var(--ink);
 }
 .progress-access-notice.notice-global,
 .progress-access-notice.notice-mine {
-  border-left: 4px solid var(--accent);
+  border-left: 4px solid var(--green-2);
 }
 .task-access {
   display: inline-flex;
@@ -253,11 +250,11 @@ access_styles = style_marker + """
   font-weight: 700;
 }
 .task-access.can-edit {
-  border-color: color-mix(in srgb, var(--success) 42%, var(--line));
-  color: var(--success);
+  border-color: var(--green-2);
+  color: var(--green-2);
 }
 .task-access.read-only {
   color: var(--muted);
 }
 """
-styles_path.write_text(styles.replace(style_marker, access_styles, 1), encoding="utf-8")
+    styles_path.write_text(styles.rstrip() + access_styles + "\n", encoding="utf-8")
