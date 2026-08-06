@@ -165,7 +165,10 @@ describeWithDatabase("filter-driven progress export API", () => {
       filters: {
         bucket: "all",
         customerId: wallisId,
+        exFactoryDateFrom: "2026-08-01",
+        exFactoryDateTo: "2026-09-30",
         keyword: "MATCH",
+        purchaseOrderState: "active",
         selectionMode: "server_filters",
         taskScope: "all",
       },
