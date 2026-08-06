@@ -35,12 +35,7 @@ jobs:
           content = content.replace("${table.source}", "\\${table.source}")
           content = content.replace("${table.sizeBytes}", "\\${table.sizeBytes}")
           old = "  if (content.indexOf(search, index + search.length) >= 0) {"
-          new = (
-              "  if (\\n"
-              "    label !== \\\"inspector error factory\\\" &&\\n"
-              "    content.indexOf(search, index + search.length) >= 0\\n"
-              "  ) {"
-          )
+          new = "  if (label !== \"inspector error factory\" && content.indexOf(search, index + search.length) >= 0) {"
           if content.count(old) != 1:
               raise SystemExit("Expected one replaceOnce uniqueness guard")
           content = content.replace(old, new)
