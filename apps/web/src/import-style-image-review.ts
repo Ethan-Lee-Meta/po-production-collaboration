@@ -132,10 +132,12 @@ function enhanceImportPreview(): void {
     .querySelectorAll<HTMLElement>(".import-batch-file")
     .forEach((card) => {
       const sourceFile = sourceFileForCard(card);
-      if (!sourceFile || sourceFile.state !== "review") return;
+      if (sourceFile?.state !== "review") return;
       card
         .querySelectorAll<HTMLElement>(".import-editor-row")
-        .forEach((row) => enhanceRow(row, sourceFile));
+        .forEach((row) => {
+          enhanceRow(row, sourceFile);
+        });
     });
 }
 
