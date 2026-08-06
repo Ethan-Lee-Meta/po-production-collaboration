@@ -24,13 +24,13 @@ describe("V3 workflow manifest", () => {
     expect(V3_SOURCE.sha256).toBe(
       "29dee583f3945052763b0b5a90c667b9e529214e7f80e1f4edb491d12c345f34",
     );
-    expect(V3_FIELDS).toHaveLength(53);
+    expect(V3_FIELDS).toHaveLength(58);
     expect(V3_FIELDS.map(({ column }) => column)).toEqual(
-      Array.from({ length: 53 }, (_, index) => excelColumn(index + 1)),
+      Array.from({ length: 58 }, (_, index) => excelColumn(index + 1)),
     );
-    expect(new Set(V3_FIELDS.map(({ key }) => key)).size).toBe(53);
+    expect(new Set(V3_FIELDS.map(({ key }) => key)).size).toBe(58);
     expect(V3_FIELDS.map(({ sequence }) => sequence)).toEqual(
-      Array.from({ length: 53 }, (_, index) => index + 1),
+      Array.from({ length: 58 }, (_, index) => index + 1),
     );
   });
 
@@ -73,7 +73,7 @@ describe("V3 workflow manifest", () => {
     expect(count("boolean")).toBe(4);
     expect(count("datetime")).toBe(1);
     expect(count("date")).toBe(8);
-    expect(count("text")).toBe(16);
+    expect(count("text")).toBe(21);
     expect(V3_FIELDS.find(({ column }) => column === "A")).toMatchObject({
       required: false,
       type: "image",
@@ -86,13 +86,13 @@ describe("V3 workflow manifest", () => {
         ({ stageKey, variant }) =>
           stageKey === "front_finishing" && variant === "odd",
       ).map(({ column }) => column),
-    ).toEqual(["L", "M", "N", "O"]);
+    ).toEqual(["L", "M", "N", "O", "BB", "BC"]);
     expect(
       V3_FIELDS.filter(
         ({ stageKey, variant }) =>
           stageKey === "front_finishing" && variant === "even",
       ).map(({ column }) => column),
-    ).toEqual(["P", "Q", "R", "S"]);
+    ).toEqual(["P", "Q", "R", "S", "BD", "BE"]);
     expect(
       V3_STAGES.filter((stage) => "conditional" in stage).map(({ key }) => key),
     ).toEqual(["special_back", "special_front", "special_back_post"]);
