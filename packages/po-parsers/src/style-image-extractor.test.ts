@@ -86,7 +86,9 @@ describe("style image extraction", () => {
     expect(result.styleImages).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
+          candidateKey: expect.stringMatching(/^xlsx:/),
           draftKey: "STYLE-A",
+          eligibleDraftKeys: ["STYLE-A"],
           mediaType: "image/png",
           pixelHeight: 160,
           pixelWidth: 120,
@@ -96,6 +98,8 @@ describe("style image extraction", () => {
         }),
       ]),
     );
+    expect(new Set(result.styleImages.map(({ candidateKey }) => candidateKey)))
+      .toHaveProperty("size", 2);
   });
 
   it("does not assign one xlsx image to multiple drafts", async () => {
@@ -118,6 +122,9 @@ describe("style image extraction", () => {
     );
 
     expect(result.styleImages).toHaveLength(1);
-    expect(result.styleImages[0]?.draftKey).toBe("STYLE-A");
+    expect(result.styleImages[0]).toMatchObject({
+      draftKey: "STYLE-A",
+      eligibleDraftKeys: ["STYLE-A"],
+    });
   });
 });
