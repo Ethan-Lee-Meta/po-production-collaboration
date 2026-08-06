@@ -9,6 +9,7 @@ import type {
   ListResponse,
   MissingTranslation,
   OverviewSummary,
+  ProgressExportFilters,
   PurchaseOrder,
   PurchaseOrderDocumentData,
   PurchaseOrderDocumentDataRecord,
@@ -174,6 +175,11 @@ export const api = {
     request<GenerationBatch>(
       "/documents",
       json("POST", { filters, purchaseOrderIds, templateKey }),
+    ),
+  generateProgressDocument: (filters: ProgressExportFilters) =>
+    request<GenerationBatch>(
+      "/documents/progress",
+      json("POST", { filters, templateKey: "internal-progress-v1" }),
     ),
   documentDataSelection: (purchaseOrderIds: string[]) =>
     request<ListResponse<PurchaseOrderDocumentDataRecord>>(

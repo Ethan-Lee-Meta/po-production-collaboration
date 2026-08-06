@@ -1,6 +1,9 @@
 import type { Readable } from "node:stream";
 
-import { createGenerationBatchSchema } from "@po-flow/contracts";
+import {
+  createFilteredProgressGenerationSchema,
+  createGenerationBatchSchema,
+} from "@po-flow/contracts";
 import {
   CommentImportValidationError,
   DocumentMixedCustomerError,
@@ -9,6 +12,7 @@ import {
   type DocumentRepository,
   DocumentTemplateNotFoundError,
   type RecordListPaginationRepository,
+  type WorkflowTaskPaginationRepository,
 } from "@po-flow/database";
 import { parseCustomerCommentsWorkbook } from "@po-flow/document-engine";
 import {
@@ -27,6 +31,7 @@ interface DocumentRoutesOptions {
   paginationRepository: RecordListPaginationRepository;
   repository: DocumentRepository;
   storage: SourceFileStorage;
+  taskPaginationRepository: WorkflowTaskPaginationRepository;
 }
 
 const listQuerySchema = z.object({
@@ -105,11 +110,16 @@ function encodeCursor(record: { createdAt: Date; id: string }): string {
   ).toString("base64url");
 }
 
+function authenticatedUser(request: FastifyRequest) {
+  const user = request.authContext?.user;
+  if (!user) throw applicationError("UNAUTHORIZED", "登录已失效。", 401);
+  return user;
+}
+
 function actor(request: FastifyRequest) {
-  const id = request.authContext?.user.id;
-  if (!id) throw applicationError("UNAUTHORIZED", "登录已失效。", 401);
+  const user = authenticatedUser(request);
   return {
-    id,
+    id: user.id,
     requestId: request.id,
     sourceClient:
       request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
@@ -137,7 +147,7 @@ function mapGenerationError(error: unknown): never {
   if (error instanceof DocumentPurchaseOrderNotFoundError) {
     throw applicationError(
       "VALIDATION_ERROR",
-      "选择的 PO 不完整或包含重复项，请重新筛选。",
+      "选择的 PO 不完整、包含重复项或超过模板上限，请重新筛选。",
       400,
     );
   }
@@ -184,6 +194,45 @@ export async function documentRoutes(
       };
     },
   );
+
+  app.post("/progress", { preHandler: writeGuards }, async (request, reply) => {
+    try {
+      const input = parse(createFilteredProgressGenerationSchema, request.body);
+      const user = authenticatedUser(request);
+      const filters = { ...input.filters, limit: 1 };
+      const purchaseOrderIds = user.roles.includes("administrator")
+        ? await options.taskPaginationRepository.listAllPurchaseOrderIds(
+            filters,
+          )
+        : await options.taskPaginationRepository.listPurchaseOrderIdsForUser(
+            user.id,
+            filters,
+          );
+      if (purchaseOrderIds.length === 0) {
+        throw applicationError(
+          "DOCUMENT_SELECTION_INVALID",
+          "当前筛选条件没有可导出的 PO。",
+          400,
+        );
+      }
+      const batch = await options.repository.createGenerationBatch(
+        {
+          filters: {
+            ...input.filters,
+            selectionMode: "server_filters",
+            taskScope: user.roles.includes("administrator") ? "all" : "mine",
+          },
+          purchaseOrderIds,
+          templateKey: input.templateKey,
+        },
+        actor(request),
+      );
+      if (!batch) throw new Error("Generation batch could not be loaded");
+      return reply.code(202).send(publicBatch(batch));
+    } catch (error) {
+      mapGenerationError(error);
+    }
+  });
 
   app.post("/", { preHandler: writeGuards }, async (request, reply) => {
     try {

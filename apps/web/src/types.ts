@@ -64,6 +64,17 @@ export type PurchaseOrderState =
   | "completed"
   | "cancelled";
 
+export type WorkflowTaskBucket = "ready" | "waiting" | "completed" | "all";
+
+export interface ProgressExportFilters {
+  bucket: WorkflowTaskBucket;
+  customerId?: string;
+  purchaseOrderState?: PurchaseOrderState | undefined;
+  exFactoryDateFrom?: string;
+  exFactoryDateTo?: string;
+  keyword?: string;
+}
+
 export interface PurchaseOrder {
   id: string;
   customerId: string;

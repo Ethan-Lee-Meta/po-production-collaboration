@@ -158,6 +158,43 @@ export class WorkflowTaskPaginationRepository {
     return this.listTasks(filters);
   }
 
+  async listPurchaseOrderIdsForUser(
+    userId: string,
+    filters: WorkflowTaskFilters,
+  ): Promise<string[]> {
+    return this.listPurchaseOrderIds(
+      filters,
+      eq(purchaseOrderStageTasks.assigneeUserId, userId),
+    );
+  }
+
+  async listAllPurchaseOrderIds(
+    filters: WorkflowTaskFilters,
+  ): Promise<string[]> {
+    return this.listPurchaseOrderIds(filters);
+  }
+
+  private async listPurchaseOrderIds(
+    filters: WorkflowTaskFilters,
+    scope?: SQL,
+  ): Promise<string[]> {
+    const conditions = filterConditions(filters, scope);
+    const rows = await this.database
+      .selectDistinct({
+        id: purchaseOrders.id,
+        exFactoryDate: purchaseOrders.exFactoryDate,
+      })
+      .from(purchaseOrderStageTasks)
+      .innerJoin(
+        purchaseOrders,
+        eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrders.id),
+      )
+      .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
+      .orderBy(asc(purchaseOrders.exFactoryDate), asc(purchaseOrders.id));
+    return rows.map(({ id }) => id);
+  }
+
   private async listTasks(filters: WorkflowTaskPageFilters, scope?: SQL) {
     const baseConditions = filterConditions(filters, scope);
     const pageConditions = [...baseConditions];

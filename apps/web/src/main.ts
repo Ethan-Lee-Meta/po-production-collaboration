@@ -26,6 +26,7 @@ import type {
   ParsedImportDraft,
   PurchaseOrder,
   PurchaseOrderDocumentData,
+  ProgressExportFilters,
   RouteKey,
   SourceFileRecord,
   TradeProfile,
@@ -44,6 +45,7 @@ const state: {
   route: RouteKey;
   tasks: WorkflowTask[];
   purchaseOrders: PurchaseOrder[];
+  progressFilters: ProgressExportFilters;
   documentFilters: Record<string, unknown>;
   selectedDocumentPurchaseOrderIds: Set<string>;
 } = {
@@ -52,6 +54,7 @@ const state: {
   route: routeFromHash(window.location.hash),
   tasks: [],
   purchaseOrders: [],
+  progressFilters: { bucket: "all" },
   documentFilters: {},
   selectedDocumentPurchaseOrderIds: new Set(),
 };
@@ -373,6 +376,29 @@ function bindFilterForm(load: (form: HTMLFormElement) => Promise<void>): void {
   form.addEventListener("reset", () =>
     window.setTimeout(() => void load(form), 0),
   );
+}
+
+function progressFiltersFromForm(form: HTMLFormElement): ProgressExportFilters {
+  const data = new FormData(form);
+  const value = (name: string) => String(data.get(name) ?? "").trim();
+  const customerId = value("customerId");
+  const purchaseOrderState = value("purchaseOrderState");
+  const exFactoryDateFrom = value("exFactoryDateFrom");
+  const exFactoryDateTo = value("exFactoryDateTo");
+  const keyword = value("keyword");
+  return {
+    bucket: (value("bucket") || "all") as ProgressExportFilters["bucket"],
+    ...(customerId ? { customerId } : {}),
+    ...(purchaseOrderState
+      ? {
+          purchaseOrderState:
+            purchaseOrderState as ProgressExportFilters["purchaseOrderState"],
+        }
+      : {}),
+    ...(exFactoryDateFrom ? { exFactoryDateFrom } : {}),
+    ...(exFactoryDateTo ? { exFactoryDateTo } : {}),
+    ...(keyword ? { keyword } : {}),
+  };
 }
 
 function poRows(items: PurchaseOrder[]): string {
@@ -818,8 +844,9 @@ function progressMatrix(groups: ProgressGroup[]): string {
 
 async function renderProgress(): Promise<void> {
   renderLoading("完整生产进度");
+  state.progressFilters = { bucket: "all" };
   const response = await api.tasks(
-    buildQuery({ scope: taskScope(), bucket: "all", limit: 200 }),
+    buildQuery({ ...state.progressFilters, scope: taskScope(), limit: 200 }),
   );
   state.tasks = response.items;
   const groups = groupTasks(response.items);
@@ -829,20 +856,16 @@ async function renderProgress(): Promise<void> {
     <section id="progress-results" class="results-panel progress-results"><header><p><b>${groups.length}</b> 张 PO · ${response.items.length} 个节点</p><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div></header>${progressMatrix(groups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(groups)}</details></section>`;
   bindProgressButtons();
   bindFilterForm(async (form) => {
-    const data = new FormData(form);
+    const filters = progressFiltersFromForm(form);
     try {
       const filtered = await api.tasks(
         buildQuery({
+          ...filters,
           scope: taskScope(),
-          bucket: String(data.get("bucket") ?? "all"),
-          customerId: String(data.get("customerId") ?? ""),
-          purchaseOrderState: String(data.get("purchaseOrderState") ?? ""),
-          exFactoryDateFrom: String(data.get("exFactoryDateFrom") ?? ""),
-          exFactoryDateTo: String(data.get("exFactoryDateTo") ?? ""),
-          keyword: String(data.get("keyword") ?? ""),
           limit: 200,
         }),
       );
+      state.progressFilters = filters;
       state.tasks = filtered.items;
       const nextGroups = groupTasks(filtered.items);
       const result = document.querySelector<HTMLElement>("#progress-results");
@@ -905,23 +928,12 @@ function fieldValue(field: WorkflowTaskDetail["fields"][number]): string {
 }
 
 async function exportCurrentInternalProgress(): Promise<void> {
-  const purchaseOrderIds = groupTasks(state.tasks).map(
-    ({ po }) => po.purchaseOrderId,
-  );
-  if (purchaseOrderIds.length === 0) {
-    toast("当前没有可导出的进度。", "error");
-    return;
-  }
   try {
-    const batch = await api.generateDocument(
-      "internal-progress-v1",
-      purchaseOrderIds,
-      {
-        source: "progress-page",
-        taskScope: taskScope(),
-      },
-    );
-    toast(`已提交 ${purchaseOrderIds.length} 张 PO，正在生成内部进度表。`);
+    const batch = await api.generateProgressDocument(state.progressFilters);
+    const purchaseOrderCount =
+      batch.validationResult.purchaseOrderCount ??
+      new Set(state.tasks.map(({ purchaseOrderId }) => purchaseOrderId)).size;
+    toast(`已按当前筛选提交 ${purchaseOrderCount} 张 PO，正在生成内部进度表。`);
     await waitForGeneration(batch);
   } catch (error) {
     toast(errorMessage(error), "error");
