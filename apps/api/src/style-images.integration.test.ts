@@ -72,6 +72,7 @@ describeWithDatabase("style image API", () => {
   let viewerAuth: { cookie: string; csrf: string };
   let taskId: string;
   let purchaseOrderId: string;
+  let imageVersion: number;
 
   beforeAll(async () => {
     storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-style-api-"));
@@ -187,6 +188,23 @@ describeWithDatabase("style image API", () => {
       );
     if (!task) throw new Error("Expected PO setup task");
     taskId = task.id;
+
+    const [imageField] = await connection.db
+      .select({
+        fieldKey: schema.statusValues.fieldKey,
+        version: schema.statusValues.version,
+      })
+      .from(schema.statusValues)
+      .where(
+        and(
+          eq(schema.statusValues.purchaseOrderId, purchaseOrderId),
+          eq(schema.statusValues.fieldKey, "image"),
+        ),
+      )
+      .limit(1);
+    if (!imageField) throw new Error("Expected V3 image field");
+    expect(imageField.fieldKey).toBe("image");
+    imageVersion = imageField.version;
   });
 
   afterAll(async () => {
@@ -221,16 +239,20 @@ describeWithDatabase("style image API", () => {
   }
 
   it("uploads, replaces, audits, lists, and streams immutable image versions", async () => {
-    const first = await upload(adminAuth, 0);
+    const first = await upload(adminAuth, imageVersion);
     expect(first.statusCode).toBe(201);
     expect(first.json()).toMatchObject({
       previousImageId: null,
-      field: { fieldKey: "image", version: 1, state: "complete" },
+      field: {
+        fieldKey: "image",
+        version: imageVersion + 1,
+        state: "complete",
+      },
       image: { source: "manual", mediaType: "image/png" },
     });
     const firstImageId = first.json().image.id as string;
 
-    const second = await upload(adminAuth, 1, png("second"));
+    const second = await upload(adminAuth, imageVersion + 1, png("second"));
     expect(second.statusCode).toBe(201);
     expect(second.json().previousImageId).toBe(firstImageId);
     const secondImageId = second.json().image.id as string;
@@ -277,15 +299,17 @@ describeWithDatabase("style image API", () => {
   });
 
   it("rejects readonly uploads, stale versions, invalid images, invalid versions, and text updates", async () => {
-    expect((await upload(viewerAuth, 0)).statusCode).toBe(403);
+    expect((await upload(viewerAuth, imageVersion)).statusCode).toBe(403);
     expect((await upload(adminAuth, "invalid")).statusCode).toBe(400);
-    expect((await upload(adminAuth, 0)).statusCode).toBe(201);
-    expect((await upload(adminAuth, 0, png("stale"))).statusCode).toBe(409);
+    expect((await upload(adminAuth, imageVersion)).statusCode).toBe(201);
+    expect(
+      (await upload(adminAuth, imageVersion, png("stale"))).statusCode,
+    ).toBe(409);
     expect(
       (
         await upload(
           adminAuth,
-          1,
+          imageVersion + 1,
           Buffer.from("%PDF-1.7"),
           "image/png",
           "fake.png",
@@ -300,7 +324,11 @@ describeWithDatabase("style image API", () => {
         cookie: adminAuth.cookie,
         "x-csrf-token": adminAuth.csrf,
       },
-      payload: { kind: "value", expectedVersion: 1, value: "not-a-file" },
+      payload: {
+        kind: "value",
+        expectedVersion: imageVersion + 1,
+        value: "not-a-file",
+      },
     });
     expect(textUpdate.statusCode).toBe(400);
   });
