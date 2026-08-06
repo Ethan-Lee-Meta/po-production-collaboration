@@ -61,9 +61,7 @@ async function loadWorkbook(file: ParserFile): Promise<ExcelJS.Workbook> {
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(Uint8Array.from(buffer).buffer);
     if (workbook.worksheets.length > MAX_XLSX_SHEETS) {
-      throw new Error(
-        `Workbook exceeds the ${MAX_XLSX_SHEETS}-sheet limit.`,
-      );
+      throw new Error(`Workbook exceeds the ${MAX_XLSX_SHEETS}-sheet limit.`);
     }
     return workbook;
   })();
@@ -84,9 +82,7 @@ async function extract(file: ParserFile): Promise<XlsxContent> {
       row.eachCell({ includeEmpty: false }, (cell, column) => {
         totalCells += 1;
         if (totalCells > MAX_XLSX_CELLS) {
-          throw new Error(
-            `Workbook exceeds the ${MAX_XLSX_CELLS}-cell limit.`,
-          );
+          throw new Error(`Workbook exceeds the ${MAX_XLSX_CELLS}-cell limit.`);
         }
         cells.push({
           address: cell.address,
