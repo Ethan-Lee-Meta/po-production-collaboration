@@ -1,11 +1,7 @@
 import type { ProgressNodeState } from "./progress.js";
 import type { PurchaseOrderState } from "./purchase-orders.js";
 
-const globalProgressScopeRoles = new Set([
-  "administrator",
-  "sales",
-  "viewer",
-]);
+const globalProgressScopeRoles = new Set(["administrator", "sales", "viewer"]);
 
 export type ProgressEditBlockReason =
   | "read_only_account"
@@ -27,9 +23,7 @@ export interface ProgressEditAccess {
   blockReason: ProgressEditBlockReason | null;
 }
 
-export function hasGlobalProgressScope(
-  roleKeys: readonly string[],
-): boolean {
+export function hasGlobalProgressScope(roleKeys: readonly string[]): boolean {
   return roleKeys.some((roleKey) => globalProgressScopeRoles.has(roleKey));
 }
 
