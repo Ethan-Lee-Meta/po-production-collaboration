@@ -4,6 +4,7 @@ export * from "./documents.js";
 export * from "./errors.js";
 export * from "./identity.js";
 export * from "./imports.js";
+export * from "./progress-access.js";
 export * from "./progress.js";
 export * from "./purchase-orders.js";
 export * from "./translations.js";
