@@ -42,8 +42,6 @@ export function updateDocumentSelection(
   return next;
 }
 
-export function selectAllDocumentResults(
-  ids: readonly string[],
-): Set<string> {
+export function selectAllDocumentResults(ids: readonly string[]): Set<string> {
   return new Set(ids);
 }

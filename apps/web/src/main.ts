@@ -1666,7 +1666,9 @@ function documentSelectionList(items: readonly PurchaseOrder[]): string {
       (po) =>
         `<label><input type="checkbox" data-document-po-id="${po.id}" ${state.selectedDocumentPurchaseOrderIds.has(po.id) ? "checked" : ""} />${poImagePlaceholder("small")}<i>${escapeHtml(po.customerCode)}</i><span><b>${escapeHtml(po.poNumber)}</b><small>${escapeHtml(po.batchNumber)} · ${escapeHtml(po.customerStyle)} · ${formatQuantity(po.orderedQuantity)} 件</small></span><time>${formatDate(po.exFactoryDate)}</time></label>`,
     )
-    .join("")}</div><div class="document-selection-pagination"><button class="button button-quiet" type="button" data-action="previous-document-page" ${page.page === 1 ? "disabled" : ""}>上一页</button><span>第 ${page.page} / ${page.pageCount} 页</span><button class="button button-quiet" type="button" data-action="next-document-page" ${page.page === page.pageCount ? "disabled" : ""}>下一页</button></div>`;
+    .join(
+      "",
+    )}</div><div class="document-selection-pagination"><button class="button button-quiet" type="button" data-action="previous-document-page" ${page.page === 1 ? "disabled" : ""}>上一页</button><span>第 ${page.page} / ${page.pageCount} 页</span><button class="button button-quiet" type="button" data-action="next-document-page" ${page.page === page.pageCount ? "disabled" : ""}>下一页</button></div>`;
 }
 
 function updateDocumentSelectionSummary(): void {
@@ -1679,9 +1681,7 @@ function updateDocumentSelectionSummary(): void {
 }
 
 function renderDocumentSelectionResults(): void {
-  const selection = document.querySelector<HTMLElement>(
-    "#document-selection",
-  );
+  const selection = document.querySelector<HTMLElement>("#document-selection");
   if (selection) {
     selection.innerHTML = documentSelectionList(state.purchaseOrders);
   }
