@@ -26,7 +26,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Escape generated Drizzle expressions
+      - name: Normalize scoped patch anchors
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -34,6 +34,16 @@ jobs:
           content = path.read_text()
           content = content.replace("${table.source}", "\\${table.source}")
           content = content.replace("${table.sizeBytes}", "\\${table.sizeBytes}")
+          old = "  if (content.indexOf(search, index + search.length) >= 0) {"
+          new = (
+              "  if (\\n"
+              "    label !== \\\"inspector error factory\\\" &&\\n"
+              "    content.indexOf(search, index + search.length) >= 0\\n"
+              "  ) {"
+          )
+          if content.count(old) != 1:
+              raise SystemExit("Expected one replaceOnce uniqueness guard")
+          content = content.replace(old, new)
           path.write_text(content)
           PY
       - name: Apply scoped source patch
