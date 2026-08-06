@@ -42,7 +42,10 @@ test("downloads protected image content to a local preview path", async () => {
   const api = loadApi({
     downloadFile(options) {
       captured = options;
-      options.success({ statusCode: 200, tempFilePath: "wxfile://tmp/image.png" });
+      options.success({
+        statusCode: 200,
+        tempFilePath: "wxfile://tmp/image.png",
+      });
     },
   });
   const result = await api.downloadProtectedFile(
