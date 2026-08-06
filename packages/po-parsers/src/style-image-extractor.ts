@@ -203,9 +203,7 @@ function xlsxStyleImages(
     }
     usedDrafts.add(assignment.draftKey);
     usedImages.add(assignment.image);
-    selected.push(
-      xlsxCandidate(file, assignment.draftKey, assignment.image),
-    );
+    selected.push(xlsxCandidate(file, assignment.draftKey, assignment.image));
   }
   return selected;
 }
