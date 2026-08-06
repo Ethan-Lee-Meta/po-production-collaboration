@@ -116,6 +116,18 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
   updatedAt: "2026-08-01T00:00:00Z",
 };
 
+const factorylessPurchaseOrder: DocumentPurchaseOrderSnapshot = {
+  ...purchaseOrder,
+  batchNumber: "K2",
+  currentVersion: 1,
+  customerStyle: "BYY15527",
+  fields: purchaseOrder.fields.filter(
+    ({ fieldKey }) => !fieldKey.endsWith("_factory"),
+  ),
+  id: "20000000-0000-4000-8000-000000000002",
+  poNumber: "PO-101",
+};
+
 describe("progress workbooks", () => {
   it("matches the three-row V3 layout and leaves untouched fields blank", async () => {
     const generated = await generateProgressWorkbook({
@@ -162,7 +174,7 @@ describe("progress workbooks", () => {
     const generated = await generateProgressWorkbook({
       batchId,
       dataCutoffAt: "2026-08-02T00:00:00Z",
-      purchaseOrders: [purchaseOrder],
+      purchaseOrders: [purchaseOrder, factorylessPurchaseOrder],
       templateKey: "customer-progress-v1",
     });
     const workbook = new ExcelJS.Workbook();
@@ -186,6 +198,7 @@ describe("progress workbooks", () => {
     expect(sheet.getCell("J2").text).toBe(
       "Knitting: 东莞织片一厂\nLinking: 东莞缝挑二厂\nWashing: 惠州洗水厂",
     );
+    expect(sheet.getCell("J3").text).toBe("");
     expect(sheet.getColumn(17).hidden).toBe(true);
     expect(sheet.getCell("L2").text).toBe("administrator");
     expect(sheet.getCell("M2").text).toBe("PO 建档");
