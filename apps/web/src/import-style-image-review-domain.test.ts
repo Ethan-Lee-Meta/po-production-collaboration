@@ -147,6 +147,33 @@ describe("import style image review domain", () => {
     });
   });
 
+  it("clears an explicit selection when refreshed metadata removes its candidate", () => {
+    const source = registerImportSourceFile(sourceFile());
+    selectImportStyleImageCandidate(source.id, "PO-2", "pdf:candidate-1");
+
+    const refreshed = registerImportSourceFile({
+      ...sourceFile(),
+      metadata: {
+        ...sourceFile().metadata,
+        styleImages: sourceFile().metadata.styleImages?.filter(
+          (value) =>
+            typeof value !== "object" ||
+            value === null ||
+            !("candidateKey" in value) ||
+            value.candidateKey !== "pdf:candidate-1",
+        ),
+      },
+      updatedAt: "2026-08-06T12:02:00.000Z",
+    });
+
+    expect(importStyleImageSelection(refreshed, "PO-2")).toEqual({});
+    expect(
+      applyImportStyleImageDecisions(refreshed.id, {
+        drafts: [{ draftKey: "PO-2" }],
+      }),
+    ).toEqual({ drafts: [{ draftKey: "PO-2" }] });
+  });
+
   it("removes stale client image fields when the latest metadata has no candidate", () => {
     const source = registerImportSourceFile(sourceFile());
     const result = applyImportStyleImageDecisions(source.id, {
