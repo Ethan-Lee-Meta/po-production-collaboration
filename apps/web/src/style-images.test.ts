@@ -31,11 +31,13 @@ function session(options: {
   };
 }
 
-function progress(options: {
-  assigneeUserId?: string | null;
-  state?: PurchaseOrderProgress["purchaseOrder"]["state"];
-  statusVersion?: number | null;
-} = {}): PurchaseOrderProgress {
+function progress(
+  options: {
+    assigneeUserId?: string | null;
+    state?: PurchaseOrderProgress["purchaseOrder"]["state"];
+    statusVersion?: number | null;
+  } = {},
+): PurchaseOrderProgress {
   const task = {
     assigneeUserId: options.assigneeUserId ?? "user-1",
     fields: [
