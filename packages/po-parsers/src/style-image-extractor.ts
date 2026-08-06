@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 
 import type {
@@ -18,6 +19,7 @@ import {
 
 const MIN_IMAGE_BYTES = 512;
 const MAX_XLSX_DISTANCE = 120;
+const MAX_AMBIGUOUS_PDF_IMAGES_PER_PAGE = 8;
 
 export interface StyleImageExtractionResult {
   issues: readonly ParserValidationIssue[];
@@ -69,6 +71,15 @@ function likelyStyleImage(image: {
   return true;
 }
 
+function candidateKey(
+  kind: "pdf" | "xlsx",
+  location: string,
+  data: Buffer,
+): string {
+  const digest = createHash("sha256").update(data).digest("hex").slice(0, 20);
+  return `${kind}:${safeName(location)}:${digest}`;
+}
+
 function columnNumber(value: string): number {
   let result = 0;
   for (const character of value.toUpperCase()) {
@@ -113,6 +124,31 @@ function xlsxDistance(
         Math.abs(location.column - image.column),
     ),
   );
+}
+
+function xlsxCandidate(
+  file: ParserFile,
+  draftKey: string,
+  image: XlsxEmbeddedImage,
+): ExtractedStyleImage {
+  return {
+    candidateKey: candidateKey(
+      "xlsx",
+      `${image.sheet}-${image.column}-${image.row}`,
+      image.data,
+    ),
+    data: image.data,
+    draftKey,
+    eligibleDraftKeys: [draftKey],
+    mediaType: image.mediaType,
+    originalName: `${sourceBaseName(file)}-${safeName(draftKey)}.${image.originalExtension}`,
+    pixelHeight: image.pixelHeight,
+    pixelWidth: image.pixelWidth,
+    provenance: {
+      cell: `${image.column}:${image.row}`,
+      sheet: image.sheet,
+    },
+  };
 }
 
 function xlsxStyleImages(
@@ -167,18 +203,9 @@ function xlsxStyleImages(
     }
     usedDrafts.add(assignment.draftKey);
     usedImages.add(assignment.image);
-    selected.push({
-      data: assignment.image.data,
-      draftKey: assignment.draftKey,
-      mediaType: assignment.image.mediaType,
-      originalName: `${sourceBaseName(file)}-${safeName(assignment.draftKey)}.${assignment.image.originalExtension}`,
-      pixelHeight: assignment.image.pixelHeight,
-      pixelWidth: assignment.image.pixelWidth,
-      provenance: {
-        cell: `${assignment.image.column}:${assignment.image.row}`,
-        sheet: assignment.image.sheet,
-      },
-    });
+    selected.push(
+      xlsxCandidate(file, assignment.draftKey, assignment.image),
+    );
   }
   return selected;
 }
@@ -201,14 +228,22 @@ function draftPages(
 
 function pdfCandidate(
   file: ParserFile,
-  draftKey: string,
   image: PdfEmbeddedImage,
+  eligibleDraftKeys: readonly string[],
+  draftKey?: string,
 ): ExtractedStyleImage {
+  const suffix = draftKey ? safeName(draftKey) : `candidate-${image.objectId}`;
   return {
+    candidateKey: candidateKey(
+      "pdf",
+      `p${image.page}-${image.objectId}`,
+      image.data,
+    ),
     data: image.data,
     draftKey,
+    eligibleDraftKeys,
     mediaType: image.mediaType,
-    originalName: `${sourceBaseName(file)}-${safeName(draftKey)}-p${image.page}.png`,
+    originalName: `${sourceBaseName(file)}-${suffix}-p${image.page}.png`,
     pixelHeight: image.pixelHeight,
     pixelWidth: image.pixelWidth,
     provenance: { page: image.page, sourceText: image.objectId },
@@ -241,7 +276,9 @@ function pdfStyleImages(
     ].sort((left, right) => imageArea(right) - imageArea(left))[0];
     return {
       issues: [],
-      styleImages: selected ? [pdfCandidate(file, draftKey, selected)] : [],
+      styleImages: selected
+        ? [pdfCandidate(file, selected, [draftKey], draftKey)]
+        : [],
     };
   }
 
@@ -262,9 +299,15 @@ function pdfStyleImages(
     const pageImage = pageImages[0];
     if (!pageImage) continue;
     if (pageDrafts.length === 1) {
-      selected.push(pdfCandidate(file, pageDrafts[0] as string, pageImage));
+      const draftKey = pageDrafts[0] as string;
+      selected.push(pdfCandidate(file, pageImage, [draftKey], draftKey));
     } else {
       for (const draftKey of pageDrafts) ambiguousDrafts.add(draftKey);
+      selected.push(
+        ...pageImages
+          .slice(0, MAX_AMBIGUOUS_PDF_IMAGES_PER_PAGE)
+          .map((image) => pdfCandidate(file, image, pageDrafts)),
+      );
     }
   }
   const issues = [...ambiguousDrafts].map(
@@ -273,7 +316,7 @@ function pdfStyleImages(
       draftKey,
       fieldKey: "image",
       message:
-        "同一 PDF 页面包含多个 PO 条目，无法可靠判断款式图片归属，请人工上传确认。",
+        "同一 PDF 页面包含多个 PO 条目，请在候选图片中选择该 PO 对应的款式图片，或明确选择暂不使用。",
       severity: "review",
     }),
   );
