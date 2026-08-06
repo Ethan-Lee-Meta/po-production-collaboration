@@ -4,6 +4,7 @@ import type {
   ParserRunResult,
   PurchaseOrderParser,
 } from "./contracts.js";
+import { extractStyleImages } from "./style-image-extractor.js";
 
 interface DetectedParser {
   detection: DetectionResult;
@@ -82,14 +83,16 @@ export class ParserRegistry {
     const selected = await this.select(file);
     const fields = await selected.parser.extract(file);
     const drafts = await selected.parser.normalize(fields);
-    const issues = selected.parser.validate(drafts);
+    const parserIssues = selected.parser.validate(drafts);
+    const extractedImages = await extractStyleImages(file, fields, drafts);
     return {
       parserKey: selected.parser.key,
       parserVersion: selected.parser.version,
       detection: selected.detection,
       fields,
       drafts,
-      issues,
+      issues: [...parserIssues, ...extractedImages.issues],
+      styleImages: extractedImages.styleImages,
     };
   }
 }
