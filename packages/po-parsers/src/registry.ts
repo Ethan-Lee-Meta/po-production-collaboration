@@ -107,7 +107,8 @@ export class ParserRegistry {
           {
             code: "STYLE_IMAGE_EXTRACTION_FAILED",
             fieldKey: "image",
-            message: "来源文件中的图片无法安全提取，可继续核对 PO 并在导入后人工上传图片。",
+            message:
+              "来源文件中的图片无法安全提取，可继续核对 PO 并在导入后人工上传图片。",
             severity: "review",
           },
         ],
