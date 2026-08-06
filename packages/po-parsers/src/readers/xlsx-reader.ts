@@ -147,15 +147,9 @@ function normalizedImageType(model: unknown): {
 }
 
 function numericProperty(value: unknown, key: string): number | undefined {
-  if (
-    typeof value === "object" &&
-    value !== null &&
-    key in value &&
-    typeof value[key as keyof typeof value] === "number"
-  ) {
-    return value[key as keyof typeof value] as number;
-  }
-  return undefined;
+  if (typeof value !== "object" || value === null) return undefined;
+  const property = (value as Record<string, unknown>)[key];
+  return typeof property === "number" ? property : undefined;
 }
 
 async function extractEmbeddedImages(
