@@ -106,7 +106,9 @@ function toast(message: string, kind: "success" | "error" = "success"): void {
 }
 
 function frame(): Promise<void> {
-  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+  return new Promise((resolve) =>
+    window.requestAnimationFrame(() => resolve()),
+  );
 }
 
 async function waitForProgressDrawer(
@@ -155,17 +157,18 @@ function historyMarkup(history: StyleImageHistory): string {
   }
   return `<div class="style-image-history-grid">${history.items
     .map(
-      (image, index) => `<article class="style-image-history-item ${
-        image.id === history.currentImageId ? "is-current" : ""
-      }">${imageLink(image, "style-image-history-link")}<div><b>${escapeHtml(
-        image.originalName,
-      )}</b><span>${escapeHtml(styleImageSourceLabel(image.source))} · ${escapeHtml(
-        formatStyleImageBytes(image.sizeBytes),
-      )}</span><small>${escapeHtml(
-        image.createdByName ?? "系统",
-      )} · ${escapeHtml(formatDateTime(image.createdAt))}</small></div><i>${
-        image.id === history.currentImageId ? "当前" : `历史 ${index}`
-      }</i></article>`,
+      (image, index) =>
+        `<article class="style-image-history-item ${
+          image.id === history.currentImageId ? "is-current" : ""
+        }">${imageLink(image, "style-image-history-link")}<div><b>${escapeHtml(
+          image.originalName,
+        )}</b><span>${escapeHtml(styleImageSourceLabel(image.source))} · ${escapeHtml(
+          formatStyleImageBytes(image.sizeBytes),
+        )}</span><small>${escapeHtml(
+          image.createdByName ?? "系统",
+        )} · ${escapeHtml(formatDateTime(image.createdAt))}</small></div><i>${
+          image.id === history.currentImageId ? "当前" : `历史 ${index}`
+        }</i></article>`,
     )
     .join("")}</div>`;
 }
@@ -200,7 +203,9 @@ function bindUploadForm(
   requestId: number,
 ): void {
   const context = styleImageContext(progress, session);
-  const form = panel.querySelector<HTMLFormElement>("[data-style-image-upload]");
+  const form = panel.querySelector<HTMLFormElement>(
+    "[data-style-image-upload]",
+  );
   const input = form?.querySelector<HTMLInputElement>("input[type=file]");
   const selection = form?.querySelector<HTMLElement>(
     "[data-style-image-selection]",
@@ -236,11 +241,19 @@ function bindUploadForm(
         file,
       );
       toast(history.currentImageId ? "款式图片已替换。" : "款式图片已上传。");
-      await loadStyleImagePanel(progress.purchaseOrder.id, requestId, panel.closest(".progress-drawer") as HTMLElement);
+      await loadStyleImagePanel(
+        progress.purchaseOrder.id,
+        requestId,
+        panel.closest(".progress-drawer") as HTMLElement,
+      );
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         toast("图片已被其他人更新，页面已刷新，请重新选择后上传。", "error");
-        await loadStyleImagePanel(progress.purchaseOrder.id, requestId, panel.closest(".progress-drawer") as HTMLElement);
+        await loadStyleImagePanel(
+          progress.purchaseOrder.id,
+          requestId,
+          panel.closest(".progress-drawer") as HTMLElement,
+        );
         return;
       }
       if (status) status.textContent = errorMessage(error);
@@ -313,7 +326,8 @@ async function loadStyleImagePanel(
     if (requestId !== activeRequest || !drawer.isConnected) return;
     renderPanel(drawer, progress, history, session, requestId);
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) sessionPromise = null;
+    if (error instanceof ApiError && error.status === 401)
+      sessionPromise = null;
     if (requestId !== activeRequest || !drawer.isConnected) return;
     loading.className = "style-image-panel style-image-error";
     loading.innerHTML = `<b>款式图片读取失败</b><p>${escapeHtml(
