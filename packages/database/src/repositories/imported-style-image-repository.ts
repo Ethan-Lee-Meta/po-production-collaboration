@@ -81,7 +81,7 @@ export class ImportedStyleImageRepository {
     return drafts.map((draft) => ({
       ...draft,
       extraData: trustedImportExtraData(
-        draft.extraData,
+        draft.extraData ?? {},
         importedStyleImageForDraft(sourceFile.metadata, draft.draftKey),
         { acceptedBy, sourceFileId },
       ),
@@ -114,32 +114,28 @@ export class ImportedStyleImageRepository {
         .limit(1);
       if (!snapshot) return { state: "pending_workflow" };
 
-      const [status, task] = await Promise.all([
-        transaction
-          .select()
-          .from(statusValues)
-          .where(
-            and(
-              eq(statusValues.workflowSnapshotId, snapshot.id),
-              eq(statusValues.fieldKey, "image"),
-            ),
-          )
-          .for("update")
-          .limit(1),
-        transaction
-          .select()
-          .from(purchaseOrderStageTasks)
-          .where(
-            and(
-              eq(purchaseOrderStageTasks.workflowSnapshotId, snapshot.id),
-              eq(purchaseOrderStageTasks.stageKey, "po_setup"),
-            ),
-          )
-          .for("update")
-          .limit(1),
-      ]);
-      const currentStatus = status[0];
-      const setupTask = task[0];
+      const [currentStatus] = await transaction
+        .select()
+        .from(statusValues)
+        .where(
+          and(
+            eq(statusValues.workflowSnapshotId, snapshot.id),
+            eq(statusValues.fieldKey, "image"),
+          ),
+        )
+        .for("update")
+        .limit(1);
+      const [setupTask] = await transaction
+        .select()
+        .from(purchaseOrderStageTasks)
+        .where(
+          and(
+            eq(purchaseOrderStageTasks.workflowSnapshotId, snapshot.id),
+            eq(purchaseOrderStageTasks.stageKey, "po_setup"),
+          ),
+        )
+        .for("update")
+        .limit(1);
       if (!currentStatus || !setupTask) {
         return { state: "pending_workflow" };
       }
