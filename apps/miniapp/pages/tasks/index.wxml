@@ -7,7 +7,7 @@
       </view>
       <view class="task-header-actions">
         <button wx:if="{{rolePreviewEnabled}}" class="role-preview-button" bindtap="openRolePreview">测试角色</button>
-        <view class="task-count"><text>{{tasks.length}}</text><text>项</text></view>
+        <view class="task-count"><text>{{tasks.length}}</text><text>/ {{totalCount}} 项</text></view>
       </view>
     </view>
 
@@ -44,6 +44,11 @@
         <view class="card-foot"><text>{{item.shipDateLabel}} 出货</text><text>{{item.state === 'locked' ? '等待上游' : '打开任务 →'}}</text></view>
       </view>
       <view wx:if="{{!tasks.length}}" class="empty">当前筛选条件下没有任务。</view>
+  <view wx:if="{{tasks.length}}" class="task-pagination">
+    <text>已加载 {{tasks.length}} / 共 {{totalCount}} 项</text>
+    <button wx:if="{{nextCursor}}" loading="{{loadingMore}}" disabled="{{loadingMore}}" bindtap="loadMoreTasks">{{loadingMore ? '正在加载' : '继续加载'}}</button>
+    <text wx:else class="task-pagination-done">已加载全部</text>
+  </view>
     </view>
   </block>
 

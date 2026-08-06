@@ -81,6 +81,12 @@ export interface WorkflowTaskPurchaseOrderCursor {
   purchaseOrderId: string;
 }
 
+export interface WorkflowTaskCursor {
+  exFactoryDate: string | null;
+  sequence: number;
+  taskId: string;
+}
+
 const readyStates: ProgressNodeState[] = ["ready", "partial"];
 const completedStates: ProgressNodeState[] = ["complete", "closed", "skipped"];
 
@@ -493,6 +499,25 @@ export class WorkflowRepository {
     return this.listTasks(filters);
   }
 
+  async listTaskPageForUser(
+    userId: string,
+    filters: WorkflowTaskFilters,
+    cursor?: WorkflowTaskCursor,
+  ) {
+    return this.listTaskPage(
+      filters,
+      cursor,
+      eq(purchaseOrderStageTasks.assigneeUserId, userId),
+    );
+  }
+
+  async listAllTaskPage(
+    filters: WorkflowTaskFilters,
+    cursor?: WorkflowTaskCursor,
+  ) {
+    return this.listTaskPage(filters, cursor);
+  }
+
   async listTaskPurchaseOrderPageForUser(
     userId: string,
     filters: WorkflowTaskFilters,
@@ -593,6 +618,125 @@ export class WorkflowRepository {
             status: valueByField.get(`${field.stageKey}:${field.key}`) ?? null,
           })),
       })),
+    };
+  }
+
+  private async listTaskPage(
+    filters: WorkflowTaskFilters,
+    cursor?: WorkflowTaskCursor,
+    scope?: SQL,
+  ) {
+    const conditions: SQL[] = [];
+    if (scope) conditions.push(scope);
+    const bucketCondition = taskBucketCondition(filters.bucket);
+    if (bucketCondition) conditions.push(bucketCondition);
+    if (filters.customerId) {
+      conditions.push(eq(purchaseOrders.customerId, filters.customerId));
+    }
+    if (filters.purchaseOrderState) {
+      conditions.push(eq(purchaseOrders.state, filters.purchaseOrderState));
+    }
+    if (filters.stageKey) {
+      conditions.push(eq(purchaseOrderStageTasks.stageKey, filters.stageKey));
+    }
+    if (filters.assigneeUserId) {
+      conditions.push(
+        eq(purchaseOrderStageTasks.assigneeUserId, filters.assigneeUserId),
+      );
+    }
+    if (filters.exFactoryDateFrom) {
+      conditions.push(
+        gte(purchaseOrders.exFactoryDate, filters.exFactoryDateFrom),
+      );
+    }
+    if (filters.exFactoryDateTo) {
+      conditions.push(
+        lte(purchaseOrders.exFactoryDate, filters.exFactoryDateTo),
+      );
+    }
+    if (filters.keyword) {
+      const pattern = `%${filters.keyword}%`;
+      const keywordCondition = or(
+        ilike(purchaseOrders.poNumber, pattern),
+        ilike(purchaseOrders.batchNumber, pattern),
+        ilike(purchaseOrders.customerStyle, pattern),
+        ilike(customers.name, pattern),
+      );
+      if (keywordCondition) conditions.push(keywordCondition);
+    }
+
+    const pageConditions = [...conditions];
+    if (cursor) {
+      const cursorCondition = cursor.exFactoryDate
+        ? or(
+            gt(purchaseOrders.exFactoryDate, cursor.exFactoryDate),
+            and(
+              eq(purchaseOrders.exFactoryDate, cursor.exFactoryDate),
+              gt(purchaseOrderStageTasks.sequence, cursor.sequence),
+            ),
+            and(
+              eq(purchaseOrders.exFactoryDate, cursor.exFactoryDate),
+              eq(purchaseOrderStageTasks.sequence, cursor.sequence),
+              gt(purchaseOrderStageTasks.id, cursor.taskId),
+            ),
+            isNull(purchaseOrders.exFactoryDate),
+          )
+        : and(
+            isNull(purchaseOrders.exFactoryDate),
+            or(
+              gt(purchaseOrderStageTasks.sequence, cursor.sequence),
+              and(
+                eq(purchaseOrderStageTasks.sequence, cursor.sequence),
+                gt(purchaseOrderStageTasks.id, cursor.taskId),
+              ),
+            ),
+          );
+      if (cursorCondition) pageConditions.push(cursorCondition);
+    }
+
+    const [rows, countRows] = await Promise.all([
+      this.database
+        .select(taskSelection)
+        .from(purchaseOrderStageTasks)
+        .innerJoin(
+          purchaseOrders,
+          eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrders.id),
+        )
+        .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+        .leftJoin(users, eq(purchaseOrderStageTasks.assigneeUserId, users.id))
+        .where(pageConditions.length > 0 ? and(...pageConditions) : undefined)
+        .orderBy(
+          asc(purchaseOrders.exFactoryDate),
+          asc(purchaseOrderStageTasks.sequence),
+          asc(purchaseOrderStageTasks.id),
+        )
+        .limit(filters.limit + 1),
+      this.database
+        .select({
+          totalCount: sql<number>`count(${purchaseOrderStageTasks.id})::int`,
+        })
+        .from(purchaseOrderStageTasks)
+        .innerJoin(
+          purchaseOrders,
+          eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrders.id),
+        )
+        .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+        .where(conditions.length > 0 ? and(...conditions) : undefined),
+    ]);
+    const hasMore = rows.length > filters.limit;
+    const items = rows.slice(0, filters.limit);
+    const last = items.at(-1);
+    return {
+      items,
+      nextCursor:
+        hasMore && last
+          ? {
+              exFactoryDate: last.exFactoryDate,
+              sequence: last.sequence,
+              taskId: last.id,
+            }
+          : null,
+      totalCount: countRows[0]?.totalCount ?? 0,
     };
   }
 

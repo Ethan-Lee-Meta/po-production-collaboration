@@ -99,6 +99,32 @@ function encodePurchaseOrderCursor(cursor: {
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
+function decodeTaskCursor(value: string | undefined) {
+  if (!value) return undefined;
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    );
+    return z
+      .object({
+        exFactoryDate: z.iso.date().nullable(),
+        sequence: z.number().int().positive(),
+        taskId: z.uuid(),
+      })
+      .parse(decoded);
+  } catch {
+    throw invalidRequest("分页游标无效。");
+  }
+}
+
+function encodeTaskCursor(cursor: {
+  exFactoryDate: string | null;
+  sequence: number;
+  taskId: string;
+}): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
 function progressActor(request: FastifyRequest) {
   const user = request.authContext?.user;
   if (!user) {
@@ -295,17 +321,28 @@ export async function progressRoutes(
             : null,
         };
       }
+      const decodedCursor = decodeTaskCursor(cursor);
       if (scope === "all") {
         if (!actor.isAdmin) throw forbidden();
+        const page = await options.workflowRepository.listAllTaskPage(
+          filters,
+          decodedCursor,
+        );
         return {
-          items: await options.workflowRepository.listAllTasks(filters),
+          ...page,
+          nextCursor: page.nextCursor
+            ? encodeTaskCursor(page.nextCursor)
+            : null,
         };
       }
+      const page = await options.workflowRepository.listTaskPageForUser(
+        actor.id,
+        filters,
+        decodedCursor,
+      );
       return {
-        items: await options.workflowRepository.listTasksForUser(
-          actor.id,
-          filters,
-        ),
+        ...page,
+        nextCursor: page.nextCursor ? encodeTaskCursor(page.nextCursor) : null,
       };
     },
   );

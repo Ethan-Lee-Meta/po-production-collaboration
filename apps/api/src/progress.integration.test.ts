@@ -278,6 +278,40 @@ describeWithDatabase("progress API", () => {
     expect(invalid.statusCode).toBe(400);
   });
 
+  it("paginates flat task lists for the miniapp with stable totals", async () => {
+    for (let index = 0; index < 3; index += 1) {
+      await createAndActivate({
+        poNumber: `MINI-PAGE-${index + 1}`,
+        exFactoryDate: `2026-10-0${index + 1}`,
+      });
+    }
+
+    const first = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all&pageBy=task&stageKey=shipping&keyword=MINI-PAGE&limit=2",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(first.statusCode).toBe(200);
+    const firstBody = first.json();
+    expect(firstBody.items).toHaveLength(2);
+    expect(firstBody.totalCount).toBe(3);
+    expect(firstBody.nextCursor).toEqual(expect.any(String));
+
+    const second = await app.inject({
+      method: "GET",
+      url: `/api/v1/workflow-tasks?scope=all&bucket=all&pageBy=task&stageKey=shipping&keyword=MINI-PAGE&limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`,
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(second.statusCode).toBe(200);
+    const secondBody = second.json();
+    expect(secondBody.items).toHaveLength(1);
+    expect(secondBody.totalCount).toBe(3);
+    expect(secondBody.nextCursor).toBeNull();
+    expect(firstBody.items.map(({ id }: { id: string }) => id)).not.toContain(
+      secondBody.items[0].id,
+    );
+  });
+
   it("limits ordinary accounts to their own tasks and advances the next role", async () => {
     const { purchaseOrder } = await createAndActivate();
     const completeProgress = await app.inject({

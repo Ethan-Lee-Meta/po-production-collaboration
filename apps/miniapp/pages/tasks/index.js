@@ -91,7 +91,10 @@ Page({
     customerIndex: 0,
     keyword: "",
     tasks: [],
+    nextCursor: "",
+    totalCount: 0,
     loading: true,
+    loadingMore: false,
     error: "",
   },
 
@@ -124,7 +127,13 @@ Page({
   },
 
   onPullDownRefresh() {
-    this.loadTasks().finally(() => wx.stopPullDownRefresh());
+    this.loadTasks(true).finally(() => wx.stopPullDownRefresh());
+  },
+
+  onReachBottom() {
+    if (this.data.nextCursor && !this.data.loading && !this.data.loadingMore) {
+      this.loadTasks(false);
+    }
   },
 
   selectBucket(event) {
@@ -187,8 +196,14 @@ Page({
     }
   },
 
-  async loadTasks() {
-    this.setData({ loading: true, error: "" });
+  async loadTasks(reset = true) {
+    const shouldReset = reset !== false;
+    if (!shouldReset && !this.data.nextCursor) return;
+    this.setData(
+      shouldReset
+        ? { loading: true, loadingMore: false, error: "" }
+        : { loadingMore: true, error: "" },
+    );
     try {
       const isAdmin = this.data.user?.roles?.includes("administrator");
       const customer = this.data.customers[this.data.customerIndex];
@@ -200,22 +215,42 @@ Page({
           customerId: customer?.id,
           stageKey: stage?.key,
           keyword: this.data.keyword.trim(),
-          limit: 100,
+          pageBy: "task",
+          cursor: shouldReset ? "" : this.data.nextCursor,
+          limit: 50,
         })}`,
       );
-      const tasks = response.items.map((task) => ({
+      const pageTasks = response.items.map((task) => ({
         ...task,
         percent: progressPercent(task),
         shipDateLabel: task.exFactoryDate?.slice(5) || "--",
       }));
+      const combined = shouldReset
+        ? pageTasks
+        : [
+            ...this.data.tasks,
+            ...pageTasks.filter(
+              (task) =>
+                !this.data.tasks.some((current) => current.id === task.id),
+            ),
+          ];
       this.setData({
-        tasks: sortTasks(tasks, sortOptions[this.data.sortIndex].key),
+        tasks: sortTasks(combined, sortOptions[this.data.sortIndex].key),
+        nextCursor: response.nextCursor || "",
+        totalCount: Math.max(
+          Number(response.totalCount) || combined.length,
+          combined.length,
+        ),
       });
     } catch (error) {
       this.setData({ error: error.message });
     } finally {
-      this.setData({ loading: false });
+      this.setData({ loading: false, loadingMore: false });
     }
+  },
+
+  loadMoreTasks() {
+    this.loadTasks(false);
   },
 
   openTask(event) {
