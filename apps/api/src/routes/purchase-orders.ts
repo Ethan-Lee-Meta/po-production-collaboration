@@ -7,9 +7,10 @@ import {
 } from "@po-flow/contracts";
 import {
   CustomerNotFoundError,
+  FormalPurchaseOrderDeletionError,
   PurchaseOrderCancelledError,
   PurchaseOrderConflictError,
-  FormalPurchaseOrderDeletionError,
+  type PurchaseOrderListPaginationRepository,
   PurchaseOrderMutationEmptyError,
   PurchaseOrderNotFoundError,
   type PurchaseOrderRepository,
@@ -30,6 +31,7 @@ import { ApplicationError } from "../plugins/error-handler.js";
 interface PurchaseOrderRoutesOptions {
   deletionRepository: TestPurchaseOrderDeletionRepository;
   guards: AuthGuards;
+  paginationRepository: PurchaseOrderListPaginationRepository;
   repository: PurchaseOrderRepository;
   storage?: SourceFileStorage | undefined;
 }
@@ -184,7 +186,7 @@ export async function purchaseOrderRoutes(
         cursor,
         ...filters
       } = query;
-      const rows = await options.repository.list({
+      const page = await options.paginationRepository.list({
         ...filters,
         createdFrom: createdFrom ? new Date(createdFrom) : undefined,
         createdTo: createdTo ? new Date(createdTo) : undefined,
@@ -192,12 +194,10 @@ export async function purchaseOrderRoutes(
         updatedTo: updatedTo ? new Date(updatedTo) : undefined,
         cursor: decodeCursor(cursor),
       });
-      const hasMore = rows.length > query.limit;
-      const items = rows.slice(0, query.limit);
-      const last = items.at(-1);
       return {
-        items,
-        nextCursor: hasMore && last ? encodeCursor(last) : null,
+        items: page.items,
+        nextCursor: page.nextCursor ? encodeCursor(page.nextCursor) : null,
+        total: page.total,
       };
     },
   );
