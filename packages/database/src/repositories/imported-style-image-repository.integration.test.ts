@@ -197,11 +197,7 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
     const sourceFileId = await createReviewSourceFile();
     const { styleImageDecision: _decision, ...withoutDecision } = reviewedDraft;
     await expect(
-      repository.prepareReviewDrafts(
-        sourceFileId,
-        [withoutDecision],
-        userId,
-      ),
+      repository.prepareReviewDrafts(sourceFileId, [withoutDecision], userId),
     ).rejects.toBeInstanceOf(ImportStyleImageDecisionRequiredError);
 
     await expect(
