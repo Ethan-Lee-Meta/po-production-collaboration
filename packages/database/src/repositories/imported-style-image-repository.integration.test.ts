@@ -18,6 +18,8 @@ import { seedWorkflowV3 } from "../seeds/workflow-v3.js";
 import {
   ImportedStyleImageRepository,
   type ImportedStyleImageApplyResult,
+  ImportStyleImageDecisionMismatchError,
+  ImportStyleImageDecisionRequiredError,
 } from "./imported-style-image-repository.js";
 import {
   importedStyleImageFromExtraData,
@@ -56,6 +58,7 @@ const reviewedDraft: ImportReviewDraft = {
   orderedQuantity: 100,
   orderDate: "2026-08-01",
   exFactoryDate: "2026-09-01",
+  styleImageDecision: "accept",
   extraData: {
     styleImageImport: {
       storageKey: "attacker/forged.png",
@@ -115,7 +118,7 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
     };
   }
 
-  async function prepareTrustedDraft() {
+  async function createReviewSourceFile() {
     const [sourceFile] = await connection.db
       .insert(sourceFiles)
       .values({
@@ -140,8 +143,13 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
       })
       .returning({ id: sourceFiles.id });
     if (!sourceFile) throw new Error("Expected source file");
+    return sourceFile.id;
+  }
+
+  async function prepareTrustedDraft() {
+    const sourceFileId = await createReviewSourceFile();
     const [prepared] = await repository.prepareReviewDrafts(
-      sourceFile.id,
+      sourceFileId,
       [reviewedDraft],
       userId,
     );
@@ -184,6 +192,36 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
     );
     return purchaseOrder;
   }
+
+  it("requires a current decision, rejects stale decisions, and honors exclusion", async () => {
+    const sourceFileId = await createReviewSourceFile();
+    const { styleImageDecision: _decision, ...withoutDecision } = reviewedDraft;
+    await expect(
+      repository.prepareReviewDrafts(sourceFileId, [withoutDecision], userId),
+    ).rejects.toBeInstanceOf(ImportStyleImageDecisionRequiredError);
+
+    await expect(
+      repository.prepareReviewDrafts(
+        sourceFileId,
+        [
+          {
+            ...reviewedDraft,
+            draftKey: "NO-CURRENT-CANDIDATE",
+          },
+        ],
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ImportStyleImageDecisionMismatchError);
+
+    const [excluded] = await repository.prepareReviewDrafts(
+      sourceFileId,
+      [{ ...reviewedDraft, styleImageDecision: "exclude" }],
+      userId,
+    );
+    expect(excluded).toBeDefined();
+    expect(importedStyleImageFromExtraData(excluded?.extraData)).toBeNull();
+    expect(excluded?.extraData).not.toHaveProperty("styleImageImport");
+  });
 
   it("trusts server metadata, applies imports, and never overwrites a manual image", async () => {
     const prepared = await prepareTrustedDraft();

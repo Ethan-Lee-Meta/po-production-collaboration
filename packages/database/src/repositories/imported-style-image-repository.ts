@@ -28,6 +28,9 @@ interface ImageReference {
   source: "import" | "manual";
 }
 
+export class ImportStyleImageDecisionRequiredError extends Error {}
+export class ImportStyleImageDecisionMismatchError extends Error {}
+
 export type ImportedStyleImageApplyResult =
   | { state: "no_image" }
   | { state: "pending_workflow" }
@@ -78,14 +81,26 @@ export class ImportedStyleImageRepository {
       .where(eq(sourceFiles.id, sourceFileId))
       .limit(1);
     if (!sourceFile) throw new SourceFileNotFoundError();
-    return drafts.map((draft) => ({
-      ...draft,
-      extraData: trustedImportExtraData(
-        draft.extraData ?? {},
-        importedStyleImageForDraft(sourceFile.metadata, draft.draftKey),
-        { acceptedBy, sourceFileId },
-      ),
-    }));
+    return drafts.map((draft) => {
+      const candidate = importedStyleImageForDraft(
+        sourceFile.metadata,
+        draft.draftKey,
+      );
+      if (candidate && !draft.styleImageDecision) {
+        throw new ImportStyleImageDecisionRequiredError();
+      }
+      if (!candidate && draft.styleImageDecision) {
+        throw new ImportStyleImageDecisionMismatchError();
+      }
+      return {
+        ...draft,
+        extraData: trustedImportExtraData(
+          draft.extraData ?? {},
+          draft.styleImageDecision === "accept" ? candidate : null,
+          { acceptedBy, sourceFileId },
+        ),
+      };
+    });
   }
 
   async applyToPurchaseOrder(
