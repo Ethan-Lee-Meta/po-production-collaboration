@@ -7,6 +7,7 @@ import {
   ImportCancelledPurchaseOrderError,
   ImportCustomerMismatchError,
   ImportCustomerNotFoundError,
+  type ImportedStyleImageRepository,
   ImportMixedCustomerError,
   ImportPurchaseOrderConflictError,
   type ImportRepository,
@@ -34,6 +35,7 @@ import { ApplicationError } from "../plugins/error-handler.js";
 
 interface ImportRoutesOptions {
   guards: AuthGuards;
+  importedStyleImages: ImportedStyleImageRepository;
   maxBytes: number;
   paginationRepository: RecordListPaginationRepository;
   repository: ImportRepository;
@@ -113,8 +115,26 @@ function encodeCursor(record: { createdAt: Date; id: string }): string {
   ).toString("base64url");
 }
 
+function publicMetadata(
+  metadata: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!Array.isArray(metadata.styleImages)) return metadata;
+  return {
+    ...metadata,
+    styleImages: metadata.styleImages.map((value) => {
+      if (typeof value !== "object" || value === null) return value;
+      const { storageKey: _storageKey, ...safe } = value as Record<
+        string,
+        unknown
+      >;
+      return safe;
+    }),
+  };
+}
+
 function publicSourceFile<
   T extends {
+    metadata: Record<string, unknown>;
     storageKey: string;
     storedName: string;
     uploadedBy: string | null;
@@ -126,7 +146,7 @@ function publicSourceFile<
     uploadedBy: _uploadedBy,
     ...safe
   } = record;
-  return safe;
+  return { ...safe, metadata: publicMetadata(record.metadata) };
 }
 
 function multipartErrorCode(error: unknown): string | undefined {
@@ -292,13 +312,28 @@ export async function importRoutes(
     async (request) => {
       try {
         const importActor = actor(request);
+        const review = parse(acceptImportReviewSchema, request.body);
+        const drafts = await options.importedStyleImages.prepareReviewDrafts(
+          request.params.id,
+          review.drafts,
+          importActor.id,
+        );
         const accepted = await options.repository.acceptReview(
           request.params.id,
-          parse(acceptImportReviewSchema, request.body),
+          { ...review, drafts },
           importActor,
         );
         const activatedPurchaseOrderIds: string[] = [];
         const activationFailures: Array<{
+          purchaseOrderId: string;
+          message: string;
+        }> = [];
+        const styleImageResults: Array<{
+          purchaseOrderId: string;
+          state: string;
+          imageId?: string;
+        }> = [];
+        const styleImageFailures: Array<{
           purchaseOrderId: string;
           message: string;
         }> = [];
@@ -312,6 +347,7 @@ export async function importRoutes(
             });
             continue;
           }
+          let workflowReady = false;
           try {
             await options.workflows.activatePurchaseOrder(
               purchaseOrderId,
@@ -319,14 +355,38 @@ export async function importRoutes(
               importActor,
             );
             activatedPurchaseOrderIds.push(purchaseOrderId);
+            workflowReady = true;
           } catch (error) {
             if (error instanceof WorkflowAlreadyActivatedError) {
               activatedPurchaseOrderIds.push(purchaseOrderId);
-              continue;
+              workflowReady = true;
+            } else {
+              activationFailures.push({
+                purchaseOrderId,
+                message:
+                  "PO 已导入，但生产流程激活失败，可在 PO 详情中重试。",
+              });
             }
-            activationFailures.push({
+          }
+          if (!workflowReady) continue;
+          try {
+            const applied =
+              await options.importedStyleImages.applyToPurchaseOrder(
+                purchaseOrderId,
+                importActor,
+              );
+            styleImageResults.push({
               purchaseOrderId,
-              message: "PO 已导入，但生产流程激活失败，可在 PO 详情中重试。",
+              state: applied.state,
+              ...(applied.state === "applied" || applied.state === "unchanged"
+                ? { imageId: applied.imageId }
+                : {}),
+            });
+          } catch {
+            styleImageFailures.push({
+              purchaseOrderId,
+              message:
+                "PO 和生产流程已建立，但自动提取图片应用失败，可人工上传图片。",
             });
           }
         }
@@ -335,6 +395,8 @@ export async function importRoutes(
           activationFailures,
           purchaseOrderIds: accepted.purchaseOrderIds,
           sourceFile: publicSourceFile(accepted.sourceFile),
+          styleImageFailures,
+          styleImageResults,
         };
       } catch (error) {
         mapReviewError(error);
