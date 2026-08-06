@@ -52,8 +52,8 @@ const CUSTOMER_HEADERS = [
 ] as const;
 
 const CUSTOMER_COLUMN_WIDTHS = [
-  12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125,
-  22, 16.125, 12, 12.5, 12.375, 20, 15.125,
+  12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 22,
+  16.125, 12, 12.5, 12.375, 20, 15.125,
 ] as const;
 
 type V3FactoryFieldKey = (typeof V3_FACTORY_FIELD_KEYS)[number];
@@ -63,10 +63,7 @@ const CUSTOMER_FACTORY_GROUPS: readonly {
   label: string;
 }[] = [
   {
-    fieldKeys: [
-      "front_odd_knitting_factory",
-      "front_even_knitting_factory",
-    ],
+    fieldKeys: ["front_odd_knitting_factory", "front_even_knitting_factory"],
     label: "Knitting",
   },
   {
@@ -195,17 +192,13 @@ function commentsSummary(purchaseOrder: DocumentPurchaseOrderSnapshot): string {
     .join("\n");
 }
 
-function factorySummary(
-  purchaseOrder: DocumentPurchaseOrderSnapshot,
-): string {
+function factorySummary(purchaseOrder: DocumentPurchaseOrderSnapshot): string {
   const fields = fieldMap(purchaseOrder);
   return CUSTOMER_FACTORY_GROUPS.map(({ fieldKeys, label }) => {
     const names = [
       ...new Set(
         fieldKeys
-          .map((key) =>
-            nonEmptyText(workbookFieldValue(fields.get(key))),
-          )
+          .map((key) => nonEmptyText(workbookFieldValue(fields.get(key))))
           .filter(Boolean),
       ),
     ];
@@ -417,10 +410,7 @@ function addCustomerProgress(
     const row = sheet.addRow(customerRowValues(purchaseOrder, input.batchId));
     row.height = 56;
     for (let column = 1; column <= CUSTOMER_HEADERS.length; column += 1) {
-      styleDataCell(
-        row.getCell(column),
-        [9, 10, 11, 15, 16].includes(column),
-      );
+      styleDataCell(row.getCell(column), [9, 10, 11, 15, 16].includes(column));
     }
   }
 
