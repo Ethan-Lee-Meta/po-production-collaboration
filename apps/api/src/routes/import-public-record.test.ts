@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { publicImportMetadata, publicSourceFile } from "./import-public-record.js";
+import {
+  publicImportMetadata,
+  publicSourceFile,
+} from "./import-public-record.js";
 
 describe("public import records", () => {
   it("removes source and image storage internals without mutating metadata", () => {
