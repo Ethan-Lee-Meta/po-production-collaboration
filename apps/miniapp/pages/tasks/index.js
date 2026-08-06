@@ -2,6 +2,10 @@ const config = require("../../config");
 const api = require("../../services/api");
 const session = require("../../services/session");
 const { buildQuery, progressPercent } = require("../../services/task-domain");
+const {
+  stageOptions,
+  taskScopeForRoles,
+} = require("../../services/task-filter-options");
 
 const buckets = [
   { key: "ready", label: "可处理" },
@@ -20,22 +24,6 @@ const roleLabels = {
   production: "生产",
   viewer: "只读",
 };
-
-const stageOptions = [
-  { key: "", label: "全部节点" },
-  { key: "po_setup", label: "PO 建档" },
-  { key: "production_order", label: "开生产单" },
-  { key: "yarn_arrival", label: "毛料到厂" },
-  { key: "front_finishing", label: "前整" },
-  { key: "back_preparation", label: "后整前段" },
-  { key: "accessories_arrival", label: "辅料到厂" },
-  { key: "back_finishing", label: "后整主段" },
-  { key: "special_front", label: "埋夹 02" },
-  { key: "special_back", label: "其他特殊工序" },
-  { key: "sales_samples", label: "样办与船头办" },
-  { key: "shipping", label: "船务" },
-  { key: "delivery", label: "交货" },
-];
 
 const sortOptions = [
   { key: "ex_factory_asc", label: "货期：早到晚" },
@@ -226,12 +214,12 @@ Page({
       });
     }
     try {
-      const isAdmin = this.data.user?.roles?.includes("administrator");
+      const scope = taskScopeForRoles(this.data.user?.roles);
       const customer = this.data.customers[this.data.customerIndex];
       const stage = stageOptions[this.data.stageIndex];
       const response = await api.get(
         `/workflow-tasks${buildQuery({
-          scope: isAdmin ? "all" : "mine",
+          scope,
           bucket: this.data.activeBucket,
           customerId: customer?.id,
           stageKey: stage?.key,
