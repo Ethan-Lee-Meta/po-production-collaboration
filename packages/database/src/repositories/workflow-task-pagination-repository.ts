@@ -1,4 +1,8 @@
-import type { ProgressNodeState, WorkflowTaskBucket } from "@po-flow/contracts";
+import {
+  type ProgressNodeState,
+  V3_FACTORY_FIELD_KEYS,
+  type WorkflowTaskBucket,
+} from "@po-flow/contracts";
 import {
   and,
   asc,
@@ -18,7 +22,7 @@ import type { Database } from "../client.js";
 import { customers } from "../schema/customers.js";
 import { users } from "../schema/identity.js";
 import { purchaseOrders } from "../schema/purchase-orders.js";
-import { purchaseOrderStageTasks } from "../schema/workflow.js";
+import { purchaseOrderStageTasks, statusValues } from "../schema/workflow.js";
 import type { WorkflowTaskFilters } from "./workflow-repository.js";
 
 export interface WorkflowTaskPageCursor {
@@ -33,6 +37,10 @@ export interface WorkflowTaskPageFilters extends WorkflowTaskFilters {
 
 const readyStates: ProgressNodeState[] = ["ready", "partial"];
 const completedStates: ProgressNodeState[] = ["complete", "closed", "skipped"];
+const factoryFieldKeysSql = sql.join(
+  V3_FACTORY_FIELD_KEYS.map((key) => sql`${key}`),
+  sql`, `,
+);
 
 const taskSelection = {
   id: purchaseOrderStageTasks.id,
@@ -79,6 +87,16 @@ function taskBucketCondition(bucket: WorkflowTaskBucket): SQL | undefined {
   }
 }
 
+function factoryKeywordCondition(pattern: string): SQL {
+  return sql`exists (
+    select 1
+    from ${statusValues}
+    where ${statusValues.purchaseOrderId} = ${purchaseOrders.id}
+      and ${statusValues.fieldKey} in (${factoryFieldKeysSql})
+      and (${statusValues.value} #>> '{}') ilike ${pattern}
+  )`;
+}
+
 function filterConditions(filters: WorkflowTaskFilters, scope?: SQL): SQL[] {
   const conditions: SQL[] = [];
   if (scope) conditions.push(scope);
@@ -114,6 +132,7 @@ function filterConditions(filters: WorkflowTaskFilters, scope?: SQL): SQL[] {
       ilike(purchaseOrders.batchNumber, pattern),
       ilike(purchaseOrders.customerStyle, pattern),
       ilike(customers.name, pattern),
+      factoryKeywordCondition(pattern),
     );
     if (keywordCondition) conditions.push(keywordCondition);
   }
