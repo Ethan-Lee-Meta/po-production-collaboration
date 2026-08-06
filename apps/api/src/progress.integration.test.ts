@@ -186,7 +186,7 @@ describeWithDatabase("progress API", () => {
 
   it("activates V3 and gives administrators a customer-separated overview", async () => {
     const { activated } = await createAndActivate();
-    expect(activated).toMatchObject({ taskCount: 13, fieldCount: 53 });
+    expect(activated).toMatchObject({ taskCount: 13, fieldCount: 58 });
 
     const response = await app.inject({
       method: "GET",
@@ -239,7 +239,7 @@ describeWithDatabase("progress API", () => {
             total + task.fields.length,
           0,
         ),
-    ).toBe(53);
+    ).toBe(58);
 
     const mine = await app.inject({
       method: "GET",

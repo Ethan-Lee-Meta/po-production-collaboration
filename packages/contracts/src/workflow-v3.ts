@@ -260,6 +260,14 @@ function field(
   };
 }
 
+export const V3_FACTORY_FIELD_KEYS = [
+  "front_odd_knitting_factory",
+  "front_odd_linking_factory",
+  "front_even_knitting_factory",
+  "front_even_linking_factory",
+  "washing_factory",
+] as const;
+
 export const V3_FIELDS = [
   field("image", "图片", "A", "po_setup", "image", "格式", "营业-Jeven", {
     required: false,
@@ -345,7 +353,7 @@ export const V3_FIELDS = [
   ),
   field(
     "front_odd_knitting_quantity",
-    "织片/工厂名",
+    "织片数量",
     "N",
     "front_finishing",
     "number",
@@ -355,7 +363,7 @@ export const V3_FIELDS = [
   ),
   field(
     "front_odd_linking_quantity",
-    "缝挑/工厂名",
+    "缝挑数量",
     "O",
     "front_finishing",
     "number",
@@ -385,7 +393,7 @@ export const V3_FIELDS = [
   ),
   field(
     "front_even_knitting_quantity",
-    "织片/工厂名",
+    "织片数量",
     "R",
     "front_finishing",
     "number",
@@ -395,7 +403,7 @@ export const V3_FIELDS = [
   ),
   field(
     "front_even_linking_quantity",
-    "缝挑/工厂名",
+    "缝挑数量",
     "S",
     "front_finishing",
     "number",
@@ -405,7 +413,7 @@ export const V3_FIELDS = [
   ),
   field(
     "washing_quantity",
-    "洗水/工厂名",
+    "洗水数量",
     "T",
     "back_preparation",
     "number",
@@ -719,6 +727,56 @@ export const V3_FIELDS = [
     "船务-lisa",
   ),
   field("delivery_date", "交货时间", "BA", "delivery", "date", "日期", "洪总"),
+  field(
+    "front_odd_knitting_factory",
+    "织片工厂名",
+    "BB",
+    "front_finishing",
+    "text",
+    "系统独立字段",
+    "前整-彭加伟-单号",
+    { required: false, variant: "odd" },
+  ),
+  field(
+    "front_odd_linking_factory",
+    "缝挑工厂名",
+    "BC",
+    "front_finishing",
+    "text",
+    "系统独立字段",
+    "前整-彭加伟-单号",
+    { required: false, variant: "odd" },
+  ),
+  field(
+    "front_even_knitting_factory",
+    "织片工厂名",
+    "BD",
+    "front_finishing",
+    "text",
+    "系统独立字段",
+    "前整-柯小君-双号",
+    { required: false, variant: "even" },
+  ),
+  field(
+    "front_even_linking_factory",
+    "缝挑工厂名",
+    "BE",
+    "front_finishing",
+    "text",
+    "系统独立字段",
+    "前整-柯小君-双号",
+    { required: false, variant: "even" },
+  ),
+  field(
+    "washing_factory",
+    "洗水工厂名",
+    "BF",
+    "back_preparation",
+    "text",
+    "系统独立字段",
+    "后整/洪总",
+    { required: false },
+  ),
 ].map((definition, index) => ({
   ...definition,
   sequence: index + 1,

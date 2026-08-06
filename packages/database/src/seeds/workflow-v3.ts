@@ -1,8 +1,17 @@
-import { V3_FIELDS, V3_SOURCE, V3_STAGES } from "@po-flow/contracts";
+import {
+  type V3FieldDefinition,
+  V3_FACTORY_FIELD_KEYS,
+  V3_FIELDS,
+  V3_SOURCE,
+  V3_STAGES,
+} from "@po-flow/contracts";
 import { and, eq, inArray, max, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import {
+  purchaseOrderStageTasks,
+  purchaseOrderWorkflowSnapshots,
+  statusValues,
   workflowFields,
   workflowStages,
   workflowTemplates,
@@ -10,7 +19,7 @@ import {
 } from "../schema/workflow.js";
 
 export const V3_TEMPLATE_CODE = "ORDER_PROGRESS_V3";
-export const V3_TEMPLATE_VERSION = 2;
+export const V3_TEMPLATE_VERSION = 3;
 
 function required<T>(rows: readonly T[], label: string): T {
   const row = rows[0];
@@ -18,6 +27,17 @@ function required<T>(rows: readonly T[], label: string): T {
     throw new Error(`Failed to synchronize ${label}`);
   }
   return row;
+}
+
+const factoryFieldKeySet = new Set<string>(V3_FACTORY_FIELD_KEYS);
+
+function repairedFieldState(taskState: string | undefined) {
+  if (!taskState || taskState === "locked") return "locked" as const;
+  if (taskState === "skipped") return "skipped" as const;
+  if (taskState === "complete" || taskState === "closed") {
+    return "complete" as const;
+  }
+  return "ready" as const;
 }
 
 export async function seedWorkflowV3(database: Database): Promise<void> {
@@ -170,6 +190,76 @@ export async function seedWorkflowV3(database: Database): Promise<void> {
             },
           });
       }
+    }
+
+    const currentFieldByKey = new Map(
+      V3_FIELDS.map((field) => [field.key, field]),
+    );
+    const factoryFields = V3_FIELDS.filter((field) =>
+      factoryFieldKeySet.has(field.key),
+    );
+    const snapshots = await transaction
+      .select()
+      .from(purchaseOrderWorkflowSnapshots);
+    for (const snapshot of snapshots) {
+      const definition = snapshot.definition as Record<string, unknown> & {
+        fields?: V3FieldDefinition[];
+      };
+      const existingFields = Array.isArray(definition.fields)
+        ? definition.fields
+        : [];
+      const existingKeys = new Set(existingFields.map((field) => field.key));
+      const missingFields = factoryFields.filter(
+        (field) => !existingKeys.has(field.key),
+      );
+      const refreshedFields = existingFields.map(
+        (field) => currentFieldByKey.get(field.key) ?? field,
+      );
+      const fields = [...refreshedFields, ...missingFields];
+      const changed =
+        missingFields.length > 0 ||
+        refreshedFields.some((field, index) => field !== existingFields[index]);
+      if (changed) {
+        await transaction
+          .update(purchaseOrderWorkflowSnapshots)
+          .set({ definition: { ...definition, fields } })
+          .where(eq(purchaseOrderWorkflowSnapshots.id, snapshot.id));
+      }
+      if (missingFields.length === 0) continue;
+
+      const tasks = await transaction
+        .select()
+        .from(purchaseOrderStageTasks)
+        .where(eq(purchaseOrderStageTasks.workflowSnapshotId, snapshot.id));
+      const taskByStage = new Map(tasks.map((task) => [task.stageKey, task]));
+      await transaction
+        .insert(statusValues)
+        .values(
+          missingFields.map((field) => {
+            const task = taskByStage.get(field.stageKey);
+            const state = repairedFieldState(task?.state);
+            return {
+              purchaseOrderId: snapshot.purchaseOrderId,
+              workflowSnapshotId: snapshot.id,
+              stageKey: field.stageKey,
+              fieldKey: field.key,
+              value: null,
+              numericValue: null,
+              state,
+              manuallyCompleted: false,
+              version: 0,
+              completedAt:
+                state === "complete" || state === "skipped"
+                  ? (task?.completedAt ?? task?.updatedAt ?? new Date())
+                  : null,
+              updatedBy: null,
+              updatedAt: task?.updatedAt ?? new Date(),
+            };
+          }),
+        )
+        .onConflictDoNothing({
+          target: [statusValues.workflowSnapshotId, statusValues.fieldKey],
+        });
     }
   });
 }

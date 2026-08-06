@@ -1,5 +1,5 @@
-import { V3_RESPONSIBILITIES } from "@po-flow/contracts";
-import { and, eq } from "drizzle-orm";
+import { V3_FACTORY_FIELD_KEYS, V3_RESPONSIBILITIES } from "@po-flow/contracts";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createDatabase, type DatabaseConnection } from "../client.js";
@@ -129,7 +129,7 @@ describeWithDatabase("WorkflowRepository", () => {
     expect(result).toMatchObject({
       batchVariant: "odd",
       taskCount: 13,
-      fieldCount: 53,
+      fieldCount: 58,
       rowVersion: 2,
     });
     const snapshots = await connection.db
@@ -149,7 +149,7 @@ describeWithDatabase("WorkflowRepository", () => {
 
     expect(snapshots).toHaveLength(1);
     expect(tasks).toHaveLength(13);
-    expect(fields).toHaveLength(53);
+    expect(fields).toHaveLength(58);
     expect(tasks).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -226,12 +226,16 @@ describeWithDatabase("WorkflowRepository", () => {
       "M",
       "N",
       "O",
+      "BB",
+      "BC",
     ]);
     expect(evenDetail?.fields.map((field) => field.column)).toEqual([
       "P",
       "Q",
       "R",
       "S",
+      "BD",
+      "BE",
     ]);
 
     const pengWaiting = await repository.listTasksForUser(
@@ -240,6 +244,98 @@ describeWithDatabase("WorkflowRepository", () => {
     );
     expect(pengWaiting).toHaveLength(2);
     expect(pengWaiting.every((task) => task.poNumber === "PO-ODD")).toBe(true);
+  });
+
+  it("repairs legacy snapshots without changing recorded quantities", async () => {
+    const purchaseOrder = await createPurchaseOrder("K101", "PO-LEGACY");
+    await repository.activatePurchaseOrder(
+      purchaseOrder.id,
+      purchaseOrder.rowVersion,
+      actor(),
+    );
+    const [snapshot] = await connection.db
+      .select()
+      .from(purchaseOrderWorkflowSnapshots)
+      .where(
+        eq(purchaseOrderWorkflowSnapshots.purchaseOrderId, purchaseOrder.id),
+      );
+    if (!snapshot) throw new Error("Expected workflow snapshot");
+    const definition = snapshot.definition as {
+      fields: Array<{ key: string }>;
+      [key: string]: unknown;
+    };
+    await connection.db
+      .update(purchaseOrderWorkflowSnapshots)
+      .set({
+        definition: {
+          ...definition,
+          fields: definition.fields.filter(
+            (field) =>
+              !V3_FACTORY_FIELD_KEYS.includes(
+                field.key as (typeof V3_FACTORY_FIELD_KEYS)[number],
+              ),
+          ),
+        },
+      })
+      .where(eq(purchaseOrderWorkflowSnapshots.id, snapshot.id));
+    await connection.db
+      .delete(statusValues)
+      .where(
+        and(
+          eq(statusValues.workflowSnapshotId, snapshot.id),
+          inArray(statusValues.fieldKey, [...V3_FACTORY_FIELD_KEYS]),
+        ),
+      );
+    await connection.db
+      .update(statusValues)
+      .set({ numericValue: 480, value: 480, state: "partial" })
+      .where(
+        and(
+          eq(statusValues.workflowSnapshotId, snapshot.id),
+          eq(statusValues.fieldKey, "front_odd_knitting_quantity"),
+        ),
+      );
+
+    await seedWorkflowV3(connection.db);
+
+    const [repairedSnapshot] = await connection.db
+      .select()
+      .from(purchaseOrderWorkflowSnapshots)
+      .where(eq(purchaseOrderWorkflowSnapshots.id, snapshot.id));
+    const repairedDefinition = repairedSnapshot?.definition as
+      | { fields: Array<{ key: string; label: string }> }
+      | undefined;
+    expect(
+      V3_FACTORY_FIELD_KEYS.every((key) =>
+        repairedDefinition?.fields.some((field) => field.key === key),
+      ),
+    ).toBe(true);
+    expect(
+      repairedDefinition?.fields.find(
+        (field) => field.key === "front_odd_knitting_quantity",
+      )?.label,
+    ).toBe("织片数量");
+    const repairedFactories = await connection.db
+      .select()
+      .from(statusValues)
+      .where(
+        and(
+          eq(statusValues.workflowSnapshotId, snapshot.id),
+          inArray(statusValues.fieldKey, [...V3_FACTORY_FIELD_KEYS]),
+        ),
+      );
+    expect(repairedFactories).toHaveLength(V3_FACTORY_FIELD_KEYS.length);
+    expect(repairedFactories.every((field) => field.value === null)).toBe(true);
+    const [quantity] = await connection.db
+      .select()
+      .from(statusValues)
+      .where(
+        and(
+          eq(statusValues.workflowSnapshotId, snapshot.id),
+          eq(statusValues.fieldKey, "front_odd_knitting_quantity"),
+        ),
+      );
+    expect(quantity).toMatchObject({ numericValue: 480, value: 480 });
   });
 
   it("rejects stale and repeated activation", async () => {

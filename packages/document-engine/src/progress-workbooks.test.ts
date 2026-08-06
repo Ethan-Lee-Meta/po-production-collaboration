@@ -43,6 +43,16 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
       updatedByName: null,
       value: 0,
     },
+    {
+      fieldKey: "front_odd_knitting_factory",
+      manuallyCompleted: false,
+      numericValue: null,
+      stageKey: "front_finishing",
+      state: "complete",
+      updatedAt: "2026-08-01T08:00:00Z",
+      updatedByName: "彭加伟",
+      value: "东莞织片一厂",
+    },
   ],
   freightMethodOriginal: "Sea",
   freightMethodZh: "海运",
@@ -90,13 +100,16 @@ describe("progress workbooks", () => {
     expect(workbook.worksheets.map(({ name }) => name)).toEqual(["表一"]);
     const sheet = workbook.getWorksheet("表一");
     if (!sheet) throw new Error("Expected internal progress sheet");
-    expect(sheet.columnCount).toBe(53);
+    expect(sheet.columnCount).toBe(58);
     expect(sheet.rowCount).toBe(4);
     expect(sheet.getCell("AD1").text).toBe("特殊工序");
     expect(sheet.getCell("A2").text).toBe("营业-Jeven");
     expect(sheet.getCell("A3").text).toBe("图片");
     expect(sheet.getCell("B4").text).toBe("K1");
     expect(sheet.getCell("J4").text).toBe("");
+    expect(sheet.getCell("BB3").text).toBe("织片工厂名");
+    expect(sheet.getCell("BB4").text).toBe("东莞织片一厂");
+    expect(sheet.getCell("BF3").text).toBe("洗水工厂名");
     expect(sheet.views[0]).toMatchObject({
       activeCell: "G4",
       state: "frozen",
