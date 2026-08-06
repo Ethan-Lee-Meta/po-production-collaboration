@@ -14,7 +14,11 @@ describe("web progress access scope", () => {
     expect(progressScopeForRoles(["front_finishing"])).toBe("mine");
   });
 
-  it("explains read-only and assigned-task ranges", () => {
+  it("explains administrator, read-only, and assigned-task ranges", () => {
+    expect(progressScopeNotice(["administrator"])).toMatchObject({
+      kind: "admin",
+      title: "管理员范围：全部生产进度",
+    });
     expect(progressScopeNotice(["viewer"])).toMatchObject({
       kind: "readonly",
       title: "只读范围：全部生产进度",
