@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import { businessDocumentTemplateKeySchema } from "./business-documents.js";
+import { workflowTaskBucketSchema } from "./progress.js";
+import { purchaseOrderStateSchema } from "./purchase-orders.js";
 
 export const documentScopeSchema = z.enum(["single", "multi"]);
 export const documentCustomerPolicySchema = z.enum(["single", "mixed"]);
@@ -42,6 +44,28 @@ export const createGenerationBatchSchema = z.object({
 
 export type CreateGenerationBatch = z.infer<typeof createGenerationBatchSchema>;
 export type DocumentTemplateKey = z.infer<typeof documentTemplateKeySchema>;
+
+export const progressExportFiltersSchema = z.object({
+  bucket: workflowTaskBucketSchema.default("all"),
+  customerId: z.uuid().optional(),
+  purchaseOrderState: purchaseOrderStateSchema.optional(),
+  exFactoryDateFrom: z.iso.date().optional(),
+  exFactoryDateTo: z.iso.date().optional(),
+  keyword: z.string().trim().min(1).max(200).optional(),
+});
+
+export type ProgressExportFilters = z.infer<
+  typeof progressExportFiltersSchema
+>;
+
+export const createFilteredProgressGenerationSchema = z.object({
+  templateKey: z.literal("internal-progress-v1"),
+  filters: progressExportFiltersSchema,
+});
+
+export type CreateFilteredProgressGeneration = z.infer<
+  typeof createFilteredProgressGenerationSchema
+>;
 
 export const generationStateSchema = z.enum([
   "validating",
