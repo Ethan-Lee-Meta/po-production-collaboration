@@ -1,0 +1,683 @@
+name: Finalize phase 3 file center filtered export
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/finalize-phase3-file-center-filter-export.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-file-center-filter-export-final
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Implement file center all-filtered export
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def insert_once(text: str, marker: str, addition: str, label: str) -> str:
+              if addition.strip() in text:
+                  return text
+              position = text.find(marker)
+              if position < 0:
+                  raise SystemExit(f"{label}: marker not found")
+              return text[:position] + addition + text[position:]
+
+          def replace_once(text: str, old: str, new: str, label: str) -> str:
+              count = text.count(old)
+              if count != 1:
+                  raise SystemExit(f"{label}: expected one match, found {count}")
+              return text.replace(old, new, 1)
+
+          # Purchase-order repository: resolve the entire filtered result set.
+          path = Path("packages/database/src/repositories/purchase-order-repository.ts")
+          text = path.read_text(encoding="utf-8")
+          selection_type = '''export type PurchaseOrderSelectionFilters = Omit<
+            PurchaseOrderFilters,
+            "cursor" | "limit"
+          >;
+
+          '''
+          text = insert_once(
+              text,
+              "export class PurchaseOrderRepository {",
+              selection_type,
+              "purchase-order selection filter type",
+          )
+          resolver = '''  async resolveIds(
+            filters: PurchaseOrderSelectionFilters,
+          ): Promise<string[]> {
+            const normalized: PurchaseOrderFilters = { ...filters, limit: 1 };
+            const conditions = purchaseOrderConditions(normalized, false);
+            const rows = await this.database
+              .select({ id: purchaseOrders.id })
+              .from(purchaseOrders)
+              .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
+              .where(conditions.length > 0 ? and(...conditions) : undefined)
+              .orderBy(desc(purchaseOrders.updatedAt), desc(purchaseOrders.id));
+            return rows.map(({ id }) => id);
+          }
+
+          '''
+          text = insert_once(
+              text,
+              "  async create(",
+              resolver,
+              "purchase-order filtered ID resolver",
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Document API route: accept all-filtered requests for table 1, table 2 and ZIP.
+          path = Path("apps/api/src/routes/documents.ts")
+          text = path.read_text(encoding="utf-8")
+          if "type PurchaseOrderRepository" not in text:
+              text = replace_once(
+                  text,
+                  "  DocumentTemplateNotFoundError,\n  type WorkflowRepository,",
+                  "  DocumentTemplateNotFoundError,\n  type PurchaseOrderRepository,\n  type WorkflowRepository,",
+                  "document route PurchaseOrderRepository import",
+              )
+          if "purchaseOrderRepository: PurchaseOrderRepository;" not in text:
+              text = insert_once(
+                  text,
+                  "  repository: DocumentRepository;",
+                  "  purchaseOrderRepository: PurchaseOrderRepository;\n",
+                  "document route PurchaseOrderRepository option",
+              )
+          schema = '''const purchaseOrderFilteredGenerationSchema = z.object({
+            templateKey: z.enum([
+              "internal-progress-v1",
+              "customer-progress-v1",
+              "source-archive-v1",
+            ]),
+            filters: z
+              .object({
+                customerId: z.uuid().optional(),
+                state: z
+                  .enum([
+                    "draft",
+                    "review",
+                    "active",
+                    "completed",
+                    "cancelled",
+                  ])
+                  .optional(),
+                orderDateFrom: z.iso.date().optional(),
+                orderDateTo: z.iso.date().optional(),
+                exFactoryDateFrom: z.iso.date().optional(),
+                exFactoryDateTo: z.iso.date().optional(),
+                keyword: z.string().trim().min(1).max(120).optional(),
+                testOnly: z.boolean().optional(),
+              })
+              .default({}),
+          });
+
+          '''
+          text = insert_once(
+              text,
+              "const idParamsSchema = {",
+              schema,
+              "file-center filtered generation schema",
+          )
+          endpoint = '''  app.post(
+            "/from-purchase-order-filter",
+            { preHandler: writeGuards },
+            async (request, reply) => {
+              const input = parse(
+                purchaseOrderFilteredGenerationSchema,
+                request.body,
+              );
+              const purchaseOrderIds =
+                await options.purchaseOrderRepository.resolveIds(input.filters);
+              if (purchaseOrderIds.length === 0) {
+                throw applicationError(
+                  "DOCUMENT_SELECTION_INVALID",
+                  "当前筛选条件没有可生成文件的 PO。",
+                  400,
+                );
+              }
+              try {
+                const batch = await options.repository.createGenerationBatch(
+                  {
+                    templateKey: input.templateKey,
+                    purchaseOrderIds,
+                    filters: {
+                      ...input.filters,
+                      selectionMode: "all-filtered",
+                      source: "file-center",
+                      resolvedPurchaseOrderCount: purchaseOrderIds.length,
+                    },
+                  },
+                  actor(request),
+                );
+                if (!batch) {
+                  throw new Error("Generation batch could not be loaded");
+                }
+                return reply.code(202).send(publicBatch(batch));
+              } catch (error) {
+                mapGenerationError(error);
+              }
+            },
+          );
+
+          '''
+          text = insert_once(
+              text,
+              '  app.post(\n    "/comments/import",',
+              endpoint,
+              "file-center filtered generation endpoint",
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Wire the repository into the API application.
+          path = Path("apps/api/src/app.ts")
+          text = path.read_text(encoding="utf-8")
+          registration = '''        purchaseOrderRepository: new PurchaseOrderRepository(
+            options.databaseConnection.db,
+          ),
+          '''
+          if "purchaseOrderRepository: new PurchaseOrderRepository(" not in text:
+              document_route = text.index("documentRoutes(app")
+              repository_position = text.index(
+                  "        repository: new DocumentRepository(options.databaseConnection.db),",
+                  document_route,
+              )
+              text = (
+                  text[:repository_position]
+                  + registration
+                  + text[repository_position:]
+              )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Web API client.
+          path = Path("apps/web/src/api.ts")
+          text = path.read_text(encoding="utf-8")
+          client_method = '''  generateDocumentFromPurchaseOrderFilter: (
+            templateKey:
+              | "internal-progress-v1"
+              | "customer-progress-v1"
+              | "source-archive-v1",
+            filters: Record<string, unknown>,
+          ) =>
+            request<GenerationBatch>(
+              "/documents/from-purchase-order-filter",
+              json("POST", { filters, templateKey }),
+            ),
+          '''
+          text = insert_once(
+              text,
+              "  documentDataSelection:",
+              client_method,
+              "file-center filtered generation client",
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # File-center UI selection mode and queueing behavior.
+          path = Path("apps/web/src/main.ts")
+          text = path.read_text(encoding="utf-8")
+          globals_block = '''let documentGenerationSelectionMode:
+            | "selected"
+            | "all-filtered" = "selected";
+          let documentGenerationFilters: Record<string, unknown> = {};
+          let documentFilteredPurchaseOrderCount = 0;
+
+          '''
+          text = insert_once(
+              text,
+              "function selectedDocumentPurchaseOrders(): PurchaseOrder[] {",
+              globals_block,
+              "file-center generation selection state",
+          )
+
+          summary_start = text.index("function updateDocumentSelectionSummary(): void {")
+          summary_end = text.index("\n}\n\nfunction bindDocumentSelection", summary_start) + 2
+          summary_function = '''function updateDocumentSelectionSummary(): void {
+            const selected = selectedDocumentPurchaseOrders();
+            const quantity = selected.reduce(
+              (sum, po) => sum + po.orderedQuantity,
+              0,
+            );
+            const summary = document.querySelector<HTMLElement>(
+              "#selection-summary",
+            );
+            if (summary) {
+              summary.innerHTML =
+                documentGenerationSelectionMode === "all-filtered"
+                  ? `<b>将生成全部筛选结果 ${documentFilteredPurchaseOrderCount} 张 PO</b><span>当前已加载 ${state.purchaseOrders.length} 张仅用于预览；逐项勾选不会限制全部筛选导出。</span>`
+                  : `<b>已勾选 ${selected.length} / ${state.purchaseOrders.length} 张 PO</b><span>合计 ${formatQuantity(quantity)} 件，涉及 ${new Set(selected.map((po) => po.customerId)).size} 个客户。</span>`;
+            }
+            const selectAll = document.querySelector<HTMLInputElement>(
+              "[data-action=select-all-documents]",
+            );
+            if (selectAll) {
+              selectAll.checked =
+                selected.length > 0 &&
+                selected.length === state.purchaseOrders.length;
+              selectAll.indeterminate =
+                selected.length > 0 &&
+                selected.length < state.purchaseOrders.length;
+              selectAll.disabled =
+                documentGenerationSelectionMode === "all-filtered";
+            }
+          }'''
+          text = text[:summary_start] + summary_function + text[summary_end:]
+
+          bind_start = text.index("function bindDocumentSelection(): void {")
+          bind_end = text.index("\n}\n\nasync function renderDocuments", bind_start) + 2
+          bind_function = '''function bindDocumentSelection(): void {
+            document
+              .querySelectorAll<HTMLInputElement>(
+                "[data-action=document-selection-mode]",
+              )
+              .forEach((input) => {
+                input.addEventListener("change", () => {
+                  if (!input.checked) return;
+                  documentGenerationSelectionMode =
+                    input.value === "all-filtered"
+                      ? "all-filtered"
+                      : "selected";
+                  updateDocumentSelectionSummary();
+                });
+              });
+            document
+              .querySelector<HTMLInputElement>(
+                "[data-action=select-all-documents]",
+              )
+              ?.addEventListener("change", (event) => {
+                const checked = (event.currentTarget as HTMLInputElement)
+                  .checked;
+                state.selectedDocumentPurchaseOrderIds = checked
+                  ? new Set(state.purchaseOrders.map(({ id }) => id))
+                  : new Set();
+                document
+                  .querySelectorAll<HTMLInputElement>("[data-document-po-id]")
+                  .forEach((input) => {
+                    input.checked = checked;
+                  });
+                updateDocumentSelectionSummary();
+              });
+            document
+              .querySelectorAll<HTMLInputElement>("[data-document-po-id]")
+              .forEach((input) => {
+                input.addEventListener("change", () => {
+                  const id = input.dataset.documentPoId;
+                  if (!id) return;
+                  if (input.checked) {
+                    state.selectedDocumentPurchaseOrderIds.add(id);
+                  } else {
+                    state.selectedDocumentPurchaseOrderIds.delete(id);
+                  }
+                  updateDocumentSelectionSummary();
+                });
+              });
+          }'''
+          text = text[:bind_start] + bind_function + text[bind_end:]
+
+          reset_marker = '''  state.selectedDocumentPurchaseOrderIds = new Set();
+            let documentPoNextCursor: string | null = null;'''
+          reset_replacement = '''  state.selectedDocumentPurchaseOrderIds = new Set();
+            documentGenerationSelectionMode = "selected";
+            documentGenerationFilters = {};
+            documentFilteredPurchaseOrderCount = 0;
+            let documentPoNextCursor: string | null = null;'''
+          text = replace_once(
+              text,
+              reset_marker,
+              reset_replacement,
+              "file-center selection state reset",
+          )
+
+          count_marker = '''      documentPoTotalCount = Math.max(
+                response.totalCount ?? state.purchaseOrders.length,
+                state.purchaseOrders.length,
+              );
+              renderDocumentPurchaseOrders();'''
+          count_replacement = '''      documentPoTotalCount = Math.max(
+                response.totalCount ?? state.purchaseOrders.length,
+                state.purchaseOrders.length,
+              );
+              documentFilteredPurchaseOrderCount = documentPoTotalCount;
+              renderDocumentPurchaseOrders();'''
+          text = replace_once(
+              text,
+              count_marker,
+              count_replacement,
+              "file-center filtered result count",
+          )
+
+          selection_line = '''    selection.innerHTML = `${documentSelectionList(state.purchaseOrders)}<div class="filter-actions"><small>已加载 ${state.purchaseOrders.length} / 共 ${documentPoTotalCount} 张 PO${documentPoNextCursor ? "，还有更多筛选结果" : "，已全部加载"}</small>${loadMore}</div>`;'''
+          selection_markup = '''    selection.innerHTML = `${documentSelectionList(state.purchaseOrders)}<div class="document-selection-mode"><label><input type="radio" name="documentSelectionMode" value="selected" data-action="document-selection-mode" ${documentGenerationSelectionMode === "selected" ? "checked" : ""} /><span><b>当前已勾选</b><small>只生成已加载并勾选的 PO</small></span></label><label><input type="radio" name="documentSelectionMode" value="all-filtered" data-action="document-selection-mode" ${documentGenerationSelectionMode === "all-filtered" ? "checked" : ""} ${documentPoTotalCount > 0 ? "" : "disabled"} /><span><b>全部筛选结果</b><small>由服务器生成全部 ${documentPoTotalCount} 张，不必逐页加载</small></span></label></div><div class="filter-actions"><small>已加载 ${state.purchaseOrders.length} / 共 ${documentPoTotalCount} 张 PO${documentPoNextCursor ? "，还有更多筛选结果" : "，已全部加载"}</small>${loadMore}</div>`;'''
+          text = replace_once(
+              text,
+              selection_line,
+              selection_markup,
+              "file-center selection mode markup",
+          )
+
+          filter_marker = '''      documentPoQuery = {
+                customerId,
+                state: stateValue,
+                [`${dateType}From`]: from,
+                [`${dateType}To`]: to,
+                keyword,
+                limit: 100,
+              };'''
+          filter_replacement = '''      documentGenerationFilters = {
+                customerId: customerId || undefined,
+                state: stateValue || undefined,
+                [`${dateType}From`]: from || undefined,
+                [`${dateType}To`]: to || undefined,
+                keyword: keyword || undefined,
+              };
+              documentPoQuery = {
+                ...documentGenerationFilters,
+                limit: 100,
+              };
+              documentGenerationSelectionMode = "selected";'''
+          text = replace_once(
+              text,
+              filter_marker,
+              filter_replacement,
+              "file-center submitted filters",
+          )
+
+          queue_start = text.index(
+              "async function queueSelectedDocument(\n  template: DocumentTemplateKey,\n): Promise<void> {"
+          )
+          queue_end = text.index("\n}\n\nfunction showPreflightProblems", queue_start) + 2
+          queue_function = '''async function queueSelectedDocument(
+            template: DocumentTemplateKey,
+          ): Promise<void> {
+            const selected = selectedDocumentPurchaseOrders();
+            try {
+              const allFilteredTemplates = [
+                "internal-progress-v1",
+                "customer-progress-v1",
+                "source-archive-v1",
+              ] as const;
+              const batch =
+                documentGenerationSelectionMode === "all-filtered"
+                  ? allFilteredTemplates.includes(
+                      template as (typeof allFilteredTemplates)[number],
+                    )
+                    ? await api.generateDocumentFromPurchaseOrderFilter(
+                        template as (typeof allFilteredTemplates)[number],
+                        documentGenerationFilters,
+                      )
+                    : (() => {
+                        throw new Error(
+                          "该文件类型需要逐张补充资料，请切换为“当前已勾选”。",
+                        );
+                      })()
+                  : await api.generateDocument(
+                      template,
+                      selected.map(({ id }) => id),
+                      state.documentFilters,
+                    );
+              const purchaseOrderCount =
+                batch.validationResult.purchaseOrderCount ??
+                (documentGenerationSelectionMode === "all-filtered"
+                  ? documentFilteredPurchaseOrderCount
+                  : selected.length);
+              toast(
+                `已提交 ${purchaseOrderCount} 张 PO，正在生成 ${template === "source-archive-v1" ? "1 个 ZIP" : "1 个 XLSX"}。`,
+              );
+              await refreshGenerationHistory();
+              await waitForGeneration(batch);
+            } catch (error) {
+              toast(errorMessage(error), "error");
+            }
+          }'''
+          text = text[:queue_start] + queue_function + text[queue_end:]
+
+          prepare_start = text.index(
+              "async function prepareSelectedDocument(\n  template: DocumentTemplateKey,\n): Promise<void> {"
+          )
+          selected_position = text.index(
+              "  const selected = selectedDocumentPurchaseOrders();",
+              prepare_start,
+          )
+          prepare_guard = '''  if (documentGenerationSelectionMode === "all-filtered") {
+            if (documentFilteredPurchaseOrderCount === 0) {
+              toast("请先筛选出需要生成文件的 PO。", "error");
+              return;
+            }
+            if (
+              ![
+                "internal-progress-v1",
+                "customer-progress-v1",
+                "source-archive-v1",
+              ].includes(template)
+            ) {
+              toast(
+                "该文件类型需要逐张补充资料，请切换为“当前已勾选”。",
+                "error",
+              );
+              return;
+            }
+            await queueSelectedDocument(template);
+            return;
+          }
+          '''
+          text = (
+              text[:selected_position]
+              + prepare_guard
+              + text[selected_position:]
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Styles for the explicit selection mode.
+          path = Path("apps/web/src/styles.css")
+          text = path.read_text(encoding="utf-8")
+          styles = '''
+
+          .document-selection-mode {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin: 12px 0;
+          }
+
+          .document-selection-mode label {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            padding: 12px;
+            border: 1px solid var(--line, #d7d3c8);
+            background: #fffdf8;
+            cursor: pointer;
+          }
+
+          .document-selection-mode span {
+            display: grid;
+            gap: 3px;
+          }
+
+          .document-selection-mode small {
+            color: var(--muted, #687471);
+          }
+
+          .document-selection-mode input:disabled + span {
+            opacity: 0.55;
+          }
+
+          @media (max-width: 720px) {
+            .document-selection-mode {
+              grid-template-columns: 1fr;
+            }
+          }
+          '''
+          if ".document-selection-mode {" not in text:
+              text += styles
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Integration coverage for all-filtered selection and empty results.
+          path = Path("apps/api/src/documents.integration.test.ts")
+          text = path.read_text(encoding="utf-8")
+          test_case = '''  it("resolves every file-center filtered PO before creating a generation batch", async () => {
+            const firstId = await createAndActivateProgressPurchaseOrder(
+              "CENTER-FILTER-1",
+              "2026-11-01",
+            );
+            const secondId = await createAndActivateProgressPurchaseOrder(
+              "CENTER-FILTER-2",
+              "2026-11-02",
+            );
+            await createAndActivateProgressPurchaseOrder(
+              "CENTER-OTHER-1",
+              "2026-11-03",
+            );
+
+            const queued = await app.inject({
+              method: "POST",
+              url: "/api/v1/documents/from-purchase-order-filter",
+              headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+              payload: {
+                templateKey: "internal-progress-v1",
+                filters: { keyword: "CENTER-FILTER" },
+              },
+            });
+            expect(queued.statusCode).toBe(202);
+            expect(queued.json()).toMatchObject({
+              state: "queued",
+              templateKey: "internal-progress-v1",
+              validationResult: { purchaseOrderCount: 2 },
+              filters: {
+                keyword: "CENTER-FILTER",
+                resolvedPurchaseOrderCount: 2,
+                selectionMode: "all-filtered",
+                source: "file-center",
+              },
+            });
+
+            const repository = new DocumentRepository(connection.db);
+            const generation = await repository.loadGeneration(
+              queued.json().id as string,
+            );
+            expect(
+              generation.purchaseOrders.map(({ id }) => id).sort(),
+            ).toEqual([firstId, secondId].sort());
+
+            const empty = await app.inject({
+              method: "POST",
+              url: "/api/v1/documents/from-purchase-order-filter",
+              headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+              payload: {
+                templateKey: "source-archive-v1",
+                filters: { keyword: "NO-CENTER-PO" },
+              },
+            });
+            expect(empty.statusCode).toBe(400);
+          });
+
+          '''
+          text = insert_once(
+              text,
+              '  it("freezes PO data, generates XLSX, and downloads the completed file", async () => {',
+              test_case,
+              "file-center filtered generation integration test",
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+
+          # Update implementation plan without depending on an exact status paragraph.
+          path = Path("docs/phase-3-pagination-and-export-plan.md")
+          text = path.read_text(encoding="utf-8")
+          text = text.replace(
+              "下一批次推进文件中心按全部筛选结果生成表一、表二和原始 PO ZIP。",
+              "文件中心已支持在“当前已勾选”和“全部筛选结果”之间明确切换；下一批次推进总览后端聚合和大数据量回归。",
+          )
+          text = text.replace(
+              "- [ ] 明确区分“选择当前已加载”“选择当前页”“选择全部筛选结果”。",
+              "- [x] 文件中心明确区分“当前已勾选”和“全部筛选结果”；全部筛选结果由服务端解析，不要求逐页加载。",
+          )
+          text = text.replace(
+              "- [ ] 文件中心支持按全部筛选结果生成表一、表二和原始 PO ZIP。",
+              "- [x] 文件中心支持按全部筛选结果生成表一、表二和原始 PO ZIP。",
+          )
+          text = text.replace(
+              "- [x] 完整进度导出在服务端重新执行人员范围、权限与筛选查询，并将筛选条件和解析数量写入生成批次。",
+              "- [x] 完整进度和文件中心全量导出均在服务端重新执行权限与筛选查询，并将筛选条件和解析数量写入生成批次。",
+          )
+          text = text.replace(
+              "- [x] 完整进度导出返回实际解析的 PO 数量，页面提示与生成批次一致。",
+              "- [x] 完整进度和文件中心导出均返回实际解析的 PO 数量及文件类型，页面提示与生成批次一致。",
+          )
+          path.write_text(text, encoding="utf-8", newline="")
+          PY
+
+      - name: Remove temporary implementation workflows
+        run: |
+          rm -f \
+            .github/workflows/apply-phase3-file-center-filter-export.yml \
+            .github/workflows/apply-phase3-file-center-filter-export-v2.yml \
+            .github/workflows/apply-phase3-file-center-filter-export-v3.yml \
+            .github/workflows/apply-phase3-file-center-filter-export-v4.yml \
+            .github/workflows/apply-phase3-file-center-filter-export-v5.yml \
+            .github/workflows/finalize-phase3-file-center-filter-export.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            packages/database/src/repositories/purchase-order-repository.ts \
+            apps/api/src/routes/documents.ts \
+            apps/api/src/app.ts \
+            apps/api/src/documents.integration.test.ts \
+            apps/web/src/api.ts \
+            apps/web/src/main.ts \
+            apps/web/src/styles.css
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish file-center all-filtered export
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: export all filtered file center results"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
