@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+
 import type {
   ClaimedJob,
   ImportRepository,
@@ -7,6 +9,8 @@ import type { SourceFileStorage } from "@po-flow/file-storage";
 import type { ParserRegistry } from "@po-flow/po-parsers";
 
 import type { JobHandler } from "../queue/worker.js";
+
+const MAX_STYLE_IMAGE_BYTES = 8 * 1_024 * 1_024;
 
 function sourceFileId(job: ClaimedJob): string {
   const value = job.payload.sourceFileId;
@@ -40,6 +44,35 @@ export class ParseSourceFileHandler implements JobHandler {
       open: () => this.storage.open(sourceFile.storageKey),
     });
     const drafts = await this.translations.translateDrafts(result.drafts);
+    const styleImages: Array<Record<string, unknown>> = [];
+    const issues = [...result.issues];
+    for (const image of result.styleImages) {
+      try {
+        const stored = await this.storage.storeStyleImage({
+          stream: Readable.from(image.data),
+          originalName: image.originalName,
+          declaredMediaType: image.mediaType,
+          maxBytes: MAX_STYLE_IMAGE_BYTES,
+        });
+        styleImages.push({
+          draftKey: image.draftKey,
+          mediaType: stored.mediaType,
+          originalName: stored.originalName,
+          provenance: image.provenance,
+          sha256: stored.sha256,
+          sizeBytes: stored.sizeBytes,
+          storageKey: stored.storageKey,
+        });
+      } catch {
+        issues.push({
+          code: "STYLE_IMAGE_STORE_FAILED",
+          draftKey: image.draftKey,
+          fieldKey: "image",
+          message: "已识别到款式图片，但图片内容未通过安全校验，请人工上传确认。",
+          severity: "review",
+        });
+      }
+    }
     const customerCodes = [
       ...new Set(drafts.map((draft) => draft.customerCode)),
     ];
@@ -52,17 +85,19 @@ export class ParseSourceFileHandler implements JobHandler {
       metadata: {
         detection: result.detection,
         fields: result.fields,
-        issues: result.issues,
+        issues,
         drafts,
+        styleImages,
       },
     });
     return {
-      issueCount: result.issues.length,
+      issueCount: issues.length,
       purchaseOrderCount: drafts.length,
       parserKey: result.parserKey,
       parserVersion: result.parserVersion,
       sourceFileId: id,
       state: "review",
+      styleImageCount: styleImages.length,
     };
   }
 
