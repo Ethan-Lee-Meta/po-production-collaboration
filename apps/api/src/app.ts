@@ -122,6 +122,8 @@ export async function buildApp(
     const recordListPaginationRepository = new RecordListPaginationRepository(
       options.databaseConnection.db,
     );
+    const workflowTaskPaginationRepository =
+      new WorkflowTaskPaginationRepository(options.databaseConnection.db);
     const authService = new AuthService(
       identityRepository,
       options.config.sessionTtlHours,
@@ -167,9 +169,7 @@ export async function buildApp(
       guards: authGuards,
       identityRepository,
       progressRepository: new ProgressRepository(options.databaseConnection.db),
-      taskPaginationRepository: new WorkflowTaskPaginationRepository(
-        options.databaseConnection.db,
-      ),
+      taskPaginationRepository: workflowTaskPaginationRepository,
       workflowRepository: new WorkflowRepository(options.databaseConnection.db),
     });
     await app.register(documentDataRoutes, {
@@ -202,6 +202,7 @@ export async function buildApp(
         paginationRepository: recordListPaginationRepository,
         repository: new DocumentRepository(options.databaseConnection.db),
         storage: options.fileStorage,
+        taskPaginationRepository: workflowTaskPaginationRepository,
       });
     }
   }
