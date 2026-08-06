@@ -59,6 +59,8 @@ function imageReference(value: unknown): StyleImageReference | null {
     : null;
 }
 
+const workflowImageFieldKey = "image";
+
 const publicSelection = {
   id: styleImages.id,
   purchaseOrderId: styleImages.purchaseOrderId,
@@ -115,7 +117,7 @@ export class StyleImageRepository {
         .where(
           and(
             eq(statusValues.workflowSnapshotId, task.workflowSnapshotId),
-            eq(statusValues.fieldKey, "style_image"),
+            eq(statusValues.fieldKey, workflowImageFieldKey),
           ),
         )
         .for("update")
@@ -178,7 +180,7 @@ export class StyleImageRepository {
         purchaseOrderId: purchaseOrder.id,
         statusValueId: current.id,
         stageKey: task.stageKey,
-        fieldKey: "style_image",
+        fieldKey: workflowImageFieldKey,
         eventType: previous ? "image_replaced" : "image_uploaded",
         oldValue: previous,
         newValue: reference,
@@ -259,7 +261,7 @@ export class StyleImageRepository {
         .where(
           and(
             eq(statusValues.purchaseOrderId, purchaseOrderId),
-            eq(statusValues.fieldKey, "style_image"),
+            eq(statusValues.fieldKey, workflowImageFieldKey),
           ),
         )
         .limit(1),
