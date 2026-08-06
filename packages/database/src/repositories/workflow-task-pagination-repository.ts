@@ -22,10 +22,7 @@ import type { Database } from "../client.js";
 import { customers } from "../schema/customers.js";
 import { users } from "../schema/identity.js";
 import { purchaseOrders } from "../schema/purchase-orders.js";
-import {
-  purchaseOrderStageTasks,
-  statusValues,
-} from "../schema/workflow.js";
+import { purchaseOrderStageTasks, statusValues } from "../schema/workflow.js";
 import type { WorkflowTaskFilters } from "./workflow-repository.js";
 
 export interface WorkflowTaskPageCursor {
