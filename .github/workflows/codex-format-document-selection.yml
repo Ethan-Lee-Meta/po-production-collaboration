@@ -1,0 +1,40 @@
+name: Apply document selection format fixes
+
+on:
+  push:
+    branches:
+      - codex/document-selection-semantics-phase-3-batch-9
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: >-
+      github.actor == 'Ethan-Lee-Meta' &&
+      !contains(github.event.head_commit.message, 'codex: format document selection')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source branch
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: codex/document-selection-semantics-phase-3-batch-9
+
+      - name: Apply deterministic format fixes
+        run: node tools/codex-format-document-selection.mjs
+
+      - name: Remove one-time format files
+        run: |
+          rm .github/workflows/codex-format-document-selection.yml
+          rm tools/codex-format-document-selection.mjs
+
+      - name: Commit formatted sources
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/src/main.ts apps/web/src/document-selection.ts
+          git add -u .github/workflows/codex-format-document-selection.yml tools/codex-format-document-selection.mjs
+          git commit -m "codex: format document selection"
+          git push origin HEAD:codex/document-selection-semantics-phase-3-batch-9
