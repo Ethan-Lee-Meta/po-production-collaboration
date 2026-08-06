@@ -4,6 +4,7 @@ import ExcelJS from "exceljs";
 import type {
   DocumentFieldSnapshot,
   DocumentPurchaseOrderSnapshot,
+  DocumentStyleImageSnapshot,
   DocumentTaskSnapshot,
   GeneratedWorkbook,
   GenerateProgressWorkbookInput,
@@ -55,6 +56,9 @@ const CUSTOMER_COLUMN_WIDTHS = [
   12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 22,
   16.125, 12, 12.5, 12.375, 20, 15.125,
 ] as const;
+
+const STYLE_IMAGE_WIDTH = 64;
+const STYLE_IMAGE_HEIGHT = 64;
 
 type V3FactoryFieldKey = (typeof V3_FACTORY_FIELD_KEYS)[number];
 
@@ -127,6 +131,7 @@ function workbookFieldValue(
     return field.numericValue;
   }
   if (typeof field.value === "string") return nonEmptyText(field.value);
+  if (field.fieldKey === "image") return "";
   return JSON.stringify(field.value);
 }
 
@@ -141,7 +146,7 @@ function baseFieldValue(
     freight_method: nonEmptyText(
       purchaseOrder.freightMethodOriginal ?? purchaseOrder.freightMethodZh,
     ),
-    image: nonEmptyText(purchaseOrder.extraData.image),
+    image: "",
     item_number: nonEmptyText(purchaseOrder.customerStyle),
     order_quantity: purchaseOrder.orderedQuantity,
     order_received_at: nonEmptyText(purchaseOrder.orderDate),
@@ -154,6 +159,7 @@ function internalFieldValue(
   purchaseOrder: DocumentPurchaseOrderSnapshot,
   fieldKey: string,
 ): string | number {
+  if (fieldKey === "image") return "";
   const recorded = workbookFieldValue(fieldMap(purchaseOrder).get(fieldKey));
   if (recorded !== "") return recorded;
   return baseFieldValue(purchaseOrder, fieldKey);
@@ -214,7 +220,7 @@ function customerRowValues(
 ): (string | number)[] {
   const current = meaningfulCurrentTask(purchaseOrder.tasks);
   return [
-    nonEmptyText(purchaseOrder.extraData.image),
+    "",
     purchaseOrder.batchNumber,
     purchaseOrder.poNumber,
     purchaseOrder.customerStyle,
@@ -268,6 +274,33 @@ function styleDataCell(cell: ExcelJS.Cell, leftAligned = false): void {
     wrapText: leftAligned,
   };
   cell.border = THIN_BLACK_BORDER;
+}
+
+function imageExtension(
+  image: DocumentStyleImageSnapshot,
+): "jpeg" | "png" | "webp" {
+  if (image.mediaType === "image/jpeg") return "jpeg";
+  if (image.mediaType === "image/webp") return "webp";
+  return "png";
+}
+
+function addStyleImage(
+  workbook: ExcelJS.Workbook,
+  sheet: ExcelJS.Worksheet,
+  rowNumber: number,
+  columnNumber: number,
+  image: DocumentStyleImageSnapshot | undefined,
+): void {
+  if (!image) return;
+  const imageId = workbook.addImage({
+    buffer: image.data,
+    extension: imageExtension(image),
+  } as unknown as Parameters<ExcelJS.Workbook["addImage"]>[0]);
+  sheet.addImage(imageId, {
+    editAs: "oneCell",
+    ext: { height: STYLE_IMAGE_HEIGHT, width: STYLE_IMAGE_WIDTH },
+    tl: { col: columnNumber - 0.92, row: rowNumber - 0.92 },
+  });
 }
 
 function addInternalProgress(
@@ -336,14 +369,22 @@ function addInternalProgress(
     sheet.getColumn(column).width = INTERNAL_COLUMN_WIDTHS[column - 1] ?? 10;
   }
 
+  const imageColumn = V3_FIELDS.findIndex(({ key }) => key === "image") + 1;
   for (const purchaseOrder of input.purchaseOrders) {
     const row = sheet.addRow(
       V3_FIELDS.map((field) => internalFieldValue(purchaseOrder, field.key)),
     );
-    row.height = 27;
+    row.height = purchaseOrder.styleImage ? 60 : 27;
     for (let column = 1; column <= V3_FIELDS.length; column += 1) {
       styleDataCell(row.getCell(column));
     }
+    addStyleImage(
+      workbook,
+      sheet,
+      row.number,
+      imageColumn,
+      purchaseOrder.styleImage,
+    );
   }
 }
 
@@ -412,6 +453,7 @@ function addCustomerProgress(
     for (let column = 1; column <= CUSTOMER_HEADERS.length; column += 1) {
       styleDataCell(row.getCell(column), [9, 10, 11, 15, 16].includes(column));
     }
+    addStyleImage(workbook, sheet, row.number, 1, purchaseOrder.styleImage);
   }
 
   CUSTOMER_COLUMN_WIDTHS.forEach((width, index) => {

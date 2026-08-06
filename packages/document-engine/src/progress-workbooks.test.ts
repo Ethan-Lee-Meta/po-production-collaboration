@@ -5,6 +5,11 @@ import type { DocumentPurchaseOrderSnapshot } from "./contracts.js";
 import { parseCustomerCommentsWorkbook } from "./customer-comments.js";
 import { generateProgressWorkbook } from "./progress-workbooks.js";
 
+const onePixelPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64",
+);
+
 const purchaseOrder: DocumentPurchaseOrderSnapshot = {
   batchNumber: "K1",
   colorOriginal: "navy",
@@ -116,6 +121,15 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
   updatedAt: "2026-08-01T00:00:00Z",
 };
 
+const purchaseOrderWithImage: DocumentPurchaseOrderSnapshot = {
+  ...purchaseOrder,
+  styleImage: {
+    data: onePixelPng,
+    mediaType: "image/png",
+    originalName: "manual-style.png",
+  },
+};
+
 const factorylessPurchaseOrder: DocumentPurchaseOrderSnapshot = {
   ...purchaseOrder,
   batchNumber: "K2",
@@ -129,11 +143,11 @@ const factorylessPurchaseOrder: DocumentPurchaseOrderSnapshot = {
 };
 
 describe("progress workbooks", () => {
-  it("matches the three-row V3 layout and leaves untouched fields blank", async () => {
+  it("matches the three-row V3 layout and embeds the current style image", async () => {
     const generated = await generateProgressWorkbook({
       batchId: "30000000-0000-4000-8000-000000000001",
       dataCutoffAt: "2026-08-02T00:00:00Z",
-      purchaseOrders: [purchaseOrder],
+      purchaseOrders: [purchaseOrderWithImage],
       templateKey: "internal-progress-v1",
     });
     const workbook = new ExcelJS.Workbook();
@@ -147,6 +161,9 @@ describe("progress workbooks", () => {
     expect(sheet.getCell("AD1").text).toBe("特殊工序");
     expect(sheet.getCell("A2").text).toBe("营业-Jeven");
     expect(sheet.getCell("A3").text).toBe("图片");
+    expect(sheet.getCell("A4").text).toBe("");
+    expect(sheet.getRow(4).height).toBe(60);
+    expect(sheet.getImages()).toHaveLength(1);
     expect(sheet.getCell("B4").text).toBe("K1");
     expect(sheet.getCell("J4").text).toBe("");
     expect(sheet.getCell("BB3").text).toBe("织片工厂名");
@@ -169,12 +186,12 @@ describe("progress workbooks", () => {
     expect(sheet.getCell("B4").border.left?.style).toBe("thin");
   });
 
-  it("matches the customer V3 layout and round-trips hidden comment IDs", async () => {
+  it("matches the customer V3 layout, embeds only available images, and round-trips hidden comment IDs", async () => {
     const batchId = "30000000-0000-4000-8000-000000000001";
     const generated = await generateProgressWorkbook({
       batchId,
       dataCutoffAt: "2026-08-02T00:00:00Z",
-      purchaseOrders: [purchaseOrder, factorylessPurchaseOrder],
+      purchaseOrders: [purchaseOrderWithImage, factorylessPurchaseOrder],
       templateKey: "customer-progress-v1",
     });
     const workbook = new ExcelJS.Workbook();
@@ -194,6 +211,9 @@ describe("progress workbooks", () => {
       type: "pattern",
     });
     expect(sheet.getColumn(1).width).toBe(12.125);
+    expect(sheet.getCell("A2").text).toBe("");
+    expect(sheet.getCell("A3").text).toBe("");
+    expect(sheet.getImages()).toHaveLength(1);
     expect(sheet.getCell("J1").text).toBe("Factory Summary");
     expect(sheet.getCell("J2").text).toBe(
       "Knitting: 东莞织片一厂\nLinking: 东莞缝挑二厂\nWashing: 惠州洗水厂",
@@ -203,6 +223,11 @@ describe("progress workbooks", () => {
     expect(sheet.getCell("L2").text).toBe("administrator");
     expect(sheet.getCell("M2").text).toBe("PO 建档");
     expect(sheet.getCell("B2").border.left?.style).toBe("thin");
+
+    const compatibility = workbook.getWorksheet("客户进度");
+    if (!compatibility) throw new Error("Expected compatibility sheet");
+    expect(compatibility.getImages()).toHaveLength(0);
+    expect(compatibility.getCell("A2").text).toBe("");
 
     sheet.getCell("P2").value = "请更新交期";
     const updated = Buffer.from(await workbook.xlsx.writeBuffer());
@@ -215,5 +240,21 @@ describe("progress workbooks", () => {
         purchaseOrderVersion: 2,
       },
     ]);
+  });
+
+  it("keeps no-image internal rows compact and blank", async () => {
+    const generated = await generateProgressWorkbook({
+      batchId: "30000000-0000-4000-8000-000000000001",
+      dataCutoffAt: "2026-08-02T00:00:00Z",
+      purchaseOrders: [purchaseOrder],
+      templateKey: "internal-progress-v1",
+    });
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(Uint8Array.from(generated.buffer).buffer);
+    const sheet = workbook.getWorksheet("表一");
+    if (!sheet) throw new Error("Expected internal progress sheet");
+    expect(sheet.getCell("A4").text).toBe("");
+    expect(sheet.getRow(4).height).toBe(27);
+    expect(sheet.getImages()).toHaveLength(0);
   });
 });

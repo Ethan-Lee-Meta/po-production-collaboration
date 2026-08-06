@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
@@ -38,6 +38,17 @@ export interface StyleImageReference {
   sha256: string;
   sizeBytes: number;
   source: "import" | "manual";
+}
+
+export interface CurrentStyleImageFile {
+  id: string;
+  mediaType: string;
+  originalName: string;
+  purchaseOrderId: string;
+  sha256: string;
+  sizeBytes: number;
+  source: "import" | "manual";
+  storageKey: string;
 }
 
 function imageReference(value: unknown): StyleImageReference | null {
@@ -323,6 +334,61 @@ export class StyleImageRepository {
       currentImageId: imageReference(currentStatus[0]?.value)?.imageId ?? null,
       items,
     };
+  }
+
+  async findCurrentFilesForPurchaseOrders(
+    purchaseOrderIds: readonly string[],
+  ): Promise<readonly CurrentStyleImageFile[]> {
+    if (purchaseOrderIds.length === 0) return [];
+    const currentStatuses = await this.database
+      .select({
+        purchaseOrderId: statusValues.purchaseOrderId,
+        value: statusValues.value,
+      })
+      .from(statusValues)
+      .where(
+        and(
+          inArray(statusValues.purchaseOrderId, [...purchaseOrderIds]),
+          eq(statusValues.fieldKey, workflowImageFieldKey),
+        ),
+      );
+    const references = currentStatuses.flatMap((status) => {
+      const reference = imageReference(status.value);
+      return reference
+        ? [{ purchaseOrderId: status.purchaseOrderId, reference }]
+        : [];
+    });
+    if (references.length === 0) return [];
+
+    const images = await this.database
+      .select({
+        id: styleImages.id,
+        mediaType: styleImages.mediaType,
+        originalName: styleImages.originalName,
+        purchaseOrderId: styleImages.purchaseOrderId,
+        sha256: styleImages.sha256,
+        sizeBytes: styleImages.sizeBytes,
+        source: styleImages.source,
+        storageKey: styleImages.storageKey,
+      })
+      .from(styleImages)
+      .where(
+        inArray(
+          styleImages.id,
+          references.map(({ reference }) => reference.imageId),
+        ),
+      );
+    const byId = new Map(images.map((image) => [image.id, image]));
+    return references.flatMap(({ purchaseOrderId, reference }) => {
+      const image = byId.get(reference.imageId);
+      const source =
+        image?.source === "import" || image?.source === "manual"
+          ? image.source
+          : null;
+      return image && source && image.purchaseOrderId === purchaseOrderId
+        ? [{ ...image, source }]
+        : [];
+    });
   }
 
   async findById(id: string) {

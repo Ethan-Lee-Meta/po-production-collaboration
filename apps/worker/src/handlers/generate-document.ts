@@ -1,5 +1,11 @@
-import type { ClaimedJob, DocumentRepository } from "@po-flow/database";
+import type {
+  ClaimedJob,
+  CurrentStyleImageFile,
+  DocumentRepository,
+  StyleImageRepository,
+} from "@po-flow/database";
 import {
+  type DocumentPurchaseOrderSnapshot,
   generateBusinessWorkbook,
   generateProgressWorkbook,
   generateSourceArchive,
@@ -7,6 +13,13 @@ import {
 import type { SourceFileStorage } from "@po-flow/file-storage";
 
 import type { JobHandler } from "../queue/worker.js";
+
+const MAX_EXPORT_STYLE_IMAGE_BYTES = 8 * 1_024 * 1_024;
+const EXPORT_STYLE_IMAGE_MEDIA_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
 
 function generationBatchId(job: ClaimedJob): string {
   const value = job.payload.generationBatchId;
@@ -16,10 +29,71 @@ function generationBatchId(job: ClaimedJob): string {
   return value;
 }
 
+async function readStyleImage(
+  storage: SourceFileStorage,
+  image: CurrentStyleImageFile,
+): Promise<Buffer | null> {
+  if (
+    image.sizeBytes <= 0 ||
+    image.sizeBytes > MAX_EXPORT_STYLE_IMAGE_BYTES ||
+    !EXPORT_STYLE_IMAGE_MEDIA_TYPES.has(image.mediaType)
+  ) {
+    return null;
+  }
+  try {
+    const stream = storage.open(image.storageKey);
+    const chunks: Buffer[] = [];
+    let sizeBytes = 0;
+    for await (const chunk of stream) {
+      const buffer = Buffer.from(chunk);
+      sizeBytes += buffer.length;
+      if (sizeBytes > MAX_EXPORT_STYLE_IMAGE_BYTES) {
+        stream.destroy();
+        return null;
+      }
+      chunks.push(buffer);
+    }
+    const data = Buffer.concat(chunks);
+    return data.length > 0 ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function attachCurrentStyleImages(
+  purchaseOrders: readonly DocumentPurchaseOrderSnapshot[],
+  images: Pick<StyleImageRepository, "findCurrentFilesForPurchaseOrders">,
+  storage: SourceFileStorage,
+): Promise<readonly DocumentPurchaseOrderSnapshot[]> {
+  const current = await images.findCurrentFilesForPurchaseOrders(
+    purchaseOrders.map(({ id }) => id),
+  );
+  const attachments = new Map<
+    string,
+    DocumentPurchaseOrderSnapshot["styleImage"]
+  >();
+  await Promise.all(
+    current.map(async (image) => {
+      const data = await readStyleImage(storage, image);
+      if (!data) return;
+      attachments.set(image.purchaseOrderId, {
+        data,
+        mediaType: image.mediaType as "image/jpeg" | "image/png" | "image/webp",
+        originalName: image.originalName,
+      });
+    }),
+  );
+  return purchaseOrders.map((purchaseOrder) => {
+    const styleImage = attachments.get(purchaseOrder.id);
+    return styleImage ? { ...purchaseOrder, styleImage } : purchaseOrder;
+  });
+}
+
 export class GenerateDocumentHandler implements JobHandler {
   constructor(
     private readonly documents: DocumentRepository,
     private readonly storage: SourceFileStorage,
+    private readonly styleImages: StyleImageRepository,
   ) {}
 
   async execute(job: ClaimedJob): Promise<Record<string, unknown>> {
@@ -84,6 +158,11 @@ export class GenerateDocumentHandler implements JobHandler {
       generation.templateKey === "customer-progress-v1"
         ? await generateProgressWorkbook({
             ...common,
+            purchaseOrders: await attachCurrentStyleImages(
+              generation.purchaseOrders,
+              this.styleImages,
+              this.storage,
+            ),
             templateKey: generation.templateKey,
           })
         : await generateBusinessWorkbook({

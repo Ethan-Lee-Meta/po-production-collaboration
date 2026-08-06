@@ -42,6 +42,12 @@ export interface DocumentCommentSnapshot {
   round: number;
 }
 
+export interface DocumentStyleImageSnapshot {
+  data: Buffer;
+  mediaType: "image/jpeg" | "image/png" | "image/webp";
+  originalName: string;
+}
+
 export interface DocumentPurchaseOrderSnapshot {
   batchNumber: string;
   colorOriginal: string | null;
@@ -68,6 +74,7 @@ export interface DocumentPurchaseOrderSnapshot {
   orderedQuantity: number;
   poNumber: string;
   state: string;
+  styleImage?: DocumentStyleImageSnapshot;
   tasks: readonly DocumentTaskSnapshot[];
   tradeProfiles?: readonly DocumentTradeProfileSnapshot[];
   updatedAt: string;
