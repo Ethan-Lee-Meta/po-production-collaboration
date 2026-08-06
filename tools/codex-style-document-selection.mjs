@@ -1,29 +1,23 @@
 import { readFile, writeFile } from "node:fs/promises";
 
-async function replaceOrThrow(path, before, after) {
-  const source = await readFile(path, "utf8");
-  if (!source.includes(before)) {
-    throw new Error(`Expected style block was not found in ${path}`);
-  }
-  await writeFile(path, source.replace(before, after), "utf8");
+const mainPath = "apps/web/src/main.ts";
+const mainSource = await readFile(mainPath, "utf8");
+const ghostClass = `class="button button-ghost"`;
+if (!mainSource.includes(ghostClass)) {
+  throw new Error("Expected document selection ghost buttons were not found");
 }
-
-await replaceOrThrow(
-  "apps/web/src/main.ts",
-  `class="button button-ghost"`,
-  `class="button button-quiet"`,
+await writeFile(
+  mainPath,
+  mainSource.replaceAll(ghostClass, `class="button button-quiet"`),
+  "utf8",
 );
 
 const stylesPath = "apps/web/src/styles.css";
 const source = await readFile(stylesPath, "utf8");
-const normalized = source.replaceAll(
-  `class="button button-ghost"`,
-  `class="button button-quiet"`,
-);
 const marker = `.document-selection-head label,
 .document-selection-list label {`;
-if (!normalized.includes(marker)) {
-  throw new Error(`Expected document selection CSS marker was not found`);
+if (!source.includes(marker)) {
+  throw new Error("Expected document selection CSS marker was not found");
 }
 const addition = `.document-selection-actions {
   display: flex;
@@ -50,4 +44,4 @@ const addition = `.document-selection-actions {
   text-align: center;
 }
 `;
-await writeFile(stylesPath, normalized.replace(marker, `${addition}${marker}`), "utf8");
+await writeFile(stylesPath, source.replace(marker, `${addition}${marker}`), "utf8");
