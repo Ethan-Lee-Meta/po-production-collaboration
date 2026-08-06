@@ -117,8 +117,10 @@ describe("V3 workflow manifest", () => {
   });
 
   it("pins the customer progress export columns", () => {
+    expect(V3_SOURCE.exportRange).toBe("表二!A1:P30");
     expect(V3_EXPORT_COLUMNS).toHaveLength(16);
     expect(V3_EXPORT_COLUMNS[9]).toBe("Factory Summary");
+    expect(V3_EXPORT_COLUMNS[15]).toBe("New Comments");
     expect(V3_EXPORT_COLUMNS.slice(-2)).toEqual([
       "Comments Summary",
       "New Comments",
