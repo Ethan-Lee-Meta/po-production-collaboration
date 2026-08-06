@@ -222,7 +222,7 @@ describeWithDatabase("progress API", () => {
     ]);
   });
 
-  it("limits ordinary accounts to their own tasks and advances the next role", async () => {
+  it("gives sales global read access while production roles remain scoped to their own tasks", async () => {
     const { purchaseOrder } = await createAndActivate();
     const completeProgress = await app.inject({
       method: "GET",
@@ -253,12 +253,13 @@ describeWithDatabase("progress API", () => {
       assigneeName: "刘良",
     });
 
-    const forbidden = await app.inject({
+    const allForSales = await app.inject({
       method: "GET",
       url: "/api/v1/workflow-tasks?scope=all&bucket=all",
       headers: { cookie: liuAuth.cookie },
     });
-    expect(forbidden.statusCode).toBe(403);
+    expect(allForSales.statusCode).toBe(200);
+    expect(allForSales.json().items).toHaveLength(13);
 
     const updated = await app.inject({
       method: "PATCH",
@@ -289,5 +290,12 @@ describeWithDatabase("progress API", () => {
     expect(yarnTasks.json().items).toEqual([
       expect.objectContaining({ stageKey: "yarn_arrival" }),
     ]);
+
+    const productionForbidden = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all",
+      headers: { cookie: xueAuth.cookie },
+    });
+    expect(productionForbidden.statusCode).toBe(403);
   });
 });
