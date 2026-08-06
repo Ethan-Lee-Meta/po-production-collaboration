@@ -1,0 +1,40 @@
+name: Apply progress scope integration
+
+on:
+  push:
+    branches:
+      - codex/read-only-progress-scope-phase-4-batch-1
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: >-
+      github.actor == 'Ethan-Lee-Meta' &&
+      !contains(github.event.head_commit.message, 'codex: apply progress scope integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source branch
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: codex/read-only-progress-scope-phase-4-batch-1
+
+      - name: Apply deterministic source patch
+        run: python3 tools/codex-apply-progress-scope.mjs
+
+      - name: Remove one-time patch files
+        run: |
+          rm .github/workflows/codex-progress-scope-integration.yml
+          rm tools/codex-apply-progress-scope.mjs
+
+      - name: Commit patched sources
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/api/src/routes/progress.ts apps/api/src/routes/overview.ts apps/api/src/routes/documents.ts apps/web/src/main.ts apps/web/src/types.ts apps/web/src/styles.css
+          git add -u .github/workflows/codex-progress-scope-integration.yml tools/codex-apply-progress-scope.mjs
+          git commit -m "codex: apply progress scope integration"
+          git push origin HEAD:codex/read-only-progress-scope-phase-4-batch-1
