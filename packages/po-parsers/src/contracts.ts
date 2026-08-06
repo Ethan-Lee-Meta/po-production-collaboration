@@ -33,8 +33,10 @@ export interface ExtractedField {
 }
 
 export interface ExtractedStyleImage {
+  candidateKey: string;
   data: Buffer;
-  draftKey: string;
+  draftKey?: string | undefined;
+  eligibleDraftKeys: readonly string[];
   mediaType: "image/jpeg" | "image/png" | "image/webp";
   originalName: string;
   pixelHeight?: number | undefined;
