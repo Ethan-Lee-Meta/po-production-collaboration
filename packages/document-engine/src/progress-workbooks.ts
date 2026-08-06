@@ -295,7 +295,7 @@ function addStyleImage(
   const imageId = workbook.addImage({
     buffer: image.data,
     extension: imageExtension(image),
-  } as Parameters<ExcelJS.Workbook["addImage"]>[0]);
+  } as unknown as Parameters<ExcelJS.Workbook["addImage"]>[0]);
   sheet.addImage(imageId, {
     editAs: "oneCell",
     ext: { height: STYLE_IMAGE_HEIGHT, width: STYLE_IMAGE_WIDTH },
