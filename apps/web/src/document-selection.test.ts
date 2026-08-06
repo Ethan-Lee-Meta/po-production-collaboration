@@ -25,6 +25,7 @@ describe("document selection semantics", () => {
       total: 121,
     });
     expect(documentSelectionPage(ids, 99).page).toBe(3);
+    expect(documentSelectionPage(ids, 0).page).toBe(1);
     expect(documentSelectionPage([], 2)).toEqual({
       from: 0,
       items: [],
