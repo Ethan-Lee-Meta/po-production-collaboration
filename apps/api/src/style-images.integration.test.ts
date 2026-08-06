@@ -301,6 +301,22 @@ describeWithDatabase("style image API", () => {
   it("rejects readonly uploads, stale versions, invalid images, invalid versions, and text updates", async () => {
     expect((await upload(viewerAuth, imageVersion)).statusCode).toBe(403);
     expect((await upload(adminAuth, "invalid")).statusCode).toBe(400);
+
+    const textUpdate = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/workflow-tasks/${taskId}/fields/image`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        kind: "value",
+        expectedVersion: imageVersion,
+        value: "not-a-file",
+      },
+    });
+    expect(textUpdate.statusCode).toBe(400);
+
     expect((await upload(adminAuth, imageVersion)).statusCode).toBe(201);
     expect(
       (await upload(adminAuth, imageVersion, png("stale"))).statusCode,
@@ -316,20 +332,5 @@ describeWithDatabase("style image API", () => {
         )
       ).statusCode,
     ).toBe(415);
-
-    const textUpdate = await app.inject({
-      method: "PATCH",
-      url: `/api/v1/workflow-tasks/${taskId}/fields/image`,
-      headers: {
-        cookie: adminAuth.cookie,
-        "x-csrf-token": adminAuth.csrf,
-      },
-      payload: {
-        kind: "value",
-        expectedVersion: imageVersion + 1,
-        value: "not-a-file",
-      },
-    });
-    expect(textUpdate.statusCode).toBe(400);
   });
 });
