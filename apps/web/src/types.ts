@@ -187,6 +187,34 @@ export interface PurchaseOrderProgress {
   tasks: WorkflowTaskDetail[];
 }
 
+export interface OverviewSummary {
+  asOfDate: string;
+  metrics: {
+    activePurchaseOrders: number;
+    overduePurchaseOrders: number;
+    readyTasks: number;
+    urgentPurchaseOrders: number;
+    waitingTasks: number;
+  };
+  customerDistribution: Array<{
+    customerId: string;
+    customerCode: string;
+    customerName: string;
+    purchaseOrderCount: number;
+  }>;
+  upcomingPurchaseOrders: Array<{
+    id: string;
+    customerId: string;
+    customerCode: string;
+    customerName: string;
+    poNumber: string;
+    batchNumber: string;
+    customerStyle: string;
+    orderedQuantity: number;
+    exFactoryDate: string | null;
+  }>;
+}
+
 export interface SourceFileRecord {
   id: string;
   customerId: string | null;
@@ -249,6 +277,7 @@ export interface ImportReviewMetadata extends Record<string, unknown> {
 export interface ListResponse<T> {
   items: T[];
   nextCursor?: string | null;
+  total?: number;
 }
 
 export interface GenerationBatch {

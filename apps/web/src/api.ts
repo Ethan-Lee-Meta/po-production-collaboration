@@ -8,6 +8,7 @@ import type {
   GenerationBatch,
   ListResponse,
   MissingTranslation,
+  OverviewSummary,
   PurchaseOrder,
   PurchaseOrderDocumentData,
   PurchaseOrderDocumentDataRecord,
@@ -96,6 +97,7 @@ export const api = {
     request<AuthSession>("/auth/login", json("POST", { username, password })),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
   customers: () => request<ListResponse<Customer>>("/customers"),
+  overview: () => request<OverviewSummary>("/overview"),
   updateCustomer: (
     id: string,
     body: {
