@@ -1,0 +1,305 @@
+import type { ImportReviewDraft } from "@po-flow/contracts";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { createDatabase, type DatabaseConnection } from "../client.js";
+import { migrateDatabase } from "../migration.js";
+import {
+  auditEvents,
+  customers,
+  purchaseOrders,
+  purchaseOrderStageTasks,
+  sourceFiles,
+  statusValues,
+  styleImages,
+  users,
+} from "../schema/index.js";
+import { seedWorkflowV3 } from "../seeds/workflow-v3.js";
+import {
+  ImportedStyleImageRepository,
+  type ImportedStyleImageApplyResult,
+} from "./imported-style-image-repository.js";
+import {
+  importedStyleImageFromExtraData,
+  trustedImportExtraData,
+} from "./imported-style-image.js";
+import { StyleImageRepository } from "./style-image-repository.js";
+import { WorkflowRepository } from "./workflow-repository.js";
+
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
+
+const importedCandidate = {
+  draftKey: "PO-IMAGE-1",
+  mediaType: "image/png" as const,
+  originalName: "original-style.png",
+  provenance: { page: 1 },
+  sha256: "1".repeat(64),
+  sizeBytes: 1_024,
+  storageKey: "style-images/imported/original-style.png",
+};
+
+const reviewedDraft: ImportReviewDraft = {
+  draftKey: "PO-IMAGE-1",
+  customerCode: "WALLIS",
+  poNumber: "PO-IMAGE-1",
+  customerStyle: "STYLE-IMAGE-1",
+  descriptionOriginal: "Longline cardigan",
+  descriptionZh: "长款开衫",
+  colorOriginal: "navy",
+  colorZh: "藏青色",
+  destinationCountry: "GB",
+  freightMethodOriginal: "Sea",
+  freightMethodZh: "海运",
+  currency: "USD",
+  unitPrice: 10,
+  orderedQuantity: 100,
+  orderDate: "2026-08-01",
+  exFactoryDate: "2026-09-01",
+  extraData: {
+    styleImageImport: {
+      storageKey: "attacker/forged.png",
+      sha256: "f".repeat(64),
+    },
+  },
+};
+
+describeWithDatabase("ImportedStyleImageRepository", () => {
+  let connection: DatabaseConnection;
+  let repository: ImportedStyleImageRepository;
+  let workflowRepository: WorkflowRepository;
+  let styleImageRepository: StyleImageRepository;
+  let customerId: string;
+  let userId: string;
+
+  beforeAll(async () => {
+    connection = createDatabase(testDatabaseUrl as string, 4);
+    await migrateDatabase(connection.db);
+    repository = new ImportedStyleImageRepository(connection.db);
+    workflowRepository = new WorkflowRepository(connection.db);
+    styleImageRepository = new StyleImageRepository(connection.db);
+  });
+
+  beforeEach(async () => {
+    await connection.client.unsafe(
+      'TRUNCATE TABLE "users", "customers", "workflow_templates" CASCADE',
+    );
+    await seedWorkflowV3(connection.db);
+    const [user] = await connection.db
+      .insert(users)
+      .values({
+        username: "admin",
+        displayName: "管理员",
+        passwordHash: "test-only",
+      })
+      .returning({ id: users.id });
+    const [customer] = await connection.db
+      .insert(customers)
+      .values({ code: "WALLIS", name: "Wallis" })
+      .returning({ id: customers.id });
+    if (!user || !customer) throw new Error("Expected image import fixtures");
+    userId = user.id;
+    customerId = customer.id;
+  });
+
+  afterAll(async () => {
+    await connection.close();
+  });
+
+  function actor() {
+    return {
+      id: userId,
+      isAdmin: true,
+      requestId: "imported-image-test",
+      sourceClient: "test",
+    };
+  }
+
+  async function prepareTrustedDraft() {
+    const [sourceFile] = await connection.db
+      .insert(sourceFiles)
+      .values({
+        customerId,
+        sha256: "a".repeat(64),
+        originalName: "source.xlsx",
+        storedName: "source.xlsx",
+        storageKey: "source-files/source.xlsx",
+        mediaType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        sizeBytes: 2_048,
+        state: "review",
+        parserKey: "next-contract-xlsx",
+        parserVersion: "1.0.0",
+        metadata: {
+          drafts: [{ draftKey: reviewedDraft.draftKey, extraData: {} }],
+          fields: [],
+          issues: [],
+          styleImages: [importedCandidate],
+        },
+        uploadedBy: userId,
+      })
+      .returning({ id: sourceFiles.id });
+    if (!sourceFile) throw new Error("Expected source file");
+    const [prepared] = await repository.prepareReviewDrafts(
+      sourceFile.id,
+      [reviewedDraft],
+      userId,
+    );
+    if (!prepared) throw new Error("Expected prepared review draft");
+    return prepared;
+  }
+
+  async function createActivatedPurchaseOrder(
+    extraData: Record<string, unknown>,
+  ) {
+    const [purchaseOrder] = await connection.db
+      .insert(purchaseOrders)
+      .values({
+        customerId,
+        poNumber: reviewedDraft.poNumber,
+        batchNumber: "K901",
+        customerStyle: reviewedDraft.customerStyle,
+        descriptionOriginal: reviewedDraft.descriptionOriginal,
+        descriptionZh: reviewedDraft.descriptionZh ?? "",
+        colorOriginal: reviewedDraft.colorOriginal,
+        colorZh: reviewedDraft.colorZh ?? "",
+        destinationCountry: reviewedDraft.destinationCountry,
+        freightMethodOriginal: reviewedDraft.freightMethodOriginal,
+        freightMethodZh: reviewedDraft.freightMethodZh,
+        currency: reviewedDraft.currency,
+        unitPrice: String(reviewedDraft.unitPrice),
+        orderedQuantity: reviewedDraft.orderedQuantity,
+        orderDate: reviewedDraft.orderDate,
+        exFactoryDate: reviewedDraft.exFactoryDate,
+        extraData,
+        state: "active",
+        createdBy: userId,
+      })
+      .returning();
+    if (!purchaseOrder) throw new Error("Expected purchase order");
+    await workflowRepository.activatePurchaseOrder(
+      purchaseOrder.id,
+      purchaseOrder.rowVersion,
+      actor(),
+    );
+    return purchaseOrder;
+  }
+
+  it("trusts server metadata, applies imports, and never overwrites a manual image", async () => {
+    const prepared = await prepareTrustedDraft();
+    const trusted = importedStyleImageFromExtraData(prepared.extraData);
+    expect(trusted).toMatchObject({
+      acceptedBy: userId,
+      sourceFileId: expect.any(String),
+      storageKey: importedCandidate.storageKey,
+      sha256: importedCandidate.sha256,
+    });
+    expect(trusted?.storageKey).not.toContain("attacker");
+
+    const purchaseOrder = await createActivatedPurchaseOrder(
+      prepared.extraData ?? {},
+    );
+    const firstResult = await repository.applyToPurchaseOrder(
+      purchaseOrder.id,
+      actor(),
+    );
+    expect(firstResult).toMatchObject({
+      state: "applied",
+      previousImageId: null,
+    } satisfies Partial<ImportedStyleImageApplyResult>);
+
+    const [setupTask] = await connection.db
+      .select({ id: purchaseOrderStageTasks.id })
+      .from(purchaseOrderStageTasks)
+      .where(
+        and(
+          eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrder.id),
+          eq(purchaseOrderStageTasks.stageKey, "po_setup"),
+        ),
+      )
+      .limit(1);
+    const [imageStatus] = await connection.db
+      .select({ version: statusValues.version, value: statusValues.value })
+      .from(statusValues)
+      .where(
+        and(
+          eq(statusValues.purchaseOrderId, purchaseOrder.id),
+          eq(statusValues.fieldKey, "image"),
+        ),
+      )
+      .limit(1);
+    if (!setupTask || !imageStatus) throw new Error("Expected image workflow");
+    expect(imageStatus.value).toMatchObject({ source: "import" });
+
+    await styleImageRepository.replace(
+      setupTask.id,
+      imageStatus.version,
+      {
+        created: true,
+        mediaType: "image/webp",
+        originalName: "manual-style.webp",
+        sha256: "2".repeat(64),
+        sizeBytes: 2_048,
+        storageKey: "style-images/manual/manual-style.webp",
+      },
+      actor(),
+    );
+
+    const revisedExtraData = trustedImportExtraData(
+      prepared.extraData ?? {},
+      {
+        ...importedCandidate,
+        originalName: "revised-style.png",
+        sha256: "3".repeat(64),
+        storageKey: "style-images/imported/revised-style.png",
+      },
+      { acceptedBy: userId, sourceFileId: trusted?.sourceFileId ?? "missing" },
+    );
+    await connection.db
+      .update(purchaseOrders)
+      .set({ extraData: revisedExtraData })
+      .where(eq(purchaseOrders.id, purchaseOrder.id));
+
+    const secondResult = await repository.applyToPurchaseOrder(
+      purchaseOrder.id,
+      actor(),
+    );
+    expect(secondResult).toEqual({ state: "skipped_manual" });
+
+    const images = await connection.db
+      .select({ source: styleImages.source })
+      .from(styleImages)
+      .where(eq(styleImages.purchaseOrderId, purchaseOrder.id));
+    expect(images.map(({ source }) => source).sort()).toEqual([
+      "import",
+      "manual",
+    ]);
+    const [current] = await connection.db
+      .select({ value: statusValues.value })
+      .from(statusValues)
+      .where(
+        and(
+          eq(statusValues.purchaseOrderId, purchaseOrder.id),
+          eq(statusValues.fieldKey, "image"),
+        ),
+      )
+      .limit(1);
+    expect(current?.value).toMatchObject({
+      originalName: "manual-style.webp",
+      source: "manual",
+    });
+    const [skipAudit] = await connection.db
+      .select({ action: auditEvents.action })
+      .from(auditEvents)
+      .where(
+        eq(
+          auditEvents.action,
+          "purchase_order.style_image.import_skipped_manual",
+        ),
+      )
+      .limit(1);
+    expect(skipAudit?.action).toBe(
+      "purchase_order.style_image.import_skipped_manual",
+    );
+  });
+});

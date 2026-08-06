@@ -4,6 +4,7 @@ import type {
   ParserRunResult,
   PurchaseOrderParser,
 } from "./contracts.js";
+import { extractStyleImages } from "./style-image-extractor.js";
 
 interface DetectedParser {
   detection: DetectionResult;
@@ -82,14 +83,48 @@ export class ParserRegistry {
     const selected = await this.select(file);
     const fields = await selected.parser.extract(file);
     const drafts = await selected.parser.normalize(fields);
-    const issues = selected.parser.validate(drafts);
-    return {
-      parserKey: selected.parser.key,
-      parserVersion: selected.parser.version,
-      detection: selected.detection,
-      fields,
-      drafts,
-      issues,
-    };
+    const parserIssues = selected.parser.validate(drafts);
+    if (selected.parser === this.fallback) {
+      return {
+        parserKey: selected.parser.key,
+        parserVersion: selected.parser.version,
+        detection: selected.detection,
+        fields,
+        drafts,
+        issues: parserIssues,
+        styleImages: [],
+      };
+    }
+    try {
+      const extractedImages = await extractStyleImages(file, fields, drafts);
+      return {
+        parserKey: selected.parser.key,
+        parserVersion: selected.parser.version,
+        detection: selected.detection,
+        fields,
+        drafts,
+        issues: [...parserIssues, ...extractedImages.issues],
+        styleImages: extractedImages.styleImages,
+      };
+    } catch {
+      return {
+        parserKey: selected.parser.key,
+        parserVersion: selected.parser.version,
+        detection: selected.detection,
+        fields,
+        drafts,
+        issues: [
+          ...parserIssues,
+          {
+            code: "STYLE_IMAGE_EXTRACTION_FAILED",
+            fieldKey: "image",
+            message:
+              "来源文件中的图片无法安全提取，可继续核对 PO 并在导入后人工上传图片。",
+            severity: "review",
+          },
+        ],
+        styleImages: [],
+      };
+    }
   }
 }

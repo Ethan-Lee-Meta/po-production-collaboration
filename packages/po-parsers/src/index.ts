@@ -6,6 +6,8 @@ export * from "./parsers/boohoo-parser.js";
 export * from "./parsers/jaded-parser.js";
 export * from "./parsers/next-parser.js";
 export * from "./parsers/urban-outfitters-parser.js";
+export * from "./readers/pdf-image-reader.js";
 export * from "./readers/pdf-reader.js";
 export * from "./readers/xlsx-reader.js";
 export * from "./registry.js";
+export * from "./style-image-extractor.js";

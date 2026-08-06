@@ -9,6 +9,7 @@ import {
   DocumentDataRepository,
   DocumentRepository,
   IdentityRepository,
+  ImportedStyleImageRepository,
   ImportRepository,
   OverviewRepository,
   ProgressRepository,
@@ -188,6 +189,9 @@ export async function buildApp(
       await app.register(importRoutes, {
         prefix: "/api/v1/imports",
         guards: authGuards,
+        importedStyleImages: new ImportedStyleImageRepository(
+          options.databaseConnection.db,
+        ),
         maxBytes: options.config.uploadMaxBytes,
         paginationRepository: recordListPaginationRepository,
         repository: new ImportRepository(options.databaseConnection.db),
