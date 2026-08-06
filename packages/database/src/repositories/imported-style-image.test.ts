@@ -55,13 +55,13 @@ describe("imported style image candidate metadata", () => {
     expect(importedStyleImageCandidatesForDraft(metadata, "PO-1")).toHaveLength(
       1,
     );
-    expect(importedStyleImageCandidatesForDraft(metadata, "PO-3")).toEqual(
-      [],
-    );
-    expect(candidate && bindImportedStyleImageCandidate(candidate, "PO-2"))
-      .toMatchObject({ draftKey: "PO-2" });
-    expect(candidate && bindImportedStyleImageCandidate(candidate, "PO-3"))
-      .toBeNull();
+    expect(importedStyleImageCandidatesForDraft(metadata, "PO-3")).toEqual([]);
+    expect(
+      candidate && bindImportedStyleImageCandidate(candidate, "PO-2"),
+    ).toMatchObject({ draftKey: "PO-2" });
+    expect(
+      candidate && bindImportedStyleImageCandidate(candidate, "PO-3"),
+    ).toBeNull();
   });
 
   it("rejects malformed candidate metadata", () => {
