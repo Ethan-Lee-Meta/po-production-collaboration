@@ -1,3 +1,9 @@
+import "./import-style-image-review.js";
+
+import {
+  applyImportStyleImageDecisions,
+  registerImportSourceFile,
+} from "./import-style-image-review-domain.js";
 import { collectCursorPages } from "./pagination.js";
 import type {
   AuthSession,
@@ -92,6 +98,18 @@ function json(method: string, body: unknown): RequestInit {
   return { method, body: JSON.stringify(body) };
 }
 
+async function registeredImports(query = ""): Promise<ListResponse<SourceFileRecord>> {
+  const response = await requestAllPages<SourceFileRecord>(`/imports${query}`);
+  response.items.forEach(registerImportSourceFile);
+  return response;
+}
+
+async function registeredImport(id: string): Promise<SourceFileRecord> {
+  return registerImportSourceFile(
+    await request<SourceFileRecord>(`/imports/${id}`),
+  );
+}
+
 export const api = {
   session: () => request<AuthSession>("/auth/session"),
   login: (username: string, password: string) =>
@@ -154,16 +172,21 @@ export const api = {
   task: (id: string) => request<WorkflowTaskDetail>(`/workflow-tasks/${id}`),
   purchaseOrderProgress: (id: string) =>
     request<PurchaseOrderProgress>(`/purchase-orders/${id}/progress`),
-  imports: (query = "") =>
-    requestAllPages<SourceFileRecord>(`/imports${query}`),
-  import: (id: string) => request<SourceFileRecord>(`/imports/${id}`),
-  acceptImport: (id: string, body: Record<string, unknown>) =>
-    request<{
+  imports: registeredImports,
+  import: registeredImport,
+  acceptImport: async (id: string, body: Record<string, unknown>) => {
+    const result = await request<{
       activatedPurchaseOrderIds: string[];
       activationFailures: Array<{ purchaseOrderId: string; message: string }>;
       purchaseOrderIds: string[];
       sourceFile: SourceFileRecord;
-    }>(`/imports/${id}/accept`, json("POST", body)),
+    }>(
+      `/imports/${id}/accept`,
+      json("POST", applyImportStyleImageDecisions(id, body)),
+    );
+    registerImportSourceFile(result.sourceFile);
+    return result;
+  },
   documents: (query = "") =>
     requestAllPages<GenerationBatch>(`/documents${query}`),
   document: (id: string) => request<GenerationBatch>(`/documents/${id}`),
@@ -243,15 +266,17 @@ export const api = {
       importedCount: number;
     }>("/documents/comments/import", { body: form, method: "POST" });
   },
-  upload: (file: File) => {
+  upload: async (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return request<{ jobId: string; sourceFile: SourceFileRecord }>(
-      "/imports",
-      {
-        method: "POST",
-        body: form,
-      },
-    );
+    const result = await request<{
+      jobId: string;
+      sourceFile: SourceFileRecord;
+    }>("/imports", {
+      method: "POST",
+      body: form,
+    });
+    registerImportSourceFile(result.sourceFile);
+    return result;
   },
 };
