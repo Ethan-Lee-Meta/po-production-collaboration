@@ -1,0 +1,36 @@
+name: Format customer factory summary phase 5
+
+on:
+  push:
+    branches:
+      - codex/customer-factory-summary-phase-5-batch-3
+    paths:
+      - scripts/format-customer-factory-summary-phase-5.mjs
+      - .github/workflows/format-customer-factory-summary-phase-5.yml
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: codex/customer-factory-summary-phase-5-batch-3
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: node scripts/format-customer-factory-summary-phase-5.mjs
+      - run: |
+          git diff --check
+          test ! -e scripts/format-customer-factory-summary-phase-5.mjs
+          test ! -e .github/workflows/format-customer-factory-summary-phase-5.yml
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "style: format customer factory summary"
+          git push origin HEAD:codex/customer-factory-summary-phase-5-batch-3
