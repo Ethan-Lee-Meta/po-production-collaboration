@@ -30,17 +30,37 @@ describe("importReviewDraftSchema", () => {
     expect(parsed.colorZh).toBeUndefined();
   });
 
-  it("accepts only explicit image review decisions", () => {
+  it("accepts explicit image decisions and a bounded candidate key", () => {
+    expect(
+      importReviewDraftSchema.parse({
+        ...sourceOnlyDraft,
+        styleImageCandidateKey: "pdf:p1-image-4:abc123",
+        styleImageDecision: "accept",
+      }),
+    ).toMatchObject({
+      styleImageCandidateKey: "pdf:p1-image-4:abc123",
+      styleImageDecision: "accept",
+    });
     expect(
       importReviewDraftSchema.parse({
         ...sourceOnlyDraft,
         styleImageDecision: "exclude",
       }),
     ).toMatchObject({ styleImageDecision: "exclude" });
+  });
+
+  it("rejects unsupported decisions and oversized candidate keys", () => {
     expect(() =>
       importReviewDraftSchema.parse({
         ...sourceOnlyDraft,
         styleImageDecision: "later",
+      }),
+    ).toThrow();
+    expect(() =>
+      importReviewDraftSchema.parse({
+        ...sourceOnlyDraft,
+        styleImageCandidateKey: "x".repeat(181),
+        styleImageDecision: "accept",
       }),
     ).toThrow();
   });

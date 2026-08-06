@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   applyImportStyleImageDecisions,
   clearImportStyleImageReviewState,
+  excludeImportStyleImage,
   importStyleImageCandidates,
+  importStyleImageCandidatesForDraft,
   importStyleImageContentUrl,
+  importStyleImageSelection,
   registerImportSourceFile,
-  setImportStyleImageDecision,
+  selectImportStyleImageCandidate,
 } from "./import-style-image-review-domain.js";
 import type { SourceFileRecord } from "./types.js";
 
@@ -29,11 +32,14 @@ function sourceFile(): SourceFileRecord {
       drafts: [
         { draftKey: "PO 1/BLUE", extraData: {} },
         { draftKey: "PO-2", extraData: {} },
+        { draftKey: "PO-3", extraData: {} },
       ],
       issues: [],
       styleImages: [
         {
+          candidateKey: "xlsx:auto/blue",
           draftKey: "PO 1/BLUE",
+          eligibleDraftKeys: ["PO 1/BLUE"],
           mediaType: "image/png",
           originalName: "style.png",
           provenance: { cell: "1:4", sheet: "PO" },
@@ -41,11 +47,30 @@ function sourceFile(): SourceFileRecord {
           sizeBytes: 1_024,
         },
         {
-          draftKey: "PO-2",
+          candidateKey: "pdf:candidate-1",
+          eligibleDraftKeys: ["PO-2", "PO-3"],
+          mediaType: "image/png",
+          originalName: "candidate-1.png",
+          provenance: { page: 2 },
+          sha256: "c".repeat(64),
+          sizeBytes: 2_048,
+        },
+        {
+          candidateKey: "pdf:candidate-2",
+          eligibleDraftKeys: ["PO-2", "PO-3"],
+          mediaType: "image/png",
+          originalName: "candidate-2.png",
+          provenance: { page: 2 },
+          sha256: "d".repeat(64),
+          sizeBytes: 2_048,
+        },
+        {
+          candidateKey: "unsafe",
+          eligibleDraftKeys: ["PO-2"],
           mediaType: "image/svg+xml",
           originalName: "unsafe.svg",
           provenance: {},
-          sha256: "c".repeat(64),
+          sha256: "e".repeat(64),
           sizeBytes: 512,
         },
       ],
@@ -58,15 +83,16 @@ function sourceFile(): SourceFileRecord {
 describe("import style image review domain", () => {
   beforeEach(() => clearImportStyleImageReviewState());
 
-  it("accepts only safe image descriptors and creates an encoded preview URL", () => {
+  it("accepts safe candidates, scopes them by draft, and encodes preview URLs", () => {
     const source = sourceFile();
-    expect(importStyleImageCandidates(source)).toHaveLength(1);
-    expect(importStyleImageContentUrl(source.id, "PO 1/BLUE")).toBe(
-      "/api/v1/imports/10000000-0000-4000-8000-000000000099/style-image?draftKey=PO%201%2FBLUE",
+    expect(importStyleImageCandidates(source)).toHaveLength(3);
+    expect(importStyleImageCandidatesForDraft(source, "PO-2")).toHaveLength(2);
+    expect(importStyleImageContentUrl(source.id, "pdf:candidate/1")).toBe(
+      "/api/v1/imports/10000000-0000-4000-8000-000000000099/style-image?candidateKey=pdf%3Acandidate%2F1",
     );
   });
 
-  it("defaults a real candidate to accept and preserves an explicit exclusion", () => {
+  it("defaults an automatic binding to accept but leaves ambiguous candidates unresolved", () => {
     const source = registerImportSourceFile(sourceFile());
     const body = {
       reason: "review",
@@ -75,27 +101,63 @@ describe("import style image review domain", () => {
         { draftKey: "PO-2", extraData: {} },
       ],
     };
-    expect(applyImportStyleImageDecisions(source.id, body)).toMatchObject({
+    expect(applyImportStyleImageDecisions(source.id, body)).toEqual({
+      reason: "review",
       drafts: [
-        { draftKey: "PO 1/BLUE", styleImageDecision: "accept" },
-        { draftKey: "PO-2" },
-      ],
-    });
-
-    setImportStyleImageDecision(source.id, "PO 1/BLUE", "exclude");
-    expect(applyImportStyleImageDecisions(source.id, body)).toMatchObject({
-      drafts: [
-        { draftKey: "PO 1/BLUE", styleImageDecision: "exclude" },
-        { draftKey: "PO-2" },
+        {
+          draftKey: "PO 1/BLUE",
+          extraData: {},
+          styleImageCandidateKey: "xlsx:auto/blue",
+          styleImageDecision: "accept",
+        },
+        { draftKey: "PO-2", extraData: {} },
       ],
     });
   });
 
-  it("removes a stale client decision when the latest metadata has no candidate", () => {
+  it("records candidate selection, explicit exclusion, and releases duplicate choices", () => {
+    const source = registerImportSourceFile(sourceFile());
+    selectImportStyleImageCandidate(source.id, "PO-2", "pdf:candidate-1");
+    expect(importStyleImageSelection(source, "PO-2")).toEqual({
+      candidateKey: "pdf:candidate-1",
+      decision: "accept",
+    });
+
+    selectImportStyleImageCandidate(source.id, "PO-3", "pdf:candidate-1");
+    expect(importStyleImageSelection(source, "PO-2")).toEqual({});
+    expect(importStyleImageSelection(source, "PO-3")).toEqual({
+      candidateKey: "pdf:candidate-1",
+      decision: "accept",
+    });
+
+    excludeImportStyleImage(source.id, "PO-2");
+    expect(
+      applyImportStyleImageDecisions(source.id, {
+        drafts: [{ draftKey: "PO-2" }, { draftKey: "PO-3" }],
+      }),
+    ).toEqual({
+      drafts: [
+        { draftKey: "PO-2", styleImageDecision: "exclude" },
+        {
+          draftKey: "PO-3",
+          styleImageCandidateKey: "pdf:candidate-1",
+          styleImageDecision: "accept",
+        },
+      ],
+    });
+  });
+
+  it("removes stale client image fields when the latest metadata has no candidate", () => {
     const source = registerImportSourceFile(sourceFile());
     const result = applyImportStyleImageDecisions(source.id, {
-      drafts: [{ draftKey: "PO-2", styleImageDecision: "accept" }],
+      drafts: [
+        {
+          draftKey: "UNKNOWN",
+          styleImageCandidateKey: "stale",
+          styleImageDecision: "accept",
+        },
+      ],
     });
-    expect(result).toEqual({ drafts: [{ draftKey: "PO-2" }] });
+    expect(result).toEqual({ drafts: [{ draftKey: "UNKNOWN" }] });
   });
 });

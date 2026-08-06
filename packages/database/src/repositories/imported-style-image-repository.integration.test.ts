@@ -18,6 +18,8 @@ import { seedWorkflowV3 } from "../seeds/workflow-v3.js";
 import {
   ImportedStyleImageRepository,
   type ImportedStyleImageApplyResult,
+  ImportStyleImageCandidateDuplicateError,
+  ImportStyleImageCandidateRequiredError,
   ImportStyleImageDecisionMismatchError,
   ImportStyleImageDecisionRequiredError,
 } from "./imported-style-image-repository.js";
@@ -32,7 +34,9 @@ const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 const importedCandidate = {
+  candidateKey: "xlsx:auto-image-1",
   draftKey: "PO-IMAGE-1",
+  eligibleDraftKeys: ["PO-IMAGE-1"],
   mediaType: "image/png" as const,
   originalName: "original-style.png",
   provenance: { page: 1 },
@@ -58,6 +62,7 @@ const reviewedDraft: ImportReviewDraft = {
   orderedQuantity: 100,
   orderDate: "2026-08-01",
   exFactoryDate: "2026-09-01",
+  styleImageCandidateKey: importedCandidate.candidateKey,
   styleImageDecision: "accept",
   extraData: {
     styleImageImport: {
@@ -67,6 +72,20 @@ const reviewedDraft: ImportReviewDraft = {
   },
 };
 
+function withoutCandidate(draft: ImportReviewDraft): ImportReviewDraft {
+  const { styleImageCandidateKey: _candidateKey, ...rest } = draft;
+  return rest;
+}
+
+function secondDraft(): ImportReviewDraft {
+  return {
+    ...withoutCandidate(reviewedDraft),
+    draftKey: "PO-IMAGE-2",
+    poNumber: "PO-IMAGE-2",
+    customerStyle: "STYLE-IMAGE-2",
+  };
+}
+
 describeWithDatabase("ImportedStyleImageRepository", () => {
   let connection: DatabaseConnection;
   let repository: ImportedStyleImageRepository;
@@ -74,6 +93,7 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
   let styleImageRepository: StyleImageRepository;
   let customerId: string;
   let userId: string;
+  let sourceSequence = 0;
 
   beforeAll(async () => {
     connection = createDatabase(testDatabaseUrl as string, 4);
@@ -103,6 +123,7 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
     if (!user || !customer) throw new Error("Expected image import fixtures");
     userId = user.id;
     customerId = customer.id;
+    sourceSequence = 0;
   });
 
   afterAll(async () => {
@@ -118,15 +139,19 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
     };
   }
 
-  async function createReviewSourceFile() {
+  async function createReviewSourceFile(
+    draftKeys: readonly string[] = [reviewedDraft.draftKey],
+    candidates: readonly Record<string, unknown>[] = [importedCandidate],
+  ) {
+    sourceSequence += 1;
     const [sourceFile] = await connection.db
       .insert(sourceFiles)
       .values({
         customerId,
-        sha256: "a".repeat(64),
-        originalName: "source.xlsx",
-        storedName: "source.xlsx",
-        storageKey: "source-files/source.xlsx",
+        sha256: `${"a".repeat(63)}${sourceSequence}`,
+        originalName: `source-${sourceSequence}.xlsx`,
+        storedName: `source-${sourceSequence}.xlsx`,
+        storageKey: `source-files/source-${sourceSequence}.xlsx`,
         mediaType:
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         sizeBytes: 2_048,
@@ -134,10 +159,10 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
         parserKey: "next-contract-xlsx",
         parserVersion: "1.0.0",
         metadata: {
-          drafts: [{ draftKey: reviewedDraft.draftKey, extraData: {} }],
+          drafts: draftKeys.map((draftKey) => ({ draftKey, extraData: {} })),
           fields: [],
           issues: [],
-          styleImages: [importedCandidate],
+          styleImages: candidates,
         },
         uploadedBy: userId,
       })
@@ -195,7 +220,11 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
 
   it("requires a current decision, rejects stale decisions, and honors exclusion", async () => {
     const sourceFileId = await createReviewSourceFile();
-    const { styleImageDecision: _decision, ...withoutDecision } = reviewedDraft;
+    const {
+      styleImageCandidateKey: _candidateKey,
+      styleImageDecision: _decision,
+      ...withoutDecision
+    } = reviewedDraft;
     await expect(
       repository.prepareReviewDrafts(sourceFileId, [withoutDecision], userId),
     ).rejects.toBeInstanceOf(ImportStyleImageDecisionRequiredError);
@@ -215,7 +244,12 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
 
     const [excluded] = await repository.prepareReviewDrafts(
       sourceFileId,
-      [{ ...reviewedDraft, styleImageDecision: "exclude" }],
+      [
+        {
+          ...withoutCandidate(reviewedDraft),
+          styleImageDecision: "exclude",
+        },
+      ],
       userId,
     );
     expect(excluded).toBeDefined();
@@ -223,11 +257,89 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
     expect(excluded?.extraData).not.toHaveProperty("styleImageImport");
   });
 
+  it("requires an ambiguous candidate and rejects assigning it twice", async () => {
+    const { draftKey: _draftKey, ...candidateBase } = importedCandidate;
+    const firstCandidate = {
+      ...candidateBase,
+      candidateKey: "pdf:candidate-1",
+      eligibleDraftKeys: ["PO-IMAGE-1", "PO-IMAGE-2"],
+    };
+    const secondCandidate = {
+      ...firstCandidate,
+      candidateKey: "pdf:candidate-2",
+      originalName: "candidate-2.png",
+      sha256: "4".repeat(64),
+      storageKey: "style-images/imported/candidate-2.png",
+    };
+    const sourceFileId = await createReviewSourceFile(
+      ["PO-IMAGE-1", "PO-IMAGE-2"],
+      [firstCandidate, secondCandidate],
+    );
+
+    await expect(
+      repository.prepareReviewDrafts(
+        sourceFileId,
+        [
+          {
+            ...withoutCandidate(reviewedDraft),
+            styleImageDecision: "accept",
+          },
+        ],
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ImportStyleImageCandidateRequiredError);
+
+    await expect(
+      repository.prepareReviewDrafts(
+        sourceFileId,
+        [
+          {
+            ...reviewedDraft,
+            styleImageCandidateKey: firstCandidate.candidateKey,
+          },
+          {
+            ...secondDraft(),
+            styleImageCandidateKey: firstCandidate.candidateKey,
+          },
+        ],
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ImportStyleImageCandidateDuplicateError);
+
+    const prepared = await repository.prepareReviewDrafts(
+      sourceFileId,
+      [
+        {
+          ...reviewedDraft,
+          styleImageCandidateKey: firstCandidate.candidateKey,
+        },
+        {
+          ...secondDraft(),
+          styleImageCandidateKey: secondCandidate.candidateKey,
+        },
+      ],
+      userId,
+    );
+    expect(
+      prepared.map((draft) => importedStyleImageFromExtraData(draft.extraData)),
+    ).toEqual([
+      expect.objectContaining({
+        candidateKey: firstCandidate.candidateKey,
+        draftKey: "PO-IMAGE-1",
+      }),
+      expect.objectContaining({
+        candidateKey: secondCandidate.candidateKey,
+        draftKey: "PO-IMAGE-2",
+      }),
+    ]);
+  });
+
   it("trusts server metadata, applies imports, and never overwrites a manual image", async () => {
     const prepared = await prepareTrustedDraft();
     const trusted = importedStyleImageFromExtraData(prepared.extraData);
     expect(trusted).toMatchObject({
       acceptedBy: userId,
+      candidateKey: importedCandidate.candidateKey,
       sourceFileId: expect.any(String),
       storageKey: importedCandidate.storageKey,
       sha256: importedCandidate.sha256,

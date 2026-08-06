@@ -55,7 +55,9 @@ export class ParseSourceFileHandler implements JobHandler {
           maxBytes: MAX_STYLE_IMAGE_BYTES,
         });
         styleImages.push({
-          draftKey: image.draftKey,
+          candidateKey: image.candidateKey,
+          ...(image.draftKey ? { draftKey: image.draftKey } : {}),
+          eligibleDraftKeys: image.eligibleDraftKeys,
           mediaType: stored.mediaType,
           originalName: stored.originalName,
           provenance: image.provenance,
@@ -64,14 +66,32 @@ export class ParseSourceFileHandler implements JobHandler {
           storageKey: stored.storageKey,
         });
       } catch {
-        issues.push({
-          code: "STYLE_IMAGE_STORE_FAILED",
-          draftKey: image.draftKey,
-          fieldKey: "image",
-          message:
-            "已识别到款式图片，但图片内容未通过安全校验，请人工上传确认。",
-          severity: "review",
-        });
+        const affectedDrafts =
+          image.eligibleDraftKeys.length > 0
+            ? image.eligibleDraftKeys
+            : image.draftKey
+              ? [image.draftKey]
+              : [];
+        if (affectedDrafts.length === 0) {
+          issues.push({
+            code: "STYLE_IMAGE_STORE_FAILED",
+            fieldKey: "image",
+            message:
+              "已识别到款式图片，但图片内容未通过安全校验，请人工上传确认。",
+            severity: "review",
+          });
+        } else {
+          for (const draftKey of affectedDrafts) {
+            issues.push({
+              code: "STYLE_IMAGE_STORE_FAILED",
+              draftKey,
+              fieldKey: "image",
+              message:
+                "已识别到款式图片，但图片内容未通过安全校验，请人工上传确认。",
+              severity: "review",
+            });
+          }
+        }
       }
     }
     const customerCodes = [

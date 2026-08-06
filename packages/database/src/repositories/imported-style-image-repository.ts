@@ -12,6 +12,9 @@ import {
   statusValues,
 } from "../schema/workflow.js";
 import {
+  bindImportedStyleImageCandidate,
+  importedStyleImageCandidate,
+  importedStyleImageCandidatesForDraft,
   importedStyleImageForDraft,
   importedStyleImageFromExtraData,
   trustedImportExtraData,
@@ -30,6 +33,8 @@ interface ImageReference {
 
 export class ImportStyleImageDecisionRequiredError extends Error {}
 export class ImportStyleImageDecisionMismatchError extends Error {}
+export class ImportStyleImageCandidateRequiredError extends Error {}
+export class ImportStyleImageCandidateDuplicateError extends Error {}
 
 export type ImportedStyleImageApplyResult =
   | { state: "no_image" }
@@ -81,22 +86,60 @@ export class ImportedStyleImageRepository {
       .where(eq(sourceFiles.id, sourceFileId))
       .limit(1);
     if (!sourceFile) throw new SourceFileNotFoundError();
+
+    const selectedCandidateKeys = new Set<string>();
     return drafts.map((draft) => {
-      const candidate = importedStyleImageForDraft(
+      const candidates = importedStyleImageCandidatesForDraft(
         sourceFile.metadata,
         draft.draftKey,
       );
-      if (candidate && !draft.styleImageDecision) {
+      const automatic = importedStyleImageForDraft(
+        sourceFile.metadata,
+        draft.draftKey,
+      );
+      if (candidates.length > 0 && !draft.styleImageDecision) {
         throw new ImportStyleImageDecisionRequiredError();
       }
-      if (!candidate && draft.styleImageDecision) {
+      if (
+        candidates.length === 0 &&
+        (draft.styleImageDecision || draft.styleImageCandidateKey)
+      ) {
         throw new ImportStyleImageDecisionMismatchError();
       }
+
+      let selectedImage = null;
+      if (draft.styleImageDecision === "exclude") {
+        if (draft.styleImageCandidateKey) {
+          throw new ImportStyleImageDecisionMismatchError();
+        }
+      } else if (draft.styleImageDecision === "accept") {
+        const selectedKey =
+          draft.styleImageCandidateKey ?? automatic?.candidateKey;
+        if (!selectedKey) {
+          throw new ImportStyleImageCandidateRequiredError();
+        }
+        const candidate = importedStyleImageCandidate(
+          sourceFile.metadata,
+          selectedKey,
+        );
+        const bound = candidate
+          ? bindImportedStyleImageCandidate(candidate, draft.draftKey)
+          : null;
+        if (!bound) {
+          throw new ImportStyleImageDecisionMismatchError();
+        }
+        if (selectedCandidateKeys.has(selectedKey)) {
+          throw new ImportStyleImageCandidateDuplicateError();
+        }
+        selectedCandidateKeys.add(selectedKey);
+        selectedImage = bound;
+      }
+
       return {
         ...draft,
         extraData: trustedImportExtraData(
           draft.extraData ?? {},
-          draft.styleImageDecision === "accept" ? candidate : null,
+          selectedImage,
           { acceptedBy, sourceFileId },
         ),
       };

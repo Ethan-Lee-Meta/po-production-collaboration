@@ -3,7 +3,9 @@ import type { SourceFileRecord } from "./types.js";
 export type ImportStyleImageDecision = "accept" | "exclude";
 
 export interface ImportStyleImageCandidate {
-  draftKey: string;
+  candidateKey: string;
+  draftKey?: string | undefined;
+  eligibleDraftKeys: readonly string[];
   mediaType: "image/jpeg" | "image/png" | "image/webp";
   originalName: string;
   provenance: Record<string, unknown>;
@@ -11,8 +13,13 @@ export interface ImportStyleImageCandidate {
   sizeBytes: number;
 }
 
+export interface ImportStyleImageSelection {
+  candidateKey?: string | undefined;
+  decision?: ImportStyleImageDecision | undefined;
+}
+
 const sourceFiles = new Map<string, SourceFileRecord>();
-const decisions = new Map<string, ImportStyleImageDecision>();
+const selections = new Map<string, ImportStyleImageSelection>();
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null
@@ -20,20 +27,53 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function stringList(value: unknown): readonly string[] | null {
+  if (!Array.isArray(value)) return null;
+  const items = [
+    ...new Set(
+      value.filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim().length > 0,
+      ),
+    ),
+  ];
+  return items.length > 0 ? items : null;
+}
+
+function legacyCandidateKey(draftKey: string, sha256: string): string {
+  return `legacy:${draftKey}:${sha256.slice(0, 20)}`;
+}
+
 function candidate(value: unknown): ImportStyleImageCandidate | null {
   const item = record(value);
   if (!item) return null;
   const mediaType = item.mediaType;
+  const draftKey =
+    typeof item.draftKey === "string" && item.draftKey.length > 0
+      ? item.draftKey
+      : undefined;
+  const sha256 =
+    typeof item.sha256 === "string" && /^[a-f0-9]{64}$/i.test(item.sha256)
+      ? item.sha256
+      : null;
+  const eligibleDraftKeys =
+    stringList(item.eligibleDraftKeys) ?? (draftKey ? [draftKey] : null);
+  const resolvedCandidateKey =
+    typeof item.candidateKey === "string" && item.candidateKey.length > 0
+      ? item.candidateKey
+      : draftKey && sha256
+        ? legacyCandidateKey(draftKey, sha256)
+        : null;
   if (
-    typeof item.draftKey !== "string" ||
-    item.draftKey.length === 0 ||
+    !resolvedCandidateKey ||
+    !eligibleDraftKeys ||
+    (draftKey && !eligibleDraftKeys.includes(draftKey)) ||
     (mediaType !== "image/jpeg" &&
       mediaType !== "image/png" &&
       mediaType !== "image/webp") ||
     typeof item.originalName !== "string" ||
     item.originalName.length === 0 ||
-    typeof item.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/i.test(item.sha256) ||
+    !sha256 ||
     typeof item.sizeBytes !== "number" ||
     !Number.isSafeInteger(item.sizeBytes) ||
     item.sizeBytes <= 0
@@ -41,16 +81,18 @@ function candidate(value: unknown): ImportStyleImageCandidate | null {
     return null;
   }
   return {
-    draftKey: item.draftKey,
+    candidateKey: resolvedCandidateKey,
+    ...(draftKey ? { draftKey } : {}),
+    eligibleDraftKeys,
     mediaType,
     originalName: item.originalName,
     provenance: record(item.provenance) ?? {},
-    sha256: item.sha256,
+    sha256,
     sizeBytes: item.sizeBytes,
   };
 }
 
-function decisionKey(sourceFileId: string, draftKey: string): string {
+function selectionKey(sourceFileId: string, draftKey: string): string {
   return `${sourceFileId}:${draftKey}`;
 }
 
@@ -75,6 +117,15 @@ export function importStyleImageCandidates(
   });
 }
 
+export function importStyleImageCandidatesForDraft(
+  sourceFile: SourceFileRecord,
+  draftKey: string,
+): readonly ImportStyleImageCandidate[] {
+  return importStyleImageCandidates(sourceFile).filter((item) =>
+    item.eligibleDraftKeys.includes(draftKey),
+  );
+}
+
 export function importStyleImageForDraft(
   sourceFile: SourceFileRecord,
   draftKey: string,
@@ -86,26 +137,52 @@ export function importStyleImageForDraft(
   );
 }
 
-export function importStyleImageDecision(
-  sourceFileId: string,
+export function importStyleImageSelection(
+  sourceFile: SourceFileRecord,
   draftKey: string,
-): ImportStyleImageDecision {
-  return decisions.get(decisionKey(sourceFileId, draftKey)) ?? "accept";
+): ImportStyleImageSelection {
+  const explicit = selections.get(selectionKey(sourceFile.id, draftKey));
+  if (explicit) return explicit;
+  const automatic = importStyleImageForDraft(sourceFile, draftKey);
+  return automatic
+    ? { candidateKey: automatic.candidateKey, decision: "accept" }
+    : {};
 }
 
-export function setImportStyleImageDecision(
+export function selectImportStyleImageCandidate(
   sourceFileId: string,
   draftKey: string,
-  decision: ImportStyleImageDecision,
+  candidateKey: string,
 ): void {
-  decisions.set(decisionKey(sourceFileId, draftKey), decision);
+  for (const [key, value] of selections) {
+    if (
+      key.startsWith(`${sourceFileId}:`) &&
+      key !== selectionKey(sourceFileId, draftKey) &&
+      value.candidateKey === candidateKey
+    ) {
+      selections.set(key, {});
+    }
+  }
+  selections.set(selectionKey(sourceFileId, draftKey), {
+    candidateKey,
+    decision: "accept",
+  });
+}
+
+export function excludeImportStyleImage(
+  sourceFileId: string,
+  draftKey: string,
+): void {
+  selections.set(selectionKey(sourceFileId, draftKey), {
+    decision: "exclude",
+  });
 }
 
 export function importStyleImageContentUrl(
   sourceFileId: string,
-  draftKey: string,
+  candidateKey: string,
 ): string {
-  return `/api/v1/imports/${encodeURIComponent(sourceFileId)}/style-image?draftKey=${encodeURIComponent(draftKey)}`;
+  return `/api/v1/imports/${encodeURIComponent(sourceFileId)}/style-image?candidateKey=${encodeURIComponent(candidateKey)}`;
 }
 
 export function applyImportStyleImageDecisions(
@@ -119,23 +196,33 @@ export function applyImportStyleImageDecisions(
     drafts: body.drafts.map((value) => {
       const draft = record(value);
       if (!draft || typeof draft.draftKey !== "string") return value;
-      const image = importStyleImageForDraft(sourceFile, draft.draftKey);
-      if (!image) {
-        const { styleImageDecision: _decision, ...unchanged } = draft;
-        return unchanged;
+      const candidates = importStyleImageCandidatesForDraft(
+        sourceFile,
+        draft.draftKey,
+      );
+      const {
+        styleImageCandidateKey: _candidateKey,
+        styleImageDecision: _decision,
+        ...base
+      } = draft;
+      if (candidates.length === 0) return base;
+      const selection = importStyleImageSelection(sourceFile, draft.draftKey);
+      if (selection.decision === "exclude") {
+        return { ...base, styleImageDecision: "exclude" };
       }
-      return {
-        ...draft,
-        styleImageDecision: importStyleImageDecision(
-          sourceFileId,
-          draft.draftKey,
-        ),
-      };
+      if (selection.decision === "accept" && selection.candidateKey) {
+        return {
+          ...base,
+          styleImageCandidateKey: selection.candidateKey,
+          styleImageDecision: "accept",
+        };
+      }
+      return base;
     }),
   };
 }
 
 export function clearImportStyleImageReviewState(): void {
   sourceFiles.clear();
-  decisions.clear();
+  selections.clear();
 }

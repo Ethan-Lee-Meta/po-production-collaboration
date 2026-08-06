@@ -1,13 +1,20 @@
 export const IMPORTED_STYLE_IMAGE_EXTRA_KEY = "styleImageImport";
 
-export interface StoredImportedStyleImage {
-  draftKey: string;
+export interface StoredImportedStyleImageCandidate {
+  candidateKey: string;
+  draftKey?: string | undefined;
+  eligibleDraftKeys: readonly string[];
   mediaType: "image/jpeg" | "image/png" | "image/webp";
   originalName: string;
   provenance: Record<string, unknown>;
   sha256: string;
   sizeBytes: number;
   storageKey: string;
+}
+
+export interface StoredImportedStyleImage
+  extends StoredImportedStyleImageCandidate {
+  draftKey: string;
 }
 
 export interface ImportedStyleImageDescriptor extends StoredImportedStyleImage {
@@ -23,7 +30,7 @@ function record(value: unknown): Record<string, unknown> | null {
 
 function mediaType(
   value: unknown,
-): StoredImportedStyleImage["mediaType"] | null {
+): StoredImportedStyleImageCandidate["mediaType"] | null {
   return value === "image/jpeg" ||
     value === "image/png" ||
     value === "image/webp"
@@ -31,20 +38,56 @@ function mediaType(
     : null;
 }
 
-export function storedImportedStyleImage(
+function draftKeys(value: unknown): readonly string[] | null {
+  if (!Array.isArray(value)) return null;
+  const keys = [
+    ...new Set(
+      value.filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim().length > 0,
+      ),
+    ),
+  ];
+  return keys.length > 0 ? keys : null;
+}
+
+function legacyCandidateKey(draftKey: string, sha256: string): string {
+  return `legacy:${draftKey}:${sha256.slice(0, 20)}`;
+}
+
+export function storedImportedStyleImageCandidate(
   value: unknown,
-): StoredImportedStyleImage | null {
+): StoredImportedStyleImageCandidate | null {
   const candidate = record(value);
   if (!candidate) return null;
   const type = mediaType(candidate.mediaType);
+  const assignedDraftKey =
+    typeof candidate.draftKey === "string" && candidate.draftKey.length > 0
+      ? candidate.draftKey
+      : undefined;
+  const sha256 =
+    typeof candidate.sha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(candidate.sha256)
+      ? candidate.sha256
+      : null;
+  const eligibleDraftKeys =
+    draftKeys(candidate.eligibleDraftKeys) ??
+    (assignedDraftKey ? [assignedDraftKey] : null);
+  const resolvedCandidateKey =
+    typeof candidate.candidateKey === "string" &&
+    candidate.candidateKey.length > 0
+      ? candidate.candidateKey
+      : assignedDraftKey && sha256
+        ? legacyCandidateKey(assignedDraftKey, sha256)
+        : null;
   if (
-    typeof candidate.draftKey !== "string" ||
-    candidate.draftKey.length === 0 ||
+    !resolvedCandidateKey ||
+    !eligibleDraftKeys ||
+    (assignedDraftKey && !eligibleDraftKeys.includes(assignedDraftKey)) ||
     !type ||
     typeof candidate.originalName !== "string" ||
     candidate.originalName.length === 0 ||
-    typeof candidate.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/i.test(candidate.sha256) ||
+    !sha256 ||
     typeof candidate.sizeBytes !== "number" ||
     !Number.isSafeInteger(candidate.sizeBytes) ||
     candidate.sizeBytes <= 0 ||
@@ -54,14 +97,23 @@ export function storedImportedStyleImage(
     return null;
   }
   return {
-    draftKey: candidate.draftKey,
+    candidateKey: resolvedCandidateKey,
+    ...(assignedDraftKey ? { draftKey: assignedDraftKey } : {}),
+    eligibleDraftKeys,
     mediaType: type,
     originalName: candidate.originalName,
     provenance: record(candidate.provenance) ?? {},
-    sha256: candidate.sha256,
+    sha256,
     sizeBytes: candidate.sizeBytes,
     storageKey: candidate.storageKey,
   };
+}
+
+export function storedImportedStyleImage(
+  value: unknown,
+): StoredImportedStyleImage | null {
+  const candidate = storedImportedStyleImageCandidate(value);
+  return candidate?.draftKey ? (candidate as StoredImportedStyleImage) : null;
 }
 
 export function importedStyleImageDescriptor(
@@ -95,16 +147,54 @@ export function importedStyleImageFromExtraData(
     : null;
 }
 
+export function importedStyleImageCandidates(
+  metadata: Record<string, unknown>,
+): readonly StoredImportedStyleImageCandidate[] {
+  if (!Array.isArray(metadata.styleImages)) return [];
+  return metadata.styleImages.flatMap((value) => {
+    const candidate = storedImportedStyleImageCandidate(value);
+    return candidate ? [candidate] : [];
+  });
+}
+
+export function importedStyleImageCandidate(
+  metadata: Record<string, unknown>,
+  candidateKey: string,
+): StoredImportedStyleImageCandidate | null {
+  return (
+    importedStyleImageCandidates(metadata).find(
+      (candidate) => candidate.candidateKey === candidateKey,
+    ) ?? null
+  );
+}
+
+export function importedStyleImageCandidatesForDraft(
+  metadata: Record<string, unknown>,
+  draftKey: string,
+): readonly StoredImportedStyleImageCandidate[] {
+  return importedStyleImageCandidates(metadata).filter((candidate) =>
+    candidate.eligibleDraftKeys.includes(draftKey),
+  );
+}
+
 export function importedStyleImageForDraft(
   metadata: Record<string, unknown>,
   draftKey: string,
 ): StoredImportedStyleImage | null {
-  if (!Array.isArray(metadata.styleImages)) return null;
-  for (const value of metadata.styleImages) {
-    const image = storedImportedStyleImage(value);
-    if (image?.draftKey === draftKey) return image;
+  for (const candidate of importedStyleImageCandidates(metadata)) {
+    if (candidate.draftKey === draftKey) {
+      return candidate as StoredImportedStyleImage;
+    }
   }
   return null;
+}
+
+export function bindImportedStyleImageCandidate(
+  candidate: StoredImportedStyleImageCandidate,
+  draftKey: string,
+): StoredImportedStyleImage | null {
+  if (!candidate.eligibleDraftKeys.includes(draftKey)) return null;
+  return { ...candidate, draftKey };
 }
 
 export function trustedImportExtraData(
