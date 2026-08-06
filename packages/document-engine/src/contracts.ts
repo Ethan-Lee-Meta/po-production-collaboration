@@ -43,7 +43,7 @@ export interface DocumentCommentSnapshot {
 }
 
 export interface DocumentStyleImageSnapshot {
-  data: Buffer;
+  data: Buffer<ArrayBuffer>;
   mediaType: "image/jpeg" | "image/png" | "image/webp";
   originalName: string;
 }
