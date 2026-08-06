@@ -32,6 +32,16 @@ export interface ExtractedField {
   provenance: FieldProvenance;
 }
 
+export interface ExtractedStyleImage {
+  data: Buffer;
+  draftKey: string;
+  mediaType: "image/jpeg" | "image/png" | "image/webp";
+  originalName: string;
+  pixelHeight?: number | undefined;
+  pixelWidth?: number | undefined;
+  provenance: FieldProvenance;
+}
+
 export interface NormalizedPurchaseOrderDraft {
   draftKey?: string | undefined;
   customerCode?: string | undefined;
@@ -82,4 +92,5 @@ export interface ParserRunResult {
   fields: readonly ExtractedField[];
   drafts: readonly NormalizedPurchaseOrderDraft[];
   issues: readonly ParserValidationIssue[];
+  styleImages: readonly ExtractedStyleImage[];
 }
