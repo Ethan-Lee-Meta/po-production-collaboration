@@ -1,4 +1,4 @@
-import { V3_FIELDS } from "@po-flow/contracts";
+import { type V3_FACTORY_FIELD_KEYS, V3_FIELDS } from "@po-flow/contracts";
 import ExcelJS from "exceljs";
 
 import type {
@@ -38,6 +38,7 @@ const CUSTOMER_HEADERS = [
   "SEA/AIR",
   "XF DATE",
   "Description",
+  "Factory Summary",
   "Current Progress",
   "Current Role",
   "Current Node",
@@ -51,9 +52,26 @@ const CUSTOMER_HEADERS = [
 ] as const;
 
 const CUSTOMER_COLUMN_WIDTHS = [
-  12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125,
+  12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 12.125, 22,
   16.125, 12, 12.5, 12.375, 20, 15.125,
 ] as const;
+
+type V3FactoryFieldKey = (typeof V3_FACTORY_FIELD_KEYS)[number];
+
+const CUSTOMER_FACTORY_GROUPS: readonly {
+  fieldKeys: readonly V3FactoryFieldKey[];
+  label: string;
+}[] = [
+  {
+    fieldKeys: ["front_odd_knitting_factory", "front_even_knitting_factory"],
+    label: "Knitting",
+  },
+  {
+    fieldKeys: ["front_odd_linking_factory", "front_even_linking_factory"],
+    label: "Linking",
+  },
+  { fieldKeys: ["washing_factory"], label: "Washing" },
+];
 
 const EMPTY_PROGRESS_TEXT = new Set([
   "",
@@ -174,6 +192,22 @@ function commentsSummary(purchaseOrder: DocumentPurchaseOrderSnapshot): string {
     .join("\n");
 }
 
+function factorySummary(purchaseOrder: DocumentPurchaseOrderSnapshot): string {
+  const fields = fieldMap(purchaseOrder);
+  return CUSTOMER_FACTORY_GROUPS.map(({ fieldKeys, label }) => {
+    const names = [
+      ...new Set(
+        fieldKeys
+          .map((key) => nonEmptyText(workbookFieldValue(fields.get(key))))
+          .filter(Boolean),
+      ),
+    ];
+    return names.length > 0 ? `${label}: ${names.join(" / ")}` : "";
+  })
+    .filter(Boolean)
+    .join("\n");
+}
+
 function customerRowValues(
   purchaseOrder: DocumentPurchaseOrderSnapshot,
   batchId: string,
@@ -193,6 +227,7 @@ function customerRowValues(
     nonEmptyText(
       purchaseOrder.descriptionOriginal ?? purchaseOrder.descriptionZh,
     ),
+    factorySummary(purchaseOrder),
     progressDescription(purchaseOrder),
     nonEmptyText(current?.roleKey),
     nonEmptyText(current?.stageLabel),
@@ -324,7 +359,7 @@ function styleCustomerHeader(sheet: ExcelJS.Worksheet): void {
       size: 10,
     };
     cell.fill = fill(
-      column >= 9 && column <= 15 ? COLORS.customerGreen : COLORS.white,
+      column >= 9 && column <= 16 ? COLORS.customerGreen : COLORS.white,
     );
     cell.alignment = {
       horizontal: "center",
@@ -375,14 +410,14 @@ function addCustomerProgress(
     const row = sheet.addRow(customerRowValues(purchaseOrder, input.batchId));
     row.height = 56;
     for (let column = 1; column <= CUSTOMER_HEADERS.length; column += 1) {
-      styleDataCell(row.getCell(column), [9, 10, 14, 15].includes(column));
+      styleDataCell(row.getCell(column), [9, 10, 11, 15, 16].includes(column));
     }
   }
 
   CUSTOMER_COLUMN_WIDTHS.forEach((width, index) => {
     sheet.getColumn(index + 1).width = width;
   });
-  for (let column = 16; column <= 19; column += 1) {
+  for (let column = 17; column <= 20; column += 1) {
     sheet.getColumn(column).hidden = true;
     sheet.getColumn(column).width = 3;
   }

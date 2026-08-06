@@ -53,6 +53,36 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
       updatedByName: "彭加伟",
       value: "东莞织片一厂",
     },
+    {
+      fieldKey: "front_even_knitting_factory",
+      manuallyCompleted: false,
+      numericValue: null,
+      stageKey: "front_finishing",
+      state: "complete",
+      updatedAt: "2026-08-01T08:00:00Z",
+      updatedByName: "柯小君",
+      value: "东莞织片一厂",
+    },
+    {
+      fieldKey: "front_odd_linking_factory",
+      manuallyCompleted: false,
+      numericValue: null,
+      stageKey: "front_finishing",
+      state: "complete",
+      updatedAt: "2026-08-01T08:00:00Z",
+      updatedByName: "彭加伟",
+      value: "东莞缝挑二厂",
+    },
+    {
+      fieldKey: "washing_factory",
+      manuallyCompleted: false,
+      numericValue: null,
+      stageKey: "back_preparation",
+      state: "complete",
+      updatedAt: "2026-08-01T09:00:00Z",
+      updatedByName: "洪总",
+      value: "惠州洗水厂",
+    },
   ],
   freightMethodOriginal: "Sea",
   freightMethodZh: "海运",
@@ -84,6 +114,18 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
     },
   ],
   updatedAt: "2026-08-01T00:00:00Z",
+};
+
+const factorylessPurchaseOrder: DocumentPurchaseOrderSnapshot = {
+  ...purchaseOrder,
+  batchNumber: "K2",
+  currentVersion: 1,
+  customerStyle: "BYY15527",
+  fields: purchaseOrder.fields.filter(
+    ({ fieldKey }) => !fieldKey.endsWith("_factory"),
+  ),
+  id: "20000000-0000-4000-8000-000000000002",
+  poNumber: "PO-101",
 };
 
 describe("progress workbooks", () => {
@@ -132,7 +174,7 @@ describe("progress workbooks", () => {
     const generated = await generateProgressWorkbook({
       batchId,
       dataCutoffAt: "2026-08-02T00:00:00Z",
-      purchaseOrders: [purchaseOrder],
+      purchaseOrders: [purchaseOrder, factorylessPurchaseOrder],
       templateKey: "customer-progress-v1",
     });
     const workbook = new ExcelJS.Workbook();
@@ -152,12 +194,17 @@ describe("progress workbooks", () => {
       type: "pattern",
     });
     expect(sheet.getColumn(1).width).toBe(12.125);
-    expect(sheet.getColumn(16).hidden).toBe(true);
-    expect(sheet.getCell("K2").text).toBe("administrator");
-    expect(sheet.getCell("L2").text).toBe("PO 建档");
+    expect(sheet.getCell("J1").text).toBe("Factory Summary");
+    expect(sheet.getCell("J2").text).toBe(
+      "Knitting: 东莞织片一厂\nLinking: 东莞缝挑二厂\nWashing: 惠州洗水厂",
+    );
+    expect(sheet.getCell("J3").text).toBe("");
+    expect(sheet.getColumn(17).hidden).toBe(true);
+    expect(sheet.getCell("L2").text).toBe("administrator");
+    expect(sheet.getCell("M2").text).toBe("PO 建档");
     expect(sheet.getCell("B2").border.left?.style).toBe("thin");
 
-    sheet.getCell("O2").value = "请更新交期";
+    sheet.getCell("P2").value = "请更新交期";
     const updated = Buffer.from(await workbook.xlsx.writeBuffer());
     await expect(parseCustomerCommentsWorkbook(updated)).resolves.toEqual([
       {

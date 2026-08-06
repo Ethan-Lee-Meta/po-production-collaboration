@@ -5,7 +5,7 @@ export const V3_SOURCE = {
   fileName: "订单生产进度表V3.xlsx",
   sha256: "29dee583f3945052763b0b5a90c667b9e529214e7f80e1f4edb491d12c345f34",
   sourceRange: "表一!A1:BA42",
-  exportRange: "表二!A1:O30",
+  exportRange: "表二!A1:P30",
 } as const;
 
 export const SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY =
@@ -792,6 +792,7 @@ export const V3_EXPORT_COLUMNS = [
   "SEA/AIR",
   "XF DATE",
   "Description",
+  "Factory Summary",
   "Current Progress",
   "Current Role",
   "Current Node",
