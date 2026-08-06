@@ -46,6 +46,7 @@ describeWithDatabase("import style image preview API", () => {
   let auth: { cookie: string; csrf: string };
   let sourceFileId: string;
   const draftKey = "PO 1/BLUE";
+  const candidateKey = "pdf:p2-image-7:abc123";
 
   beforeAll(async () => {
     storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-import-preview-"));
@@ -104,7 +105,7 @@ describeWithDatabase("import style image preview API", () => {
 
     const stored = await storage.storeStyleImage({
       stream: Readable.from(png),
-      originalName: "auto-style.png",
+      originalName: "candidate-style.png",
       declaredMediaType: "image/png",
       maxBytes: 8 * 1_024 * 1_024,
     });
@@ -112,24 +113,27 @@ describeWithDatabase("import style image preview API", () => {
       .insert(schema.sourceFiles)
       .values({
         sha256: "a".repeat(64),
-        originalName: "source.xlsx",
-        storedName: "source.xlsx",
-        storageKey: "source-files/source.xlsx",
-        mediaType:
-          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        originalName: "source.pdf",
+        storedName: "source.pdf",
+        storageKey: "source-files/source.pdf",
+        mediaType: "application/pdf",
         sizeBytes: 2_048,
         state: "review",
         parserKey: "test-parser",
         parserVersion: "1.0.0",
         metadata: {
-          drafts: [{ draftKey, extraData: {} }],
+          drafts: [
+            { draftKey, extraData: {} },
+            { draftKey: "PO-2", extraData: {} },
+          ],
           issues: [],
           styleImages: [
             {
-              draftKey,
+              candidateKey,
+              eligibleDraftKeys: [draftKey, "PO-2"],
               mediaType: stored.mediaType,
               originalName: stored.originalName,
-              provenance: { cell: "1:4", sheet: "PO" },
+              provenance: { page: 2 },
               sha256: stored.sha256,
               sizeBytes: stored.sizeBytes,
               storageKey: stored.storageKey,
@@ -149,10 +153,10 @@ describeWithDatabase("import style image preview API", () => {
     await rm(storageRoot, { recursive: true, force: true });
   });
 
-  it("requires import access and streams the reviewed candidate without leaking storage paths", async () => {
+  it("requires import access and streams an unbound candidate without leaking storage paths", async () => {
     const unauthenticated = await app.inject({
       method: "GET",
-      url: `/api/v1/imports/${sourceFileId}/style-image?draftKey=${encodeURIComponent(draftKey)}`,
+      url: `/api/v1/imports/${sourceFileId}/style-image?candidateKey=${encodeURIComponent(candidateKey)}`,
     });
     expect(unauthenticated.statusCode).toBe(401);
 
@@ -162,13 +166,17 @@ describeWithDatabase("import style image preview API", () => {
       headers: { cookie: auth.cookie },
     });
     expect(record.statusCode).toBe(200);
+    expect(record.json().metadata.styleImages[0]).toMatchObject({
+      candidateKey,
+      eligibleDraftKeys: [draftKey, "PO-2"],
+    });
     expect(record.json().metadata.styleImages[0]).not.toHaveProperty(
       "storageKey",
     );
 
     const preview = await app.inject({
       method: "GET",
-      url: `/api/v1/imports/${sourceFileId}/style-image?draftKey=${encodeURIComponent(draftKey)}`,
+      url: `/api/v1/imports/${sourceFileId}/style-image?candidateKey=${encodeURIComponent(candidateKey)}`,
       headers: { cookie: auth.cookie },
     });
     expect(preview.statusCode).toBe(200);
@@ -178,13 +186,20 @@ describeWithDatabase("import style image preview API", () => {
     expect(preview.rawPayload).toEqual(png);
   });
 
-  it("rejects stale or missing preview targets", async () => {
+  it("rejects stale, missing, and malformed preview targets", async () => {
     const missing = await app.inject({
       method: "GET",
-      url: `/api/v1/imports/${sourceFileId}/style-image?draftKey=missing`,
+      url: `/api/v1/imports/${sourceFileId}/style-image?candidateKey=missing`,
       headers: { cookie: auth.cookie },
     });
     expect(missing.statusCode).toBe(404);
+
+    const malformed = await app.inject({
+      method: "GET",
+      url: `/api/v1/imports/${sourceFileId}/style-image`,
+      headers: { cookie: auth.cookie },
+    });
+    expect(malformed.statusCode).toBe(400);
 
     await connection.db
       .update(schema.sourceFiles)
@@ -192,7 +207,7 @@ describeWithDatabase("import style image preview API", () => {
       .where(eq(schema.sourceFiles.id, sourceFileId));
     const stale = await app.inject({
       method: "GET",
-      url: `/api/v1/imports/${sourceFileId}/style-image?draftKey=${encodeURIComponent(draftKey)}`,
+      url: `/api/v1/imports/${sourceFileId}/style-image?candidateKey=${encodeURIComponent(candidateKey)}`,
       headers: { cookie: auth.cookie },
     });
     expect(stale.statusCode).toBe(409);
