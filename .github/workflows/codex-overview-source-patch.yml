@@ -1,0 +1,40 @@
+name: Apply overview web source patch
+
+on:
+  push:
+    branches:
+      - codex/overview-aggregation-phase-3-batch-7
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    if: >-
+      github.actor == 'Ethan-Lee-Meta' &&
+      !contains(github.event.head_commit.message, 'codex: apply overview web integration')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out source branch
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: codex/overview-aggregation-phase-3-batch-7
+
+      - name: Apply deterministic source patch
+        run: node tools/codex-apply-overview-web.mjs
+
+      - name: Remove one-time patch files
+        run: |
+          rm .github/workflows/codex-overview-source-patch.yml
+          rm tools/codex-apply-overview-web.mjs
+
+      - name: Commit patched sources
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/web/src/main.ts apps/web/src/api.ts apps/web/src/types.ts
+          git add -u .github/workflows/codex-overview-source-patch.yml tools/codex-apply-overview-web.mjs
+          git commit -m "codex: apply overview web integration"
+          git push origin HEAD:codex/overview-aggregation-phase-3-batch-7
