@@ -204,7 +204,9 @@ export async function styleImageRoutes(
     { preHandler: readGuards },
     async (request, reply) => {
       try {
-        const image = await options.repository.findById(parseId(request.params));
+        const image = await options.repository.findById(
+          parseId(request.params),
+        );
         if (!image) return mapError(new StyleImageNotFoundError());
         await assertCanReadPurchaseOrder(
           request,
