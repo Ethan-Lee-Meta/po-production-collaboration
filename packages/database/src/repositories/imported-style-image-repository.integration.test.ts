@@ -72,13 +72,17 @@ const reviewedDraft: ImportReviewDraft = {
   },
 };
 
+function withoutCandidate(draft: ImportReviewDraft): ImportReviewDraft {
+  const { styleImageCandidateKey: _candidateKey, ...rest } = draft;
+  return rest;
+}
+
 function secondDraft(): ImportReviewDraft {
   return {
-    ...reviewedDraft,
+    ...withoutCandidate(reviewedDraft),
     draftKey: "PO-IMAGE-2",
     poNumber: "PO-IMAGE-2",
     customerStyle: "STYLE-IMAGE-2",
-    styleImageCandidateKey: undefined,
   };
 }
 
@@ -242,8 +246,7 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
       sourceFileId,
       [
         {
-          ...reviewedDraft,
-          styleImageCandidateKey: undefined,
+          ...withoutCandidate(reviewedDraft),
           styleImageDecision: "exclude",
         },
       ],
@@ -255,10 +258,10 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
   });
 
   it("requires an ambiguous candidate and rejects assigning it twice", async () => {
+    const { draftKey: _draftKey, ...candidateBase } = importedCandidate;
     const firstCandidate = {
-      ...importedCandidate,
+      ...candidateBase,
       candidateKey: "pdf:candidate-1",
-      draftKey: undefined,
       eligibleDraftKeys: ["PO-IMAGE-1", "PO-IMAGE-2"],
     };
     const secondCandidate = {
@@ -278,8 +281,7 @@ describeWithDatabase("ImportedStyleImageRepository", () => {
         sourceFileId,
         [
           {
-            ...reviewedDraft,
-            styleImageCandidateKey: undefined,
+            ...withoutCandidate(reviewedDraft),
             styleImageDecision: "accept",
           },
         ],
