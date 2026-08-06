@@ -160,10 +160,7 @@ export async function readPdfEmbeddedImages(
         let value: unknown = null;
         if (operation === OPS.paintInlineImageXObject) {
           value = args[0];
-        } else if (
-          operation === OPS.paintImageXObject ||
-          operation === OPS.paintJpegXObject
-        ) {
+        } else if (operation === OPS.paintImageXObject) {
           if (typeof args[0] !== "string") continue;
           objectId = args[0];
           if (seen.has(objectId)) continue;
