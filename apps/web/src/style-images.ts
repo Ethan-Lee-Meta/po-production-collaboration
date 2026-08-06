@@ -49,7 +49,9 @@ export interface StyleImageContext {
   uploadBlockedReason: string | null;
 }
 
-export function validateStyleImageFile(file: StyleImageFileLike): string | null {
+export function validateStyleImageFile(
+  file: StyleImageFileLike,
+): string | null {
   if (!Number.isSafeInteger(file.size) || file.size <= 0) {
     return "请选择内容有效的图片文件。";
   }
@@ -57,13 +59,18 @@ export function validateStyleImageFile(file: StyleImageFileLike): string | null 
     return "款式图片不能超过 8 MB。";
   }
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (!acceptedExtensions.has(extension) || !acceptedMediaTypes.has(file.type)) {
+  if (
+    !acceptedExtensions.has(extension) ||
+    !acceptedMediaTypes.has(file.type)
+  ) {
     return "只允许上传 JPG、PNG 或 WebP 图片。";
   }
   return null;
 }
 
-export function styleImageSourceLabel(source: StyleImageRecord["source"]): string {
+export function styleImageSourceLabel(
+  source: StyleImageRecord["source"],
+): string {
   return source === "import" ? "原始 PO 提取" : "人工上传";
 }
 
@@ -81,7 +88,8 @@ export function styleImageContext(
   const field = task?.fields.find(({ key }) => key === "image");
   if (!task || !field) return null;
 
-  const hasWritePermission = session.user.permissions.includes("progress.write");
+  const hasWritePermission =
+    session.user.permissions.includes("progress.write");
   const ownsTask = task.assigneeUserId === session.user.id;
   const isAdministrator = session.user.roles.includes("administrator");
   const purchaseOrderActive = progress.purchaseOrder.state === "active";
