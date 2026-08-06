@@ -84,15 +84,35 @@ export class ParserRegistry {
     const fields = await selected.parser.extract(file);
     const drafts = await selected.parser.normalize(fields);
     const parserIssues = selected.parser.validate(drafts);
-    const extractedImages = await extractStyleImages(file, fields, drafts);
-    return {
-      parserKey: selected.parser.key,
-      parserVersion: selected.parser.version,
-      detection: selected.detection,
-      fields,
-      drafts,
-      issues: [...parserIssues, ...extractedImages.issues],
-      styleImages: extractedImages.styleImages,
-    };
+    try {
+      const extractedImages = await extractStyleImages(file, fields, drafts);
+      return {
+        parserKey: selected.parser.key,
+        parserVersion: selected.parser.version,
+        detection: selected.detection,
+        fields,
+        drafts,
+        issues: [...parserIssues, ...extractedImages.issues],
+        styleImages: extractedImages.styleImages,
+      };
+    } catch {
+      return {
+        parserKey: selected.parser.key,
+        parserVersion: selected.parser.version,
+        detection: selected.detection,
+        fields,
+        drafts,
+        issues: [
+          ...parserIssues,
+          {
+            code: "STYLE_IMAGE_EXTRACTION_FAILED",
+            fieldKey: "image",
+            message: "来源文件中的图片无法安全提取，可继续核对 PO 并在导入后人工上传图片。",
+            severity: "review",
+          },
+        ],
+        styleImages: [],
+      };
+    }
   }
 }
