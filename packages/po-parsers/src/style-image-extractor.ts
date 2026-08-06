@@ -40,7 +40,9 @@ function safeName(value: string): string {
 }
 
 function sourceBaseName(file: ParserFile): string {
-  return safeName(path.basename(file.originalName, path.extname(file.originalName)));
+  return safeName(
+    path.basename(file.originalName, path.extname(file.originalName)),
+  );
 }
 
 function imageArea(image: {
@@ -48,7 +50,9 @@ function imageArea(image: {
   pixelWidth?: number | undefined;
   data: Buffer;
 }): number {
-  return (image.pixelHeight ?? 0) * (image.pixelWidth ?? 0) || image.data.length;
+  return (
+    (image.pixelHeight ?? 0) * (image.pixelWidth ?? 0) || image.data.length
+  );
 }
 
 function likelyStyleImage(image: {
@@ -148,7 +152,8 @@ function xlsxStyleImages(
 
   assignments.sort(
     (left, right) =>
-      left.score - right.score || imageArea(right.image) - imageArea(left.image),
+      left.score - right.score ||
+      imageArea(right.image) - imageArea(left.image),
   );
   const usedDrafts = new Set<string>();
   const usedImages = new Set<XlsxEmbeddedImage>();
@@ -231,8 +236,9 @@ function pdfStyleImages(
     const pageCandidates = candidates.filter(
       (image) => pages.length === 0 || pages.includes(image.page),
     );
-    const selected = [...(pageCandidates.length > 0 ? pageCandidates : candidates)]
-      .sort((left, right) => imageArea(right) - imageArea(left))[0];
+    const selected = [
+      ...(pageCandidates.length > 0 ? pageCandidates : candidates),
+    ].sort((left, right) => imageArea(right) - imageArea(left))[0];
     return {
       issues: [],
       styleImages: selected ? [pdfCandidate(file, draftKey, selected)] : [],
@@ -265,7 +271,8 @@ function pdfStyleImages(
       code: "STYLE_IMAGE_AMBIGUOUS",
       draftKey,
       fieldKey: "image",
-      message: "同一 PDF 页面包含多个 PO 条目，无法可靠判断款式图片归属，请人工上传确认。",
+      message:
+        "同一 PDF 页面包含多个 PO 条目，无法可靠判断款式图片归属，请人工上传确认。",
       severity: "review",
     }),
   );
