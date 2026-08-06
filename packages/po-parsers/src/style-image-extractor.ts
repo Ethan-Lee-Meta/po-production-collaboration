@@ -259,9 +259,10 @@ function pdfStyleImages(
     const pageImages = candidates
       .filter((image) => image.page === page)
       .sort((left, right) => imageArea(right) - imageArea(left));
-    if (pageImages.length === 0) continue;
+    const pageImage = pageImages[0];
+    if (!pageImage) continue;
     if (pageDrafts.length === 1) {
-      selected.push(pdfCandidate(file, pageDrafts[0] as string, pageImages[0]));
+      selected.push(pdfCandidate(file, pageDrafts[0] as string, pageImage));
     } else {
       for (const draftKey of pageDrafts) ambiguousDrafts.add(draftKey);
     }
