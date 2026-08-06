@@ -51,27 +51,43 @@ function draftKeys(value: unknown): readonly string[] | null {
   return keys.length > 0 ? keys : null;
 }
 
+function legacyCandidateKey(draftKey: string, sha256: string): string {
+  return `legacy:${draftKey}:${sha256.slice(0, 20)}`;
+}
+
 export function storedImportedStyleImageCandidate(
   value: unknown,
 ): StoredImportedStyleImageCandidate | null {
   const candidate = record(value);
   if (!candidate) return null;
   const type = mediaType(candidate.mediaType);
-  const eligibleDraftKeys = draftKeys(candidate.eligibleDraftKeys);
   const assignedDraftKey =
     typeof candidate.draftKey === "string" && candidate.draftKey.length > 0
       ? candidate.draftKey
       : undefined;
+  const sha256 =
+    typeof candidate.sha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(candidate.sha256)
+      ? candidate.sha256
+      : null;
+  const eligibleDraftKeys =
+    draftKeys(candidate.eligibleDraftKeys) ??
+    (assignedDraftKey ? [assignedDraftKey] : null);
+  const resolvedCandidateKey =
+    typeof candidate.candidateKey === "string" &&
+    candidate.candidateKey.length > 0
+      ? candidate.candidateKey
+      : assignedDraftKey && sha256
+        ? legacyCandidateKey(assignedDraftKey, sha256)
+        : null;
   if (
-    typeof candidate.candidateKey !== "string" ||
-    candidate.candidateKey.length === 0 ||
+    !resolvedCandidateKey ||
     !eligibleDraftKeys ||
     (assignedDraftKey && !eligibleDraftKeys.includes(assignedDraftKey)) ||
     !type ||
     typeof candidate.originalName !== "string" ||
     candidate.originalName.length === 0 ||
-    typeof candidate.sha256 !== "string" ||
-    !/^[a-f0-9]{64}$/i.test(candidate.sha256) ||
+    !sha256 ||
     typeof candidate.sizeBytes !== "number" ||
     !Number.isSafeInteger(candidate.sizeBytes) ||
     candidate.sizeBytes <= 0 ||
@@ -81,13 +97,13 @@ export function storedImportedStyleImageCandidate(
     return null;
   }
   return {
-    candidateKey: candidate.candidateKey,
+    candidateKey: resolvedCandidateKey,
     ...(assignedDraftKey ? { draftKey: assignedDraftKey } : {}),
     eligibleDraftKeys,
     mediaType: type,
     originalName: candidate.originalName,
     provenance: record(candidate.provenance) ?? {},
-    sha256: candidate.sha256,
+    sha256,
     sizeBytes: candidate.sizeBytes,
     storageKey: candidate.storageKey,
   };
