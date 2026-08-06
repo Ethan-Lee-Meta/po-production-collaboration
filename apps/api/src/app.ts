@@ -15,6 +15,7 @@ import {
   PurchaseOrderListPaginationRepository,
   PurchaseOrderRepository,
   RecordListPaginationRepository,
+  StyleImageRepository,
   TestPurchaseOrderDeletionRepository,
   TranslationRepository,
   WorkflowRepository,
@@ -42,6 +43,7 @@ import { importRoutes } from "./routes/imports.js";
 import { overviewRoutes } from "./routes/overview.js";
 import { progressRoutes } from "./routes/progress.js";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.js";
+import { styleImageRoutes } from "./routes/style-images.js";
 import { translationRoutes } from "./routes/translations.js";
 
 export interface BuildAppOptions {
@@ -194,6 +196,13 @@ export async function buildApp(
         ),
         storage: options.fileStorage,
         workflows: new WorkflowRepository(options.databaseConnection.db),
+      });
+      await app.register(styleImageRoutes, {
+        prefix: "/api/v1",
+        guards: authGuards,
+        maxBytes: options.config.uploadMaxBytes,
+        repository: new StyleImageRepository(options.databaseConnection.db),
+        storage: options.fileStorage,
       });
       await app.register(documentRoutes, {
         prefix: "/api/v1/documents",

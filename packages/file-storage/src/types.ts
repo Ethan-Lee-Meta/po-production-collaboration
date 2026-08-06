@@ -49,6 +49,23 @@ export interface SourceFileStorage {
     input: StoreGeneratedStreamInput,
   ): Promise<StoredGeneratedFile>;
   storeCommentImportFile(buffer: Buffer): Promise<StoredCommentImportFile>;
+  storeStyleImage(input: StoreStyleImageInput): Promise<StoredStyleImage>;
+}
+
+export interface StoreStyleImageInput {
+  stream: Readable;
+  originalName: string;
+  declaredMediaType: string;
+  maxBytes: number;
+}
+
+export interface StoredStyleImage {
+  created: boolean;
+  mediaType: string;
+  originalName: string;
+  sha256: string;
+  sizeBytes: number;
+  storageKey: string;
 }
 
 export interface StoreGeneratedFileInput {
@@ -126,5 +143,29 @@ export class StorageCollisionError extends Error {
   constructor() {
     super("Stored content does not match the content-addressed key.");
     this.name = "StorageCollisionError";
+  }
+}
+
+export class InvalidStyleImageFilenameError extends Error {
+  constructor() {
+    super("The style image filename is invalid.");
+    this.name = "InvalidStyleImageFilenameError";
+  }
+}
+
+export class UnsupportedStyleImageError extends Error {
+  constructor() {
+    super("Only valid JPEG, PNG, and WebP style images are supported.");
+    this.name = "UnsupportedStyleImageError";
+  }
+}
+
+export class StyleImageTooLargeError extends Error {
+  readonly maxBytes: number;
+
+  constructor(maxBytes: number) {
+    super(`The style image exceeds the ${maxBytes} byte limit.`);
+    this.name = "StyleImageTooLargeError";
+    this.maxBytes = maxBytes;
   }
 }

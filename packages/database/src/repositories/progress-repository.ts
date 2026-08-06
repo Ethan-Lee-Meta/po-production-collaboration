@@ -254,6 +254,7 @@ export class ProgressRepository {
       } else {
         if (
           field.type === "number" ||
+          field.type === "image" ||
           (field.type === "boolean" && typeof input.value !== "boolean") ||
           (field.type !== "boolean" && typeof input.value !== "string")
         ) {
