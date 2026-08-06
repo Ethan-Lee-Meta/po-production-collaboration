@@ -19,6 +19,8 @@ required_files=(
   assets/progress-scrollbar.js
   assets/progress-presentation.js
   assets/translations-link.js
+  assets/style-image-ui.js
+  assets/style-image-ui.css
   assets/translations-admin.js
   assets/translations-admin.css
 )
@@ -37,6 +39,14 @@ if ! grep -Fq 'id="app"' "$web_root/index.html"; then
 fi
 if ! grep -Fq '/assets/main.js' "$web_root/index.html"; then
   echo "index.html does not reference the main application bundle." >&2
+  exit 65
+fi
+if ! grep -Fq '/assets/style-image-ui.js' "$web_root/index.html"; then
+  echo "index.html does not reference the style image bundle." >&2
+  exit 65
+fi
+if ! grep -Fq '/assets/style-image-ui.css' "$web_root/index.html"; then
+  echo "index.html does not reference the style image stylesheet." >&2
   exit 65
 fi
 if ! grep -Fq 'id="translation-app"' "$web_root/translations.html"; then
