@@ -69,7 +69,7 @@ export type WorkflowTaskBucket = "ready" | "waiting" | "completed" | "all";
 export interface ProgressExportFilters {
   bucket: WorkflowTaskBucket;
   customerId?: string;
-  purchaseOrderState?: PurchaseOrderState;
+  purchaseOrderState?: PurchaseOrderState | undefined;
   exFactoryDateFrom?: string;
   exFactoryDateTo?: string;
   keyword?: string;
