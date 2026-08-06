@@ -52,8 +52,8 @@ describe("collectCursorPages", () => {
       .mockResolvedValueOnce({ items: [1], nextCursor: "same", total: 2 })
       .mockResolvedValueOnce({ items: [2], nextCursor: "same", total: 2 });
 
-    await expect(collectCursorPages("/items?limit=1", fetchPage)).rejects.toThrow(
-      "分页游标重复",
-    );
+    await expect(
+      collectCursorPages("/items?limit=1", fetchPage),
+    ).rejects.toThrow("分页游标重复");
   });
 });
