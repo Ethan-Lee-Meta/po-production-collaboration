@@ -84,6 +84,17 @@ export class ParserRegistry {
     const fields = await selected.parser.extract(file);
     const drafts = await selected.parser.normalize(fields);
     const parserIssues = selected.parser.validate(drafts);
+    if (selected.parser === this.fallback) {
+      return {
+        parserKey: selected.parser.key,
+        parserVersion: selected.parser.version,
+        detection: selected.detection,
+        fields,
+        drafts,
+        issues: parserIssues,
+        styleImages: [],
+      };
+    }
     try {
       const extractedImages = await extractStyleImages(file, fields, drafts);
       return {
