@@ -220,7 +220,38 @@ export class StyleImageRepository {
     });
   }
 
+  async canReadPurchaseOrder(
+    purchaseOrderId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const [purchaseOrder] = await this.database
+      .select({ id: purchaseOrders.id })
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.id, purchaseOrderId))
+      .limit(1);
+    if (!purchaseOrder) throw new StyleImageNotFoundError();
+
+    const [task] = await this.database
+      .select({ id: purchaseOrderStageTasks.id })
+      .from(purchaseOrderStageTasks)
+      .where(
+        and(
+          eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId),
+          eq(purchaseOrderStageTasks.assigneeUserId, userId),
+        ),
+      )
+      .limit(1);
+    return Boolean(task);
+  }
+
   async listForPurchaseOrder(purchaseOrderId: string) {
+    const [purchaseOrder] = await this.database
+      .select({ id: purchaseOrders.id })
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.id, purchaseOrderId))
+      .limit(1);
+    if (!purchaseOrder) throw new StyleImageNotFoundError();
+
     const [currentStatus, items] = await Promise.all([
       this.database
         .select({ value: statusValues.value })
