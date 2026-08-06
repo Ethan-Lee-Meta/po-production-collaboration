@@ -14,8 +14,11 @@ const onePixelPng = Buffer.from(
   "base64",
 );
 
-function paddedPng(marker: number): Buffer {
-  return Buffer.concat([onePixelPng, Buffer.alloc(700, marker)]);
+function paddedPngBase64(marker: number): string {
+  return `data:image/png;base64,${Buffer.concat([
+    onePixelPng,
+    Buffer.alloc(700, marker),
+  ]).toString("base64")}`;
 }
 
 function parserFile(buffer: Buffer): ParserFile {
@@ -51,11 +54,11 @@ describe("style image extraction", () => {
     sheet.getCell("B6").value = "STYLE-A";
     sheet.getCell("B26").value = "STYLE-B";
     const firstImage = workbook.addImage({
-      buffer: paddedPng(1),
+      base64: paddedPngBase64(1),
       extension: "png",
     });
     const secondImage = workbook.addImage({
-      buffer: paddedPng(2),
+      base64: paddedPngBase64(2),
       extension: "png",
     });
     sheet.addImage(firstImage, {
@@ -99,7 +102,7 @@ describe("style image extraction", () => {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Contract Confirmation");
     const imageId = workbook.addImage({
-      buffer: paddedPng(3),
+      base64: paddedPngBase64(3),
       extension: "png",
     });
     sheet.addImage(imageId, {
