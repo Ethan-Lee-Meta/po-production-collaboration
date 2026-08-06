@@ -1,9 +1,15 @@
 import { V3_RESPONSIBILITIES } from "@po-flow/contracts";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createDatabase, type DatabaseConnection } from "../client.js";
 import { migrateDatabase } from "../migration.js";
-import { customers, purchaseOrders, users } from "../schema/index.js";
+import {
+  customers,
+  purchaseOrders,
+  statusValues,
+  users,
+} from "../schema/index.js";
 import { seedWorkflowV3 } from "../seeds/workflow-v3.js";
 import { WorkflowRepository } from "./workflow-repository.js";
 import { WorkflowTaskPaginationRepository } from "./workflow-task-pagination-repository.js";
@@ -105,6 +111,24 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     return purchaseOrder;
   }
 
+  async function setFactoryName(
+    purchaseOrderId: string,
+    fieldKey: string,
+    factoryName: string,
+  ) {
+    const updated = await connection.db
+      .update(statusValues)
+      .set({ value: factoryName })
+      .where(
+        and(
+          eq(statusValues.purchaseOrderId, purchaseOrderId),
+          eq(statusValues.fieldKey, fieldKey),
+        ),
+      )
+      .returning({ id: statusValues.id });
+    expect(updated).toHaveLength(1);
+  }
+
   it("returns stable pages, an exact total, and null shipping dates last", async () => {
     await createAndActivate("K101", "PO-001", "2026-09-15");
     await createAndActivate("K103", "PO-002", "2026-09-15");
@@ -178,5 +202,69 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
         filters,
       ),
     ).toEqual([even.id]);
+  });
+
+  it("matches factory names in the shared keyword filter and export selection", async () => {
+    const odd = await createAndActivate("K101", "FACTORY-ODD", "2026-09-10");
+    const even = await createAndActivate(
+      "K102",
+      "FACTORY-EVEN",
+      "2026-09-12",
+    );
+    const other = await createAndActivate(
+      "K103",
+      "FACTORY-OTHER",
+      "2026-09-14",
+    );
+    await setFactoryName(
+      odd.id,
+      "front_odd_knitting_factory",
+      "Dongguan Alpha Factory",
+    );
+    await setFactoryName(
+      even.id,
+      "front_even_knitting_factory",
+      "Dongguan Beta Factory",
+    );
+    await setFactoryName(other.id, "washing_factory", "Huizhou Wash House");
+
+    const filters = {
+      bucket: "waiting" as const,
+      customerId,
+      keyword: "alpha factory",
+      limit: 50,
+      purchaseOrderState: "active" as const,
+      stageKey: "front_finishing",
+    };
+    const page = await paginationRepository.listAllTasks(filters);
+    expect(page.total).toBe(1);
+    expect(page.items).toEqual([
+      expect.objectContaining({
+        poNumber: "FACTORY-ODD",
+        purchaseOrderId: odd.id,
+        stageKey: "front_finishing",
+      }),
+    ]);
+    expect(await paginationRepository.listAllPurchaseOrderIds(filters)).toEqual([
+      odd.id,
+    ]);
+
+    const oddAssignee = people.get("peng_jiawei");
+    const evenAssignee = people.get("ke_xiaojun");
+    if (!oddAssignee || !evenAssignee) {
+      throw new Error("Expected front-finishing assignees");
+    }
+    expect(
+      await paginationRepository.listPurchaseOrderIdsForUser(
+        oddAssignee,
+        filters,
+      ),
+    ).toEqual([odd.id]);
+    expect(
+      await paginationRepository.listPurchaseOrderIdsForUser(
+        evenAssignee,
+        filters,
+      ),
+    ).toEqual([]);
   });
 });
