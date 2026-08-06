@@ -16,15 +16,8 @@ function booleanOption(name, environmentName, errors) {
 
 const errors = [];
 const appId = option("app-id", "WECHAT_MINIAPP_APPID");
-const apiBaseUrl = option(
-  "api-base-url",
-  "WECHAT_MINIAPP_API_BASE_URL",
-);
-const urlCheck = booleanOption(
-  "url-check",
-  "WECHAT_MINIAPP_URL_CHECK",
-  errors,
-);
+const apiBaseUrl = option("api-base-url", "WECHAT_MINIAPP_API_BASE_URL");
+const urlCheck = booleanOption("url-check", "WECHAT_MINIAPP_URL_CHECK", errors);
 const rolePreviewEnabled = booleanOption(
   "role-preview-enabled",
   "WECHAT_MINIAPP_ROLE_PREVIEW_ENABLED",
@@ -32,7 +25,9 @@ const rolePreviewEnabled = booleanOption(
 );
 
 if (!appId || !/^wx[0-9a-fA-F]{16}$/.test(appId)) {
-  errors.push("AppID 必须是 wx 开头并包含 16 位十六进制字符的正式小程序 AppID。");
+  errors.push(
+    "AppID 必须是 wx 开头并包含 16 位十六进制字符的正式小程序 AppID。",
+  );
 }
 
 let parsedApiUrl;
@@ -53,7 +48,9 @@ if (!parsedApiUrl) {
     parsedApiUrl.hostname.endsWith(".local") ||
     isIP(parsedApiUrl.hostname) !== 0
   ) {
-    errors.push("正式小程序 API_BASE_URL 必须使用已备案并配置的域名，不能使用本机名或 IP 地址。");
+    errors.push(
+      "正式小程序 API_BASE_URL 必须使用已备案并配置的域名，不能使用本机名或 IP 地址。",
+    );
   }
   if (parsedApiUrl.port) {
     errors.push("正式小程序 API_BASE_URL 不应包含自定义端口。");
@@ -84,6 +81,8 @@ if (errors.length > 0) {
 
 console.log("小程序发布配置校验通过。");
 console.log(`AppID: ${appId}`);
-console.log(`API: ${parsedApiUrl.origin}${parsedApiUrl.pathname.replace(/\/+$/, "")}`);
+console.log(
+  `API: ${parsedApiUrl.origin}${parsedApiUrl.pathname.replace(/\/+$/, "")}`,
+);
 console.log("合法域名校验: 已启用");
 console.log("测试角色切换: 已关闭");
