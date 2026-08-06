@@ -133,9 +133,9 @@ function enhanceImportPreview(): void {
     .forEach((card) => {
       const sourceFile = sourceFileForCard(card);
       if (!sourceFile || sourceFile.state !== "review") return;
-      card.querySelectorAll<HTMLElement>(".import-editor-row").forEach((row) =>
-        enhanceRow(row, sourceFile),
-      );
+      card
+        .querySelectorAll<HTMLElement>(".import-editor-row")
+        .forEach((row) => enhanceRow(row, sourceFile));
     });
 }
 
@@ -150,7 +150,10 @@ function installImportImageReview(): void {
     });
   };
   const observer = new MutationObserver(scheduleEnhancement);
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+  });
   document.addEventListener("change", (event) => {
     const input = (event.target as HTMLElement).closest<HTMLInputElement>(
       "[data-import-image-decision]",
@@ -168,7 +171,8 @@ function installImportImageReview(): void {
     card?.classList.toggle("is-accepted", input.checked);
     card?.classList.toggle("is-excluded", !input.checked);
     const label = input.nextElementSibling;
-    if (label) label.textContent = input.checked ? "保留自动图片" : "已排除图片";
+    if (label)
+      label.textContent = input.checked ? "保留自动图片" : "已排除图片";
   });
   scheduleEnhancement();
 }
