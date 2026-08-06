@@ -240,7 +240,7 @@ function pdfCandidate(
       image.data,
     ),
     data: image.data,
-    draftKey,
+    ...(draftKey ? { draftKey } : {}),
     eligibleDraftKeys,
     mediaType: image.mediaType,
     originalName: `${sourceBaseName(file)}-${suffix}-p${image.page}.png`,
@@ -250,7 +250,7 @@ function pdfCandidate(
   };
 }
 
-function pdfStyleImages(
+export function associatePdfStyleImages(
   file: ParserFile,
   embedded: readonly PdfEmbeddedImage[],
   fields: readonly ExtractedField[],
@@ -341,7 +341,7 @@ export async function extractStyleImages(
     };
   }
   if (extension === ".pdf") {
-    return pdfStyleImages(
+    return associatePdfStyleImages(
       file,
       await readPdfEmbeddedImages(file),
       fields,
