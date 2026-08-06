@@ -8,12 +8,15 @@ import {
   ImportCustomerMismatchError,
   ImportCustomerNotFoundError,
   type ImportedStyleImageRepository,
+  importedStyleImageCandidate,
   importedStyleImageForDraft,
   ImportMixedCustomerError,
   ImportPurchaseOrderConflictError,
   type ImportRepository,
   ImportReviewMismatchError,
   ImportReviewStateError,
+  ImportStyleImageCandidateDuplicateError,
+  ImportStyleImageCandidateRequiredError,
   ImportStyleImageDecisionMismatchError,
   ImportStyleImageDecisionRequiredError,
   ImportTestFlagForbiddenError,
@@ -55,9 +58,12 @@ const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-const styleImageQuerySchema = z.object({
-  draftKey: z.string().trim().min(1).max(150),
-});
+const styleImageQuerySchema = z
+  .object({
+    candidateKey: z.string().trim().min(1).max(180).optional(),
+    draftKey: z.string().trim().min(1).max(150).optional(),
+  })
+  .refine((value) => Boolean(value.candidateKey || value.draftKey));
 
 const idParamsSchema = {
   type: "object",
@@ -98,9 +104,7 @@ function actor(request: FastifyRequest) {
 }
 
 function decodeCursor(value: string | undefined) {
-  if (!value) {
-    return undefined;
-  }
+  if (!value) return undefined;
   try {
     const decoded = JSON.parse(
       Buffer.from(value, "base64url").toString("utf8"),
@@ -116,10 +120,7 @@ function decodeCursor(value: string | undefined) {
 
 function encodeCursor(record: { createdAt: Date; id: string }): string {
   return Buffer.from(
-    JSON.stringify({
-      createdAt: record.createdAt.toISOString(),
-      id: record.id,
-    }),
+    JSON.stringify({ createdAt: record.createdAt.toISOString(), id: record.id }),
   ).toString("base64url");
 }
 
@@ -197,14 +198,28 @@ function mapReviewError(error: unknown): never {
   if (error instanceof ImportStyleImageDecisionRequiredError) {
     throw applicationError(
       "VALIDATION_ERROR",
-      "请逐行确认是否保留自动提取的款式图片。",
+      "请逐行选择款式图片，或明确选择暂不使用自动图片。",
       400,
+    );
+  }
+  if (error instanceof ImportStyleImageCandidateRequiredError) {
+    throw applicationError(
+      "VALIDATION_ERROR",
+      "已选择保留图片，但尚未选择具体候选图片。",
+      400,
+    );
+  }
+  if (error instanceof ImportStyleImageCandidateDuplicateError) {
+    throw applicationError(
+      "CONFLICT",
+      "同一张候选图片不能同时绑定到两个 PO，请重新选择。",
+      409,
     );
   }
   if (error instanceof ImportStyleImageDecisionMismatchError) {
     throw applicationError(
       "CONFLICT",
-      "自动提取图片已经变化，请刷新预览后重新确认。",
+      "候选图片或可绑定 PO 范围已经变化，请刷新预览后重新确认。",
       409,
     );
   }
@@ -313,14 +328,16 @@ export async function importRoutes(
           409,
         );
       }
-      const image = importedStyleImageForDraft(
-        sourceFile.metadata,
-        query.draftKey,
-      );
+      const image = query.candidateKey
+        ? importedStyleImageCandidate(sourceFile.metadata, query.candidateKey)
+        : importedStyleImageForDraft(
+            sourceFile.metadata,
+            query.draftKey as string,
+          );
       if (!image) {
         throw applicationError(
           "NOT_FOUND",
-          "该 PO 没有可预览的自动图片。",
+          "该候选图片不存在或已失效。",
           404,
         );
       }
