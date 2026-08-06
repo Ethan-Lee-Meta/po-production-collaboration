@@ -1,0 +1,162 @@
+name: Apply phase 3 filtered progress export v4
+
+on:
+  push:
+    branches:
+      - codex/integration-hardening-phase-3
+    paths:
+      - .github/workflows/apply-phase3-progress-filter-export-v4.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phase-3-filtered-progress-export-v4
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: po_flow
+          POSTGRES_USER: po_flow
+          POSTGRES_PASSWORD: po_flow
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U po_flow -d po_flow"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
+    steps:
+      - name: Check out phase branch
+        uses: actions/checkout@v6
+        with:
+          ref: codex/integration-hardening-phase-3
+          fetch-depth: 0
+
+      - name: Apply structurally robust filtered export patch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source = Path(
+              ".github/workflows/apply-phase3-progress-filter-export.yml"
+          )
+          workflow = source.read_text(encoding="utf-8")
+          marker = "          python3 - <<'PY'\n"
+          script_start = workflow.index(marker) + len(marker)
+          script_end = workflow.index("\n          PY", script_start)
+          script = "\n".join(
+              line[10:] if line.startswith("          ") else line
+              for line in workflow[script_start:script_end].splitlines()
+          )
+
+          max_label = script.index('"document max selection handling"')
+          max_start = script.rfind("text = replace_once(", 0, max_label)
+          max_end = script.index(
+              'document_repo.write_text(text, encoding="utf-8", newline="")',
+              max_label,
+          )
+          max_patch = r'''maximum_start = text.index(
+              "      if (ids.length > maxPurchaseOrders) {"
+          )
+          maximum_end = text.index("\n      }", maximum_start) + len("\n      }")
+          maximum_replacement = ''' + "'''" + r'''      if (ids.length > maxPurchaseOrders) {
+            throw new DocumentSelectionTooLargeError(
+              ids.length,
+              maxPurchaseOrders,
+            );
+          }''' + "'''" + r'''
+          text = text[:maximum_start] + maximum_replacement + text[maximum_end:]
+          '''
+          script = script[:max_start] + max_patch + script[max_end:]
+
+          route_label = script.index('"filtered generation route"')
+          route_start = script.rfind("text = replace_once(", 0, route_label)
+          route_end = script.index(
+              'route.write_text(text, encoding="utf-8", newline="")',
+              route_label,
+          )
+          route_patch = r'''comments_route_start = text.index(
+              '  app.post(\n    "/comments/import",'
+          )
+          text = (
+              text[:comments_route_start]
+              + filtered_route
+              + text[comments_route_start:]
+          )
+          '''
+          script = script[:route_start] + route_patch + script[route_end:]
+
+          app_label = script.index('"document route registration"')
+          app_start = script.rfind("text = replace_once(", 0, app_label)
+          app_end = script.index(
+              'app.write_text(text, encoding="utf-8", newline="")',
+              app_label,
+          )
+          app_patch = r'''registration_marker = ''' + "'''" + r'''        repository: new DocumentRepository(options.databaseConnection.db),
+            storage: options.fileStorage,''' + "'''" + r'''
+          registration_replacement = ''' + "'''" + r'''        repository: new DocumentRepository(options.databaseConnection.db),
+            storage: options.fileStorage,
+            workflowRepository: new WorkflowRepository(
+              options.databaseConnection.db,
+            ),''' + "'''" + r'''
+          if registration_marker not in text:
+              raise SystemExit("document route registration marker not found")
+          text = text.replace(registration_marker, registration_replacement, 1)
+          '''
+          script = script[:app_start] + app_patch + script[app_end:]
+
+          exec(compile(script, str(source), "exec"), {})
+          PY
+
+      - name: Remove temporary workflows
+        run: |
+          rm -f \
+            .github/workflows/apply-phase3-progress-filter-export.yml \
+            .github/workflows/apply-phase3-progress-filter-export-v2.yml \
+            .github/workflows/apply-phase3-progress-filter-export-v3.yml \
+            .github/workflows/apply-phase3-progress-filter-export-v4.yml
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format changed files
+        run: |
+          pnpm exec biome format --write \
+            packages/database/src/repositories/workflow-repository.ts \
+            packages/database/src/repositories/document-repository.ts \
+            apps/api/src/routes/documents.ts \
+            apps/api/src/app.ts \
+            apps/api/src/documents.integration.test.ts \
+            apps/web/src/api.ts \
+            apps/web/src/main.ts
+
+      - name: Verify full workspace
+        run: pnpm check
+
+      - name: Commit and publish filtered progress export
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "feat: export all filtered progress on server"
+          git fetch origin codex/integration-hardening-phase-3
+          git rebase origin/codex/integration-hardening-phase-3
+          git push origin HEAD:codex/integration-hardening-phase-3
