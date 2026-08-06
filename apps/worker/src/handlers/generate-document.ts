@@ -78,10 +78,7 @@ export async function attachCurrentStyleImages(
       if (!data) return;
       attachments.set(image.purchaseOrderId, {
         data,
-        mediaType: image.mediaType as
-          | "image/jpeg"
-          | "image/png"
-          | "image/webp",
+        mediaType: image.mediaType as "image/jpeg" | "image/png" | "image/webp",
         originalName: image.originalName,
       });
     }),
