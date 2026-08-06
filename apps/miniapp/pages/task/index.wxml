@@ -77,10 +77,132 @@
           <view class="field-state">
             <text>{{item.statusLabel}}</text>
             <text wx:if="{{item.type !== 'image'}}">{{selectedFieldIndex === index ? '收起' : '更新'}}</text>
+            <text wx:else>图片</text>
           </view>
         </view>
 
-        <view wx:if="{{selectedFieldIndex === index}}" class="inline-editor">
+        <view wx:if="{{item.type === 'image'}}" class="style-image-editor">
+          <view wx:if="{{styleImageLoading}}" class="style-image-loading">
+            <view></view>
+            <text>正在读取当前图片与历史版本...</text>
+          </view>
+
+          <block wx:else>
+            <view wx:if="{{styleImageCurrent}}" class="style-image-current">
+              <image
+                wx:if="{{styleImageCurrent.previewPath}}"
+                src="{{styleImageCurrent.previewPath}}"
+                mode="aspectFill"
+                bindtap="previewCurrentStyleImage"
+              />
+              <view wx:else class="style-image-preview-placeholder" bindtap="previewCurrentStyleImage">
+                <text>IMAGE</text>
+                <text>点击重新读取</text>
+              </view>
+              <view class="style-image-current-info">
+                <text class="style-image-badge">当前图片</text>
+                <text class="style-image-name">{{styleImageCurrent.originalName}}</text>
+                <text>{{styleImageCurrent.sourceLabel}} · {{styleImageCurrent.sizeLabel}}</text>
+                <text>{{styleImageCurrent.creatorLabel}} · {{styleImageCurrent.createdLabel}}</text>
+                <button bindtap="previewCurrentStyleImage">查看大图</button>
+              </view>
+            </view>
+
+            <view wx:else class="style-image-empty">
+              <text>IMAGE</text>
+              <text>尚未上传款式图片</text>
+              <text>支持 JPG、PNG、WebP，单张不超过 8 MB</text>
+            </view>
+
+            <view wx:if="{{styleImageSelection}}" class="style-image-selection">
+              <image src="{{styleImageSelection.tempFilePath}}" mode="aspectFill" />
+              <view>
+                <text>待上传</text>
+                <text>{{styleImageSelection.name}}</text>
+                <text>{{styleImageSelection.sizeLabel}}</text>
+              </view>
+              <button
+                disabled="{{styleImageUploading}}"
+                bindtap="clearStyleImageSelection"
+              >移除</button>
+            </view>
+
+            <view wx:if="{{styleImageCanUpload}}" class="style-image-actions">
+              <button
+                disabled="{{styleImageUploading}}"
+                bindtap="chooseStyleImage"
+              >{{styleImageSelection ? '重新选择' : '从相册或相机选择'}}</button>
+              <button
+                wx:if="{{styleImageSelection}}"
+                class="style-image-upload"
+                loading="{{styleImageUploading}}"
+                disabled="{{styleImageUploading}}"
+                bindtap="uploadSelectedStyleImage"
+              >{{styleImageCurrent ? '确认替换图片' : '确认上传图片'}}</button>
+              <text>上传后保留旧版本，不覆盖原始 PO 文件。</text>
+            </view>
+
+            <view wx:else class="style-image-readonly">
+              <text>只读</text>
+              <text>{{styleImageBlockedReason || '当前账号不能替换款式图片。'}}</text>
+            </view>
+
+            <view wx:if="{{styleImageError}}" class="style-image-error">
+              <text>{{styleImageError}}</text>
+              <button bindtap="retryStyleImages">重新读取</button>
+            </view>
+
+            <view class="style-image-history-heading" bindtap="toggleStyleImageHistory">
+              <view>
+                <text>图片历史</text>
+                <text>{{styleImageHistory.length}} 个不可变版本</text>
+              </view>
+              <text>{{styleImageHistoryExpanded ? '收起' : '展开'}}</text>
+            </view>
+
+            <view wx:if="{{styleImageHistoryExpanded}}" class="style-image-history-list">
+              <view
+                wx:if="{{!styleImageHistory.length}}"
+                class="style-image-history-empty"
+              >上传第一张图片后，这里会保留替换历史。</view>
+              <view
+                wx:for="{{styleImageHistory}}"
+                wx:for-item="historyItem"
+                wx:for-index="historyIndex"
+                wx:key="id"
+                class="style-image-history-item {{historyItem.isCurrent ? 'current' : ''}}"
+              >
+                <image
+                  wx:if="{{historyItem.previewPath}}"
+                  src="{{historyItem.previewPath}}"
+                  mode="aspectFill"
+                  data-index="{{historyIndex}}"
+                  bindtap="previewHistoryStyleImage"
+                />
+                <view
+                  wx:else
+                  class="style-image-history-placeholder"
+                  data-index="{{historyIndex}}"
+                  bindtap="previewHistoryStyleImage"
+                >IMAGE</view>
+                <view class="style-image-history-info">
+                  <text>{{historyItem.versionLabel}}</text>
+                  <text>{{historyItem.originalName}}</text>
+                  <text>{{historyItem.sourceLabel}} · {{historyItem.sizeLabel}}</text>
+                  <text>{{historyItem.creatorLabel}} · {{historyItem.createdLabel}}</text>
+                </view>
+                <button
+                  loading="{{styleImagePreviewingIndex === historyIndex}}"
+                  disabled="{{styleImagePreviewingIndex >= 0}}"
+                  data-index="{{historyIndex}}"
+                  bindtap="previewHistoryStyleImage"
+                >查看</button>
+              </view>
+            </view>
+          </block>
+        </view>
+
+        <view wx:elif="{{selectedFieldIndex === index}}" class="inline-editor">
           <view class="editor-heading">
             <view>
               <text>更新 {{item.label}}</text>
