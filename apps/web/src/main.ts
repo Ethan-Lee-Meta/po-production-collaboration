@@ -378,9 +378,7 @@ function bindFilterForm(load: (form: HTMLFormElement) => Promise<void>): void {
   );
 }
 
-function progressFiltersFromForm(
-  form: HTMLFormElement,
-): ProgressExportFilters {
+function progressFiltersFromForm(form: HTMLFormElement): ProgressExportFilters {
   const data = new FormData(form);
   const value = (name: string) => String(data.get(name) ?? "").trim();
   const customerId = value("customerId");

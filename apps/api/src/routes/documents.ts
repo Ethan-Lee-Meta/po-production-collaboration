@@ -195,51 +195,44 @@ export async function documentRoutes(
     },
   );
 
-  app.post(
-    "/progress",
-    { preHandler: writeGuards },
-    async (request, reply) => {
-      try {
-        const input = parse(
-          createFilteredProgressGenerationSchema,
-          request.body,
-        );
-        const user = authenticatedUser(request);
-        const filters = { ...input.filters, limit: 1 };
-        const purchaseOrderIds = user.roles.includes("administrator")
-          ? await options.taskPaginationRepository.listAllPurchaseOrderIds(
-              filters,
-            )
-          : await options.taskPaginationRepository.listPurchaseOrderIdsForUser(
-              user.id,
-              filters,
-            );
-        if (purchaseOrderIds.length === 0) {
-          throw applicationError(
-            "DOCUMENT_SELECTION_INVALID",
-            "当前筛选条件没有可导出的 PO。",
-            400,
+  app.post("/progress", { preHandler: writeGuards }, async (request, reply) => {
+    try {
+      const input = parse(createFilteredProgressGenerationSchema, request.body);
+      const user = authenticatedUser(request);
+      const filters = { ...input.filters, limit: 1 };
+      const purchaseOrderIds = user.roles.includes("administrator")
+        ? await options.taskPaginationRepository.listAllPurchaseOrderIds(
+            filters,
+          )
+        : await options.taskPaginationRepository.listPurchaseOrderIdsForUser(
+            user.id,
+            filters,
           );
-        }
-        const batch = await options.repository.createGenerationBatch(
-          {
-            filters: {
-              ...input.filters,
-              selectionMode: "server_filters",
-              taskScope: user.roles.includes("administrator") ? "all" : "mine",
-            },
-            purchaseOrderIds,
-            templateKey: input.templateKey,
-          },
-          actor(request),
+      if (purchaseOrderIds.length === 0) {
+        throw applicationError(
+          "DOCUMENT_SELECTION_INVALID",
+          "当前筛选条件没有可导出的 PO。",
+          400,
         );
-        if (!batch) throw new Error("Generation batch could not be loaded");
-        return reply.code(202).send(publicBatch(batch));
-      } catch (error) {
-        mapGenerationError(error);
       }
-    },
-  );
+      const batch = await options.repository.createGenerationBatch(
+        {
+          filters: {
+            ...input.filters,
+            selectionMode: "server_filters",
+            taskScope: user.roles.includes("administrator") ? "all" : "mine",
+          },
+          purchaseOrderIds,
+          templateKey: input.templateKey,
+        },
+        actor(request),
+      );
+      if (!batch) throw new Error("Generation batch could not be loaded");
+      return reply.code(202).send(publicBatch(batch));
+    } catch (error) {
+      mapGenerationError(error);
+    }
+  });
 
   app.post("/", { preHandler: writeGuards }, async (request, reply) => {
     try {

@@ -43,7 +43,9 @@ describeWithDatabase("filter-driven progress export API", () => {
   let storageRoot: string;
 
   beforeAll(async () => {
-    storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-progress-export-"));
+    storageRoot = await mkdtemp(
+      path.join(tmpdir(), "po-flow-progress-export-"),
+    );
     connection = createDatabase(testDatabaseUrl as string, 4);
     await migrateDatabase(connection.db);
     const config: AppConfig = {
@@ -138,10 +140,7 @@ describeWithDatabase("filter-driven progress export API", () => {
   }
 
   it("resolves all matching PO ids on the server and freezes the applied filters", async () => {
-    const matchingId = await createAndActivate(
-      "MATCH-PO-100",
-      "2026-09-01",
-    );
+    const matchingId = await createAndActivate("MATCH-PO-100", "2026-09-01");
     await createAndActivate("OTHER-PO-200", "2026-10-01");
 
     const queued = await app.inject({

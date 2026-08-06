@@ -54,9 +54,7 @@ export const progressExportFiltersSchema = z.object({
   keyword: z.string().trim().min(1).max(200).optional(),
 });
 
-export type ProgressExportFilters = z.infer<
-  typeof progressExportFiltersSchema
->;
+export type ProgressExportFilters = z.infer<typeof progressExportFiltersSchema>;
 
 export const createFilteredProgressGenerationSchema = z.object({
   templateKey: z.literal("internal-progress-v1"),
