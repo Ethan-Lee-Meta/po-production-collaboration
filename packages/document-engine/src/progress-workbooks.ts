@@ -25,7 +25,7 @@ const INTERNAL_COLUMN_WIDTHS = [
   11.375, 11.375, 11.375, 12.875, 11.375, 9.375, 9.375, 9.375, 9.375, 9.375,
   9.375, 16.375, 16.375, 7.625, 7.625, 7.625, 15.625, 17.125, 17.125, 11.375,
   11.375, 7.625, 7.625, 7.625, 7.625, 7.625, 7.625, 9.5, 9.5, 9.5, 15, 13.875,
-  8.875, 12.25, 8.875,
+  8.875, 12.25, 8.875, 16, 16, 16, 16, 16,
 ] as const;
 
 const CUSTOMER_HEADERS = [
@@ -275,6 +275,9 @@ function addInternalProgress(
     ["AT2:AX2", "营业-刘良"],
     ["AY2:AZ2", "船务-lisa"],
     ["BA2", "洪总"],
+    ["BB2:BC2", "前整-彭加伟-单号"],
+    ["BD2:BE2", "前整-柯小君-双号"],
+    ["BF2", "后整/洪总"],
   ] as const;
   for (const [range, label] of roleGroups) {
     if (range.includes(":")) sheet.mergeCells(range);

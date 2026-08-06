@@ -57,7 +57,7 @@ describeWithDatabase("V3 workflow seed", () => {
       state: "published",
       version: V3_TEMPLATE_VERSION,
       settings: {
-        fieldCount: 53,
+        fieldCount: 58,
         sourceHash: V3_SOURCE.sha256,
       },
     });
