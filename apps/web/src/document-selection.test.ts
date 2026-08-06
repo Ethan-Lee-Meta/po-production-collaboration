@@ -24,6 +24,13 @@ describe("document selection semantics", () => {
       to: 121,
       total: 121,
     });
+    expect(documentSelectionPage(ids, 2, 20)).toMatchObject({
+      from: 21,
+      page: 2,
+      pageCount: 7,
+      to: 40,
+      total: 121,
+    });
     expect(documentSelectionPage(ids, 99).page).toBe(3);
     expect(documentSelectionPage(ids, 0).page).toBe(1);
     expect(documentSelectionPage([], 2)).toEqual({
