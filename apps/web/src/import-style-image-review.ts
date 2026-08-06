@@ -18,6 +18,15 @@ function escapeHtml(value: unknown): string {
     .replaceAll("'", "&#039;");
 }
 
+function assignedSourceIds(card: HTMLElement): Set<string> {
+  return new Set(
+    [...document.querySelectorAll<HTMLElement>(".import-batch-file")]
+      .filter((candidate) => candidate !== card)
+      .map((candidate) => candidate.dataset.importSourceId)
+      .filter((value): value is string => Boolean(value)),
+  );
+}
+
 function sourceFileForCard(card: HTMLElement): SourceFileRecord | null {
   const currentId = card.dataset.importSourceId;
   if (currentId) {
@@ -30,15 +39,17 @@ function sourceFileForCard(card: HTMLElement): SourceFileRecord | null {
     "";
   const details =
     card.querySelector<HTMLElement>("header > div > small")?.textContent ?? "";
+  const alreadyAssigned = assignedSourceIds(card);
   const candidates = registeredImportSourceFiles()
     .filter(
       (sourceFile) =>
+        !alreadyAssigned.has(sourceFile.id) &&
         sourceFile.originalName === fileName &&
         details.includes(
           `${(sourceFile.sizeBytes / 1024 / 1024).toFixed(2)} MB`,
         ),
     )
-    .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   const sourceFile = candidates[0] ?? null;
   if (sourceFile) card.dataset.importSourceId = sourceFile.id;
   return sourceFile;
