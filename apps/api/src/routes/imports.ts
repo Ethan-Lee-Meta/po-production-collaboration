@@ -318,7 +318,11 @@ export async function importRoutes(
         query.draftKey,
       );
       if (!image) {
-        throw applicationError("NOT_FOUND", "该 PO 没有可预览的自动图片。", 404);
+        throw applicationError(
+          "NOT_FOUND",
+          "该 PO 没有可预览的自动图片。",
+          404,
+        );
       }
       return reply
         .header("Cache-Control", "private, no-store")
