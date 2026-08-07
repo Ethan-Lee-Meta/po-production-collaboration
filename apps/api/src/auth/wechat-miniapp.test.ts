@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   createWechatMiniappCodeExchange,
@@ -14,24 +14,28 @@ function jsonResponse(value: unknown, status = 200): Response {
 
 describe("WeChat miniapp code exchange", () => {
   it("returns only the openid from a successful jscode2session response", async () => {
-    const fetchImpl = vi.fn(async () =>
-      jsonResponse({
+    let callCount = 0;
+    let requestedUrl = "";
+    const fetchImpl: typeof fetch = async (input) => {
+      callCount += 1;
+      requestedUrl = String(input);
+      return jsonResponse({
         openid: "openid-123",
         session_key: "must-not-leave-exchange-layer",
         unionid: "union-123",
-      }),
-    );
+      });
+    };
     const exchange = createWechatMiniappCodeExchange({
       appId: "wx0123456789abcdef",
       appSecret: "server-secret",
-      fetchImpl: fetchImpl as typeof fetch,
+      fetchImpl,
     });
 
     await expect(exchange.exchange("one-time-code")).resolves.toEqual({
       openid: "openid-123",
     });
-    expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const requestUrl = new URL(String(fetchImpl.mock.calls[0]?.[0]));
+    expect(callCount).toBe(1);
+    const requestUrl = new URL(requestedUrl);
     expect(requestUrl.origin).toBe("https://api.weixin.qq.com");
     expect(requestUrl.pathname).toBe("/sns/jscode2session");
     expect(requestUrl.searchParams.get("appid")).toBe("wx0123456789abcdef");
