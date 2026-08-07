@@ -54,7 +54,9 @@ if (appJson) {
 if (await exists(path.join(projectDirectory, "pages", "role-preview"))) {
   errors.push("正式发布包不能包含 pages/role-preview 源码目录。");
 }
-if (await exists(path.join(projectDirectory, "services", "role-preview-api.js"))) {
+if (
+  await exists(path.join(projectDirectory, "services", "role-preview-api.js"))
+) {
   errors.push("正式发布包不能包含角色预览专用 API 模块。");
 }
 if (await exists(path.join(projectDirectory, "test"))) {
@@ -95,7 +97,9 @@ for (const developmentMarker of [
   "testIdentities",
 ]) {
   if (apiJs.includes(developmentMarker)) {
-    errors.push(`正式 services/api.js 不能包含开发身份接口 ${developmentMarker}。`);
+    errors.push(
+      `正式 services/api.js 不能包含开发身份接口 ${developmentMarker}。`,
+    );
   }
 }
 
