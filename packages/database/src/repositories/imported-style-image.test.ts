@@ -80,5 +80,13 @@ describe("imported style image candidate metadata", () => {
         mediaType: "image/svg+xml",
       }),
     ).toBeNull();
+    expect(
+      storedImportedStyleImageCandidate({
+        ...shared,
+        candidateKey: "x".repeat(181),
+        draftKey: "PO-1",
+        eligibleDraftKeys: ["PO-1"],
+      }),
+    ).toBeNull();
   });
 });
