@@ -118,7 +118,9 @@ for (const [relativePath, content] of [
 ]) {
   for (const secretMarker of forbiddenServerSecrets) {
     if (content.includes(secretMarker)) {
-      errors.push(`${relativePath} 包含只应存在于服务端的敏感标记 ${secretMarker}。`);
+      errors.push(
+        `${relativePath} 包含只应存在于服务端的敏感标记 ${secretMarker}。`,
+      );
     }
   }
 }
