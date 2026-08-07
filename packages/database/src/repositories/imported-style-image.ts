@@ -55,6 +55,21 @@ function legacyCandidateKey(draftKey: string, sha256: string): string {
   return `legacy:${draftKey}:${sha256.slice(0, 20)}`;
 }
 
+function resolveCandidateKey(
+  value: unknown,
+  draftKey: string | undefined,
+  sha256: string | null,
+): string | null {
+  if (value === undefined) {
+    if (!draftKey || !sha256) return null;
+    const legacy = legacyCandidateKey(draftKey, sha256);
+    return legacy.length <= 180 ? legacy : null;
+  }
+  return typeof value === "string" && value.length > 0 && value.length <= 180
+    ? value
+    : null;
+}
+
 export function storedImportedStyleImageCandidate(
   value: unknown,
 ): StoredImportedStyleImageCandidate | null {
@@ -73,18 +88,13 @@ export function storedImportedStyleImageCandidate(
   const eligibleDraftKeys =
     draftKeys(candidate.eligibleDraftKeys) ??
     (assignedDraftKey ? [assignedDraftKey] : null);
-  const explicitCandidateKey =
-    typeof candidate.candidateKey === "string" ? candidate.candidateKey : null;
-  const resolvedCandidateKey = explicitCandidateKey
-    ? explicitCandidateKey.length <= 180
-      ? explicitCandidateKey
-      : null
-    : candidate.candidateKey === undefined && assignedDraftKey && sha256
-      ? legacyCandidateKey(assignedDraftKey, sha256)
-      : null;
+  const resolvedCandidateKey = resolveCandidateKey(
+    candidate.candidateKey,
+    assignedDraftKey,
+    sha256,
+  );
   if (
     !resolvedCandidateKey ||
-    resolvedCandidateKey.length > 180 ||
     !eligibleDraftKeys ||
     (assignedDraftKey && !eligibleDraftKeys.includes(assignedDraftKey)) ||
     !type ||
