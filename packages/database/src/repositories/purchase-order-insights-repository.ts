@@ -78,8 +78,8 @@ export class PurchaseOrderInsightsRepository {
       createdAt: row.createdAt,
       createdBy: row.createdBy,
       createdByName: row.createdByName,
-      sourceFileId: row.sourceFileId,
-      sourceFileName: row.sourceFileName,
+      sourceFileId: access.includeSourceFiles ? row.sourceFileId : null,
+      sourceFileName: access.includeSourceFiles ? row.sourceFileName : null,
       version: row.version,
     }));
     const versions = versionsChronological.reverse();
