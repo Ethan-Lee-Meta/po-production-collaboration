@@ -94,7 +94,9 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     if (!admin || !employee || !viewer) throw new Error("User seed failed");
     employeeId = employee.id;
 
-    const administrator = ROLE_MATRIX.find(({ key }) => key === "administrator");
+    const administrator = ROLE_MATRIX.find(
+      ({ key }) => key === "administrator",
+    );
     const frontFinishing = ROLE_MATRIX.find(
       ({ key }) => key === "front_finishing",
     );
