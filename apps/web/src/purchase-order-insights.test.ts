@@ -31,7 +31,8 @@ const insights: PurchaseOrderInsights = {
         createdAt: "2026-08-07T10:00:00.000Z",
         fileId: "55555555-5555-4555-8555-555555555555",
         filename: "progress.xlsx",
-        mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        mediaType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         purchaseOrderVersion: 2,
         sizeBytes: 2048,
         templateKey: "internal-progress-v1",
