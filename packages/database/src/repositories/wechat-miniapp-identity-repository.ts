@@ -23,7 +23,9 @@ export interface WechatMiniappUserRecord {
   username: string;
 }
 
-async function userRoleKeys(database: Database): Promise<Map<string, string[]>> {
+async function userRoleKeys(
+  database: Database,
+): Promise<Map<string, string[]>> {
   const rows = await database
     .select({ userId: userRoles.userId, roleKey: roles.key })
     .from(userRoles)
@@ -188,7 +190,9 @@ export class WechatMiniappIdentityRepository {
       }
 
       await transaction.insert(auditEvents).values({
-        action: input.userId ? "miniapp_identity.bound" : "miniapp_identity.unbound",
+        action: input.userId
+          ? "miniapp_identity.bound"
+          : "miniapp_identity.unbound",
         actorId: input.actorId,
         entityId: input.identityId,
         entityType: "wechat_miniapp_identity",
