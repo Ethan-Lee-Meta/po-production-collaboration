@@ -5,6 +5,8 @@ import {
   registerImportSourceFile,
 } from "./import-style-image-review-domain.js";
 import { collectCursorPages } from "./pagination.js";
+import type { PurchaseOrderInsights } from "./purchase-order-insights.js";
+import { installPurchaseOrderInsights } from "./purchase-order-insights-ui.js";
 import type {
   AuthSession,
   BusinessDocumentTemplateKey,
@@ -145,6 +147,8 @@ export const api = {
     requestAllPages<PurchaseOrder>(`/purchase-orders${query}`),
   purchaseOrder: (id: string) =>
     request<PurchaseOrder>(`/purchase-orders/${id}`),
+  purchaseOrderInsights: (id: string) =>
+    request<PurchaseOrderInsights>(`/purchase-orders/${id}/insights`),
   createPurchaseOrder: (body: Record<string, unknown>) =>
     request<PurchaseOrder>("/purchase-orders", json("POST", body)),
   updatePurchaseOrder: (id: string, body: Record<string, unknown>) =>
@@ -282,3 +286,7 @@ export const api = {
     return result;
   },
 };
+
+installPurchaseOrderInsights((purchaseOrderId) =>
+  api.purchaseOrderInsights(purchaseOrderId),
+);
