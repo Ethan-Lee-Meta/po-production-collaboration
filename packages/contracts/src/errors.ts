@@ -18,6 +18,9 @@ export const errorCodeSchema = z.enum([
   "UNSUPPORTED_FILE_TYPE",
   "TEMPLATE_UNAVAILABLE",
   "DOCUMENT_SELECTION_INVALID",
+  "MINIAPP_AUTH_NOT_CONFIGURED",
+  "MINIAPP_CODE_INVALID",
+  "MINIAPP_WECHAT_UNAVAILABLE",
 ]);
 
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
