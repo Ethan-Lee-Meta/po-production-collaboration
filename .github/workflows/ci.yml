@@ -16,8 +16,11 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on:
+      - self-hosted
+      - Linux
+      - X64
+    timeout-minutes: 25
     env:
       TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
     services:
@@ -38,14 +41,26 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v6
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+      - name: Validate self-hosted toolchain
+        run: |
+          set -Eeuo pipefail
+          echo "Runner: $RUNNER_NAME"
+          echo "OS: $RUNNER_OS"
+          echo "Arch: $RUNNER_ARCH"
+          node --version
+          docker --version
+          pwsh --version
+          test "$(node -p 'process.versions.node.split(".")[0]')" = "22"
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
+      - name: Enable repository pnpm
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$HOME/.local/bin"
+          corepack enable --install-directory "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          corepack prepare pnpm@11.18.0 --activate
+          test "$(pnpm --version)" = "11.18.0"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -120,8 +135,11 @@ jobs:
 
   production-image:
     needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on:
+      - self-hosted
+      - Linux
+      - X64
+    timeout-minutes: 35
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -146,6 +164,7 @@ jobs:
           test "$revision" = "$GITHUB_SHA"
           container_id=$(docker create "$image")
           trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+          rm -rf .ci-web
           mkdir -p .ci-web
           docker cp "$container_id:/opt/po-flow-web/." .ci-web/
           bash infra/scripts/verify-web-artifacts.sh "$PWD/.ci-web" "$GITHUB_SHA"
