@@ -49,9 +49,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const csrf = csrfToken();
   if (
     csrf &&
-    !["GET", "HEAD", "OPTIONS"].includes(
-      (init.method ?? "GET").toUpperCase(),
-    )
+    !["GET", "HEAD", "OPTIONS"].includes((init.method ?? "GET").toUpperCase())
   ) {
     headers.set("x-csrf-token", csrf);
   }
