@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { access, mkdtemp, readFile, rm } = require("node:fs/promises");
+const { access, cp, mkdtemp, readFile, rm } = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
@@ -37,16 +37,35 @@ test("formal release package excludes development-only identity switching", asyn
   const temporaryRoot = await mkdtemp(
     path.join(os.tmpdir(), "po-flow-miniapp-release-"),
   );
-  const releaseDirectory = path.join(temporaryRoot, "release");
+  const sourceFixture = path.join(temporaryRoot, "source");
+  const releaseDirectory = path.join(sourceFixture, ".release");
 
   try {
+    await cp(projectDirectory, sourceFixture, {
+      recursive: true,
+      filter(candidate) {
+        const relative = path.relative(projectDirectory, candidate);
+        return relative !== ".release" && !relative.startsWith(`.release${path.sep}`);
+      },
+    });
+
+    const rawSourceValidation = runNode(sourceValidator, [
+      "--project-dir",
+      sourceFixture,
+    ]);
+    assert.notEqual(rawSourceValidation.status, 0);
+    assert.match(
+      `${rawSourceValidation.stdout}\n${rawSourceValidation.stderr}`,
+      /测试角色|正式发布配置|project\.private\.config/,
+    );
+
     const prepared = runNode(prepareScript, [
+      "--source",
+      sourceFixture,
       "--app-id",
       "wx0123456789abcdef",
       "--api-base-url",
       "https://miniapp.example.com/api/v1",
-      "--output",
-      releaseDirectory,
     ]);
     assert.equal(prepared.status, 0, prepared.stderr || prepared.stdout);
 
@@ -67,6 +86,10 @@ test("formal release package excludes development-only identity switching", asyn
     );
     assert.equal(await pathExists(path.join(releaseDirectory, "test")), false);
     assert.equal(await pathExists(path.join(releaseDirectory, "scripts")), false);
+    assert.equal(
+      await pathExists(path.join(releaseDirectory, ".release")),
+      false,
+    );
 
     const localConfig = await readFile(
       path.join(releaseDirectory, "config.local.js"),
@@ -99,16 +122,4 @@ test("formal release package excludes development-only identity switching", asyn
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
-});
-
-test("development source is rejected as a formal upload directory", () => {
-  const validated = runNode(sourceValidator, [
-    "--project-dir",
-    projectDirectory,
-  ]);
-  assert.notEqual(validated.status, 0);
-  assert.match(
-    `${validated.stdout}\n${validated.stderr}`,
-    /测试角色|正式发布配置|project\.private\.config/,
-  );
 });
