@@ -14,7 +14,6 @@ jobs:
       - self-hosted
       - Linux
       - X64
-      - jianyi-linux
     timeout-minutes: 5
     steps:
       - name: Confirm runner
