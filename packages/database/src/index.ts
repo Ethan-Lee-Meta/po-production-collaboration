@@ -10,6 +10,7 @@ export * from "./repositories/import-repository.js";
 export * from "./repositories/job-repository.js";
 export * from "./repositories/overview-repository.js";
 export * from "./repositories/progress-repository.js";
+export * from "./repositories/purchase-order-insights-repository.js";
 export * from "./repositories/purchase-order-list-pagination-repository.js";
 export * from "./repositories/purchase-order-repository.js";
 export * from "./repositories/record-list-pagination-repository.js";

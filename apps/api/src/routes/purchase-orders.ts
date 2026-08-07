@@ -10,6 +10,7 @@ import {
   FormalPurchaseOrderDeletionError,
   PurchaseOrderCancelledError,
   PurchaseOrderConflictError,
+  type PurchaseOrderInsightsRepository,
   type PurchaseOrderListPaginationRepository,
   PurchaseOrderMutationEmptyError,
   PurchaseOrderNotFoundError,
@@ -31,6 +32,7 @@ import { ApplicationError } from "../plugins/error-handler.js";
 interface PurchaseOrderRoutesOptions {
   deletionRepository: TestPurchaseOrderDeletionRepository;
   guards: AuthGuards;
+  insightsRepository: PurchaseOrderInsightsRepository;
   paginationRepository: PurchaseOrderListPaginationRepository;
   repository: PurchaseOrderRepository;
   storage?: SourceFileStorage | undefined;
@@ -207,6 +209,29 @@ export async function purchaseOrderRoutes(
     { preHandler: readGuards, schema: { params: idParamsSchema } },
     async (request) => {
       const record = await options.repository.findById(request.params.id);
+      if (!record) {
+        throw new ApplicationError({
+          code: "NOT_FOUND",
+          message: "PO 不存在。",
+          statusCode: 404,
+        });
+      }
+      return record;
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    "/:id/insights",
+    { preHandler: readGuards, schema: { params: idParamsSchema } },
+    async (request) => {
+      const permissions = request.authContext?.user.permissions ?? [];
+      const record = await options.insightsRepository.findByPurchaseOrderId(
+        request.params.id,
+        {
+          includeGeneratedFiles: permissions.includes("document.generate"),
+          includeSourceFiles: permissions.includes("import.read"),
+        },
+      );
       if (!record) {
         throw new ApplicationError({
           code: "NOT_FOUND",

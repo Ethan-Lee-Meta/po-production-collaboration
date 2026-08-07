@@ -13,6 +13,7 @@ import {
   ImportRepository,
   OverviewRepository,
   ProgressRepository,
+  PurchaseOrderInsightsRepository,
   PurchaseOrderListPaginationRepository,
   PurchaseOrderRepository,
   RecordListPaginationRepository,
@@ -161,6 +162,9 @@ export async function buildApp(
         options.databaseConnection.db,
       ),
       guards: authGuards,
+      insightsRepository: new PurchaseOrderInsightsRepository(
+        options.databaseConnection.db,
+      ),
       paginationRepository: new PurchaseOrderListPaginationRepository(
         options.databaseConnection.db,
       ),
