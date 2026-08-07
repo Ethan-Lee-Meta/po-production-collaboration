@@ -32,7 +32,9 @@ export async function miniappIdentityRoutes(
 
   app.get("/", { preHandler: readGuards }, async () => ({
     configured: Boolean(options.appId),
-    identities: options.appId ? await options.repository.list(options.appId) : [],
+    identities: options.appId
+      ? await options.repository.list(options.appId)
+      : [],
     users: await options.repository.listAssignableUsers(),
   }));
 
