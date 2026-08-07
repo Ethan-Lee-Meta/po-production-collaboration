@@ -184,9 +184,11 @@ function enhanceImportPreview(): void {
     .forEach((card) => {
       const sourceFile = sourceFileForCard(card);
       if (sourceFile?.state !== "review") return;
-      card.querySelectorAll<HTMLElement>(".import-editor-row").forEach((row) => {
-        enhanceRow(row, sourceFile);
-      });
+      card
+        .querySelectorAll<HTMLElement>(".import-editor-row")
+        .forEach((row) => {
+          enhanceRow(row, sourceFile);
+        });
     });
 }
 
