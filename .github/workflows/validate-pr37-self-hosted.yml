@@ -1,0 +1,286 @@
+name: Validate PR37 Self-hosted
+
+on:
+  push:
+    branches:
+      - codex/self-hosted-validate-pr37
+
+concurrency:
+  group: validate-pr37-self-hosted
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TARGET_SHA: f95fe9da45528ca03f0ff597e27726cd26769213
+  WSL_DISTRO: Ubuntu-24.04
+
+jobs:
+  validate:
+    runs-on: self-hosted
+    timeout-minutes: 40
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          clean: true
+
+      - name: Validate Windows runner and WSL toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Write-Host "Runner name: $env:RUNNER_NAME"
+          Write-Host "Runner OS: $env:RUNNER_OS"
+          Write-Host "Runner arch: $env:RUNNER_ARCH"
+          Write-Host "Target SHA: $env:TARGET_SHA"
+          node --version
+          docker --version
+          pwsh --version
+          wsl.exe --status
+          wsl.exe -l -q
+          $workspace = (& wsl.exe -d $env:WSL_DISTRO -- wslpath -a $env:GITHUB_WORKSPACE).Trim()
+          if (-not $workspace) { throw "Unable to resolve WSL workspace path." }
+          Write-Host "WSL workspace: $workspace"
+          & wsl.exe -d $env:WSL_DISTRO -- bash -lc "cd '$workspace' && node --version && pnpm --version && docker --version"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate PowerShell scripts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $scriptPaths = @(
+            "apps/miniapp/scripts/open-local-devtools.ps1",
+            "apps/miniapp/scripts/configure-release.ps1"
+          )
+          foreach ($scriptPath in $scriptPaths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $scriptPath,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error "${scriptPath}: $($_.Message)" }
+              exit 1
+            }
+          }
+
+      - name: Run full Linux quality gate in WSL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspace = (& wsl.exe -d $env:WSL_DISTRO -- wslpath -a $env:GITHUB_WORKSPACE).Trim()
+          $scriptPath = Join-Path $env:RUNNER_TEMP "po-flow-pr37-verify.sh"
+          @'
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          cd "$CI_WORKSPACE"
+
+          db_container="po-flow-pr37-db-${CI_RUN_ID}"
+          cleanup() {
+            docker rm -f "$db_container" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          cleanup
+
+          docker run --detach \
+            --name "$db_container" \
+            --publish 127.0.0.1:55439:5432 \
+            --env POSTGRES_DB=po_flow \
+            --env POSTGRES_USER=po_flow \
+            --env POSTGRES_PASSWORD=po_flow \
+            postgres:17-alpine >/dev/null
+
+          for attempt in $(seq 1 40); do
+            if docker exec "$db_container" pg_isready -U po_flow -d po_flow >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$db_container" pg_isready -U po_flow -d po_flow
+
+          export TEST_DATABASE_URL="postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow"
+          pnpm install --frozen-lockfile
+
+          bash -n infra/scripts/*.sh
+          systemd-analyze calendar '*-*-* 03:15:00 UTC' >/dev/null
+          systemd-analyze calendar 'Sun *-*-01..07 04:30:00 UTC' >/dev/null
+
+          validator="apps/miniapp/scripts/validate-release.mjs"
+          node "$validator" \
+            --app-id wx0123456789abcdef \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check true \
+            --role-preview-enabled false
+
+          assert_rejected() {
+            if node "$validator" "$@"; then
+              echo "Expected miniapp release configuration to be rejected: $*" >&2
+              exit 1
+            fi
+          }
+          assert_rejected \
+            --app-id touristappid \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check true \
+            --role-preview-enabled false
+          assert_rejected \
+            --app-id wx0123456789abcdef \
+            --api-base-url http://47.120.61.170/api/v1 \
+            --url-check true \
+            --role-preview-enabled false
+          assert_rejected \
+            --app-id wx0123456789abcdef \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check false \
+            --role-preview-enabled false
+          assert_rejected \
+            --app-id wx0123456789abcdef \
+            --api-base-url https://miniapp.example.com/api/v1 \
+            --url-check true \
+            --role-preview-enabled true
+
+          pnpm check
+          '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM
+          $wslScript = (& wsl.exe -d $env:WSL_DISTRO -- wslpath -a $scriptPath).Trim()
+          & wsl.exe -d $env:WSL_DISTRO -- env "CI_WORKSPACE=$workspace" "CI_RUN_ID=$env:GITHUB_RUN_ID" bash $wslScript
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build and smoke-test production image in WSL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $workspace = (& wsl.exe -d $env:WSL_DISTRO -- wslpath -a $env:GITHUB_WORKSPACE).Trim()
+          $scriptPath = Join-Path $env:RUNNER_TEMP "po-flow-pr37-production.sh"
+          @'
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          cd "$CI_WORKSPACE"
+
+          image="po-flow-ci:$CI_TARGET_SHA"
+          network="po-flow-pr37-$CI_RUN_ID"
+          web_container="po-flow-pr37-web-$CI_RUN_ID"
+          db_container="po-flow-pr37-pg-$CI_RUN_ID"
+          api_container="po-flow-pr37-api-$CI_RUN_ID"
+          worker_container="po-flow-pr37-worker-$CI_RUN_ID"
+
+          cleanup() {
+            docker rm -f \
+              "$web_container" \
+              "$worker_container" \
+              "$api_container" \
+              "$db_container" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          cleanup
+
+          docker build \
+            --build-arg APP_COMMIT_SHA="$CI_TARGET_SHA" \
+            --tag "$image" \
+            --file infra/docker/Dockerfile \
+            .
+
+          revision=$(docker image inspect \
+            --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+            "$image")
+          test "$revision" = "$CI_TARGET_SHA"
+
+          image_container=$(docker create "$image")
+          trap 'docker rm -f "$image_container" >/dev/null 2>&1 || true; cleanup' EXIT
+          rm -rf .ci-web
+          mkdir -p .ci-web
+          docker cp "$image_container:/opt/po-flow-web/." .ci-web/
+          docker rm -f "$image_container" >/dev/null
+          bash infra/scripts/verify-web-artifacts.sh "$PWD/.ci-web" "$CI_TARGET_SHA"
+
+          docker network create "$network" >/dev/null
+
+          docker run --detach \
+            --name "$web_container" \
+            --publish 127.0.0.1:28081:80 \
+            --volume "$PWD/.ci-web:/srv/po-flow/current/apps/web/dist:ro" \
+            --volume "$PWD/infra/nginx/po-flow.conf:/etc/nginx/conf.d/default.conf:ro" \
+            nginx:alpine >/dev/null
+
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:28081/ >/tmp/po-flow-index.html; then
+              break
+            fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:28081/translations.html >/tmp/po-flow-translations.html
+          curl --fail --silent http://127.0.0.1:28081/release.json >/tmp/po-flow-release.json
+          grep -Fq 'id="app"' /tmp/po-flow-index.html
+          grep -Fq 'id="translation-app"' /tmp/po-flow-translations.html
+          grep -Fq "$CI_TARGET_SHA" /tmp/po-flow-release.json
+          test "$({ curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:28081/assets/definitely-missing.js; })" = "404"
+          curl --fail --silent http://127.0.0.1:28081/purchase-orders | grep -Fq 'id="app"'
+
+          docker run --detach \
+            --name "$db_container" \
+            --network "$network" \
+            --env POSTGRES_DB=po_flow \
+            --env POSTGRES_USER=po_flow \
+            --env POSTGRES_PASSWORD=po_flow \
+            postgres:17-alpine >/dev/null
+          for attempt in $(seq 1 40); do
+            if docker exec "$db_container" pg_isready -U po_flow -d po_flow >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$db_container" pg_isready -U po_flow -d po_flow
+
+          common_env=(
+            --env NODE_ENV=production
+            --env LOG_LEVEL=warn
+            --env HOST=0.0.0.0
+            --env PORT=8080
+            --env DATABASE_URL=postgresql://po_flow:po_flow@${db_container}:5432/po_flow
+            --env STORAGE_ROOT=/tmp/storage
+            --env PUBLIC_ORIGIN=https://po-flow.example.invalid
+            --env SESSION_COOKIE_SECURE=true
+          )
+
+          docker run --detach \
+            --name "$api_container" \
+            --network "$network" \
+            --publish 127.0.0.1:28080:8080 \
+            --read-only \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            "${common_env[@]}" \
+            "$image" >/dev/null
+
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:28080/api/v1/health/ready >/tmp/po-flow-ready.json; then
+              break
+            fi
+            if [[ $(docker inspect --format '{{.State.Running}}' "$api_container") != true ]]; then
+              docker logs "$api_container" >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:28080/api/v1/health/ready | grep -Fq 'ready'
+
+          docker run --detach \
+            --name "$worker_container" \
+            --network "$network" \
+            --read-only \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            "${common_env[@]}" \
+            "$image" \
+            node /opt/po-flow-worker/dist/index.js >/dev/null
+          sleep 4
+          if [[ $(docker inspect --format '{{.State.Running}}' "$worker_container") != true ]]; then
+            docker logs "$worker_container" >&2
+            exit 1
+          fi
+          '@ | Set-Content -Path $scriptPath -Encoding utf8NoBOM
+          $wslScript = (& wsl.exe -d $env:WSL_DISTRO -- wslpath -a $scriptPath).Trim()
+          & wsl.exe -d $env:WSL_DISTRO -- env "CI_WORKSPACE=$workspace" "CI_RUN_ID=$env:GITHUB_RUN_ID" "CI_TARGET_SHA=$env:TARGET_SHA" bash $wslScript
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
