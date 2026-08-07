@@ -35,6 +35,7 @@ const excludedRelativePaths = new Set([
   "scripts",
   "test",
   "pages/role-preview",
+  "services/role-preview-api.js",
 ]);
 
 function relativeSourcePath(candidate) {
