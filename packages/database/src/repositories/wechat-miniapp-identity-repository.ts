@@ -1,0 +1,205 @@
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
+
+import type { Database } from "../client.js";
+import { auditEvents } from "../schema/audit.js";
+import { roles, sessions, userRoles, users } from "../schema/identity.js";
+import { wechatMiniappIdentities } from "../schema/wechat-miniapp-identities.js";
+
+export interface WechatMiniappIdentityRecord {
+  bindingCode: string;
+  boundAt: Date | null;
+  firstSeenAt: Date;
+  id: string;
+  lastSeenAt: Date;
+  userDisplayName: string | null;
+  userId: string | null;
+  username: string | null;
+}
+
+export interface WechatMiniappUserRecord {
+  displayName: string;
+  id: string;
+  roleKeys: string[];
+  username: string;
+}
+
+async function userRoleKeys(database: Database): Promise<Map<string, string[]>> {
+  const rows = await database
+    .select({ userId: userRoles.userId, roleKey: roles.key })
+    .from(userRoles)
+    .innerJoin(roles, eq(userRoles.roleId, roles.id));
+  const byUser = new Map<string, string[]>();
+  for (const row of rows) {
+    const keys = byUser.get(row.userId) ?? [];
+    if (!keys.includes(row.roleKey)) keys.push(row.roleKey);
+    byUser.set(row.userId, keys);
+  }
+  return byUser;
+}
+
+export class WechatMiniappIdentityRepository {
+  constructor(private readonly database: Database) {}
+
+  async observe(input: {
+    appId: string;
+    bindingCode: string;
+    openidHash: string;
+    now?: Date;
+  }): Promise<{ id: string; bindingCode: string; userId: string | null }> {
+    const now = input.now ?? new Date();
+    const [record] = await this.database
+      .insert(wechatMiniappIdentities)
+      .values({
+        appId: input.appId,
+        bindingCode: input.bindingCode,
+        openidHash: input.openidHash,
+        firstSeenAt: now,
+        lastSeenAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [
+          wechatMiniappIdentities.appId,
+          wechatMiniappIdentities.openidHash,
+        ],
+        set: { lastSeenAt: now },
+      })
+      .returning({
+        bindingCode: wechatMiniappIdentities.bindingCode,
+        id: wechatMiniappIdentities.id,
+        userId: wechatMiniappIdentities.userId,
+      });
+    if (!record) throw new Error("Miniapp identity upsert returned no record");
+    return record;
+  }
+
+  async list(appId: string): Promise<WechatMiniappIdentityRecord[]> {
+    return this.database
+      .select({
+        bindingCode: wechatMiniappIdentities.bindingCode,
+        boundAt: wechatMiniappIdentities.boundAt,
+        firstSeenAt: wechatMiniappIdentities.firstSeenAt,
+        id: wechatMiniappIdentities.id,
+        lastSeenAt: wechatMiniappIdentities.lastSeenAt,
+        userDisplayName: users.displayName,
+        userId: wechatMiniappIdentities.userId,
+        username: users.username,
+      })
+      .from(wechatMiniappIdentities)
+      .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
+      .where(eq(wechatMiniappIdentities.appId, appId))
+      .orderBy(desc(wechatMiniappIdentities.lastSeenAt));
+  }
+
+  async listAssignableUsers(): Promise<WechatMiniappUserRecord[]> {
+    const [roleMap, activeUsers] = await Promise.all([
+      userRoleKeys(this.database),
+      this.database
+        .select({
+          displayName: users.displayName,
+          id: users.id,
+          username: users.username,
+        })
+        .from(users)
+        .where(eq(users.state, "active"))
+        .orderBy(users.displayName),
+    ]);
+    return activeUsers.map((user) => ({
+      ...user,
+      roleKeys: roleMap.get(user.id) ?? [],
+    }));
+  }
+
+  async assign(input: {
+    appId: string;
+    identityId: string;
+    userId: string | null;
+    actorId: string;
+    requestId: string;
+    sourceClient: string;
+    now?: Date;
+  }): Promise<WechatMiniappIdentityRecord | null> {
+    const now = input.now ?? new Date();
+    return this.database.transaction(async (transaction) => {
+      const [identity] = await transaction
+        .select({
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          id: wechatMiniappIdentities.id,
+          userId: wechatMiniappIdentities.userId,
+        })
+        .from(wechatMiniappIdentities)
+        .where(
+          and(
+            eq(wechatMiniappIdentities.id, input.identityId),
+            eq(wechatMiniappIdentities.appId, input.appId),
+          ),
+        )
+        .limit(1);
+      if (!identity) return null;
+
+      if (input.userId) {
+        const [targetUser] = await transaction
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.id, input.userId), eq(users.state, "active")))
+          .limit(1);
+        if (!targetUser) return null;
+
+        await transaction
+          .update(wechatMiniappIdentities)
+          .set({ boundAt: null, boundBy: null, userId: null })
+          .where(
+            and(
+              eq(wechatMiniappIdentities.appId, input.appId),
+              eq(wechatMiniappIdentities.userId, input.userId),
+              ne(wechatMiniappIdentities.id, input.identityId),
+            ),
+          );
+      }
+
+      const previousUserId = identity.userId;
+      await transaction
+        .update(wechatMiniappIdentities)
+        .set({
+          boundAt: input.userId ? now : null,
+          boundBy: input.userId ? input.actorId : null,
+          userId: input.userId,
+        })
+        .where(eq(wechatMiniappIdentities.id, input.identityId));
+
+      if (previousUserId && previousUserId !== input.userId) {
+        await transaction
+          .update(sessions)
+          .set({ revokedAt: now })
+          .where(and(eq(sessions.userId, previousUserId), isNull(sessions.revokedAt)));
+      }
+
+      await transaction.insert(auditEvents).values({
+        action: input.userId ? "miniapp_identity.bound" : "miniapp_identity.unbound",
+        actorId: input.actorId,
+        entityId: input.identityId,
+        entityType: "wechat_miniapp_identity",
+        oldValue: { userId: previousUserId },
+        newValue: { bindingCode: identity.bindingCode, userId: input.userId },
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+
+      const [updated] = await transaction
+        .select({
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          boundAt: wechatMiniappIdentities.boundAt,
+          firstSeenAt: wechatMiniappIdentities.firstSeenAt,
+          id: wechatMiniappIdentities.id,
+          lastSeenAt: wechatMiniappIdentities.lastSeenAt,
+          userDisplayName: users.displayName,
+          userId: wechatMiniappIdentities.userId,
+          username: users.username,
+        })
+        .from(wechatMiniappIdentities)
+        .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
+        .where(eq(wechatMiniappIdentities.id, input.identityId))
+        .limit(1);
+      return updated ?? null;
+    });
+  }
+}
