@@ -101,9 +101,17 @@ export class PurchaseOrderInsightsRepository {
       .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
       .limit(100);
 
+    const versionSourceFileRows = access.includeSourceFiles
+      ? await this.database
+          .select({ sourceFileId: purchaseOrderVersions.sourceFileId })
+          .from(purchaseOrderVersions)
+          .where(eq(purchaseOrderVersions.purchaseOrderId, purchaseOrderId))
+          .orderBy(desc(purchaseOrderVersions.version))
+          .limit(500)
+      : [];
     const versionSourceFileIds = [
       ...new Set(
-        versionRowsDescending
+        versionSourceFileRows
           .map(({ sourceFileId }) => sourceFileId)
           .filter((id): id is string => Boolean(id)),
       ),
