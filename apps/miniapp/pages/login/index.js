@@ -51,7 +51,7 @@ Page({
         return;
       }
       if (result.status !== "authenticated" || !result.accessToken) {
-        throw new Error("服务器返回了无法识别的身份状态。" );
+        throw new Error("服务器返回了无法识别的身份状态。");
       }
       session.save(result);
       getApp().globalData.user = result.user;
