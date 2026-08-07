@@ -48,28 +48,19 @@ export class AuthService {
     private readonly sessionTtlHours: number,
   ) {}
 
-  async login(
-    input: { username: string; password: string },
+  private async issueSession(
+    userId: string,
     metadata: RequestMetadata,
+    unavailableMessage: string,
   ): Promise<AuthenticatedSession> {
-    const username = input.username.trim().toLowerCase();
-    const account = await this.repository.findUserByUsername(username);
-    const passwordHash = account?.passwordHash ?? (await dummyPasswordHash);
-    const passwordValid = await verifyPassword(passwordHash, input.password);
-
-    if (account?.state !== "active" || !passwordValid) {
-      await this.repository.recordAuthEvent({
-        action: "auth.login_failed",
-        ...(account ? { actorId: account.id } : {}),
-        ...metadata,
-      });
+    const account = await this.repository.findUserById(userId);
+    if (account?.state !== "active") {
       throw new ApplicationError({
-        code: "INVALID_CREDENTIALS",
-        message: "用户名或密码不正确。",
-        statusCode: 401,
+        code: "FORBIDDEN",
+        message: unavailableMessage,
+        statusCode: 403,
       });
     }
-
     const sessionToken = createOpaqueToken();
     const csrfToken = createOpaqueToken();
     const expiresAt = new Date(
@@ -92,50 +83,46 @@ export class AuthService {
       actorId: account.id,
       ...metadata,
     });
-
-    return {
-      csrfToken,
-      expiresAt,
-      sessionToken,
-      user: publicUser(session),
-    };
+    return { csrfToken, expiresAt, sessionToken, user: publicUser(session) };
   }
 
-  async startRolePreview(
+  async login(
+    input: { username: string; password: string },
+    metadata: RequestMetadata,
+  ): Promise<AuthenticatedSession> {
+    const username = input.username.trim().toLowerCase();
+    const account = await this.repository.findUserByUsername(username);
+    const passwordHash = account?.passwordHash ?? (await dummyPasswordHash);
+    const passwordValid = await verifyPassword(passwordHash, input.password);
+
+    if (account?.state !== "active" || !passwordValid) {
+      await this.repository.recordAuthEvent({
+        action: "auth.login_failed",
+        ...(account ? { actorId: account.id } : {}),
+        ...metadata,
+      });
+      throw new ApplicationError({
+        code: "INVALID_CREDENTIALS",
+        message: "用户名或密码不正确。",
+        statusCode: 401,
+      });
+    }
+
+    return this.issueSession(account.id, metadata, "账号不可用。");
+  }
+
+  startRolePreview(
     userId: string,
     metadata: RequestMetadata,
   ): Promise<AuthenticatedSession> {
-    const account = await this.repository.findUserById(userId);
-    if (account?.state !== "active") {
-      throw new ApplicationError({
-        code: "FORBIDDEN",
-        message: "测试账号不可用。",
-        statusCode: 403,
-      });
-    }
-    const sessionToken = createOpaqueToken();
-    const csrfToken = createOpaqueToken();
-    const expiresAt = new Date(
-      Date.now() + this.sessionTtlHours * 60 * 60 * 1_000,
-    );
-    await this.repository.createSession({
-      userId: account.id,
-      tokenHash: hashOpaqueToken(sessionToken),
-      csrfTokenHash: hashOpaqueToken(csrfToken),
-      expiresAt,
-    });
-    const session = await this.repository.findSessionByTokenHash(
-      hashOpaqueToken(sessionToken),
-    );
-    if (!session) {
-      throw new Error("New role-preview session could not be loaded");
-    }
-    await this.repository.recordAuthEvent({
-      action: "auth.login_succeeded",
-      actorId: account.id,
-      ...metadata,
-    });
-    return { csrfToken, expiresAt, sessionToken, user: publicUser(session) };
+    return this.issueSession(userId, metadata, "测试账号不可用。");
+  }
+
+  startMappedMiniappSession(
+    userId: string,
+    metadata: RequestMetadata,
+  ): Promise<AuthenticatedSession> {
+    return this.issueSession(userId, metadata, "管理员分配的人员账号当前不可用。");
   }
 
   toPublicUser(record: SessionIdentityRecord): AuthenticatedUser {
