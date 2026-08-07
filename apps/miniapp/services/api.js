@@ -18,12 +18,7 @@ function authorizationHeader(accessToken) {
 }
 
 function clearExpiredSession(path, statusCode) {
-  if (
-    statusCode !== 401 ||
-    path === "/auth/miniapp/login" ||
-    path === "/auth/miniapp/wechat"
-  )
-    return;
+  if (statusCode !== 401 || path === "/auth/miniapp/wechat") return;
   session.clear();
   wx.reLaunch({ url: "/pages/login/index" });
 }
@@ -130,12 +125,6 @@ module.exports = {
   get(path) {
     return request(path);
   },
-  login(credentials) {
-    return request("/auth/miniapp/login", {
-      method: "POST",
-      data: credentials,
-    });
-  },
   wechatLogin(code) {
     return request("/auth/miniapp/wechat", {
       method: "POST",
@@ -151,16 +140,7 @@ module.exports = {
   put(path, data) {
     return request(path, { method: "PUT", data });
   },
-  startTestSession(userId, accessToken) {
-    return request("/auth/miniapp/test-session", {
-      method: "POST",
-      data: { userId },
-      accessToken,
-    });
-  },
-  testIdentities(accessToken) {
-    return request("/auth/miniapp/test-identities", { accessToken });
-  },
+  request,
   toApiUrl,
   uploadStyleImage,
 };

@@ -1,5 +1,5 @@
 const config = require("../../config");
-const api = require("../../services/api");
+const api = require("../../services/role-preview-api");
 const session = require("../../services/session");
 
 const roleLabels = {
