@@ -5,19 +5,27 @@ on:
     branches:
       - "codex/**"
 
+concurrency:
+  group: self-hosted-probe-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   probe:
     runs-on: self-hosted
-    timeout-minutes: 5
+    timeout-minutes: 2
     steps:
       - name: Confirm runner
+        shell: pwsh
         run: |
-          set -Eeuo pipefail
-          echo "Self-hosted runner is available."
-          uname -a
+          Write-Host "Self-hosted runner is available."
+          Write-Host "Runner OS: $env:RUNNER_OS"
+          Write-Host "Runner arch: $env:RUNNER_ARCH"
+          Write-Host "Workspace: $env:GITHUB_WORKSPACE"
           node --version
           docker --version
           pwsh --version
+          wsl.exe --status
+          wsl.exe -l -q
