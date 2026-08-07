@@ -95,7 +95,9 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     employeeId = employee.id;
 
     const administrator = ROLE_MATRIX.find(({ key }) => key === "administrator");
-    const frontFinishing = ROLE_MATRIX.find(({ key }) => key === "front_finishing");
+    const frontFinishing = ROLE_MATRIX.find(
+      ({ key }) => key === "front_finishing",
+    );
     const viewerRole = ROLE_MATRIX.find(({ key }) => key === "viewer");
     if (!administrator || !frontFinishing || !viewerRole) {
       throw new Error("Role seed failed");
@@ -139,6 +141,7 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
       headers: { cookie: adminAuth.cookie },
     });
     expect(list.statusCode).toBe(200);
+    expect(JSON.stringify(list.json())).not.toContain("openid");
     const identity = list.json().identities[0];
     expect(identity).toMatchObject({
       bindingCode: first.json().bindingCode,
@@ -221,6 +224,15 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
       status: "unassigned",
       bindingCode: first.json().bindingCode,
     });
+  });
+
+  it("does not register the legacy miniapp password endpoint in formal mode", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/login",
+      payload: { username: "front-a", password: "correct-password" },
+    });
+    expect(response.statusCode).toBe(404);
   });
 
   it("blocks non-admin users from identity administration", async () => {
