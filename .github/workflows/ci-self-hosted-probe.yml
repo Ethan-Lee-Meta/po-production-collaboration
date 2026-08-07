@@ -10,11 +10,7 @@ permissions:
 
 jobs:
   probe:
-    runs-on:
-      - self-hosted
-      - Linux
-      - X64
-      - jianyi-linux
+    runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - name: Confirm runner
