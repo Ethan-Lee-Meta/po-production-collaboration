@@ -75,13 +75,15 @@ export function storedImportedStyleImageCandidate(
     (assignedDraftKey ? [assignedDraftKey] : null);
   const resolvedCandidateKey =
     typeof candidate.candidateKey === "string" &&
-    candidate.candidateKey.length > 0
+    candidate.candidateKey.length > 0 &&
+    candidate.candidateKey.length <= 180
       ? candidate.candidateKey
       : assignedDraftKey && sha256
         ? legacyCandidateKey(assignedDraftKey, sha256)
         : null;
   if (
     !resolvedCandidateKey ||
+    resolvedCandidateKey.length > 180 ||
     !eligibleDraftKeys ||
     (assignedDraftKey && !eligibleDraftKeys.includes(assignedDraftKey)) ||
     !type ||
