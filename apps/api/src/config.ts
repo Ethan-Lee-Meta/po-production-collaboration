@@ -95,7 +95,8 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     rolePreviewEnabled:
       parsed.data.NODE_ENV === "development" &&
       parsed.data.ROLE_PREVIEW_ENABLED === "true",
-    ...(parsed.data.WECHAT_MINIAPP_APP_ID && parsed.data.WECHAT_MINIAPP_APP_SECRET
+    ...(parsed.data.WECHAT_MINIAPP_APP_ID &&
+    parsed.data.WECHAT_MINIAPP_APP_SECRET
       ? {
           wechatMiniappAppId: parsed.data.WECHAT_MINIAPP_APP_ID,
           wechatMiniappAppSecret: parsed.data.WECHAT_MINIAPP_APP_SECRET,
