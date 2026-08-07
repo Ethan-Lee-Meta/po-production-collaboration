@@ -58,14 +58,18 @@ function candidate(value: unknown): ImportStyleImageCandidate | null {
       : null;
   const eligibleDraftKeys =
     stringList(item.eligibleDraftKeys) ?? (draftKey ? [draftKey] : null);
-  const resolvedCandidateKey =
-    typeof item.candidateKey === "string" && item.candidateKey.length > 0
-      ? item.candidateKey
-      : draftKey && sha256
-        ? legacyCandidateKey(draftKey, sha256)
-        : null;
+  const explicitCandidateKey =
+    typeof item.candidateKey === "string" ? item.candidateKey : null;
+  const resolvedCandidateKey = explicitCandidateKey
+    ? explicitCandidateKey.length <= 180
+      ? explicitCandidateKey
+      : null
+    : item.candidateKey === undefined && draftKey && sha256
+      ? legacyCandidateKey(draftKey, sha256)
+      : null;
   if (
     !resolvedCandidateKey ||
+    resolvedCandidateKey.length > 180 ||
     !eligibleDraftKeys ||
     (draftKey && !eligibleDraftKeys.includes(draftKey)) ||
     (mediaType !== "image/jpeg" &&
