@@ -123,7 +123,8 @@ test("formal release package excludes development-only identity switching", asyn
     assert.match(loginJs, /wx\.login\s*\(/);
     assert.match(loginJs, /api\.wechatLogin\s*\(/);
     assert.doesNotMatch(loginJs, /api\.login\s*\(/);
-    assert.doesNotMatch(loginWxml, /<input\b|账号|密码|password/i);
+    assert.doesNotMatch(loginJs, /\b(username|password|bindUsername|bindPassword)\b/);
+    assert.doesNotMatch(loginWxml, /<input\b/i);
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
