@@ -54,6 +54,9 @@ if (appJson) {
 if (await exists(path.join(projectDirectory, "pages", "role-preview"))) {
   errors.push("正式发布包不能包含 pages/role-preview 源码目录。");
 }
+if (await exists(path.join(projectDirectory, "services", "role-preview-api.js"))) {
+  errors.push("正式发布包不能包含角色预览专用 API 模块。");
+}
 if (await exists(path.join(projectDirectory, "test"))) {
   errors.push("正式发布包不能包含 miniapp test 目录。");
 }
@@ -83,6 +86,17 @@ if (/<input\b/i.test(loginWxml)) {
 const apiJs = await text("services/api.js");
 if (!apiJs.includes('request("/auth/miniapp/wechat"')) {
   errors.push("miniapp API 必须保留 /auth/miniapp/wechat 正式身份入口。");
+}
+for (const developmentMarker of [
+  "/auth/miniapp/login",
+  "/auth/miniapp/test-session",
+  "/auth/miniapp/test-identities",
+  "startTestSession",
+  "testIdentities",
+]) {
+  if (apiJs.includes(developmentMarker)) {
+    errors.push(`正式 services/api.js 不能包含开发身份接口 ${developmentMarker}。`);
+  }
 }
 
 const localConfig = await text("config.local.js");
@@ -136,6 +150,6 @@ if (errors.length > 0) {
 
 console.log(`小程序发布目录安全校验通过：${projectDirectory}`);
 console.log("微信自动身份登录: 已确认");
-console.log("测试角色页面: 已从发布包剔除");
-console.log("账号密码登录 UI: 未发现");
+console.log("测试角色页面/接口: 已从发布包剔除");
+console.log("账号密码登录 UI/API: 未发现");
 console.log("服务端微信密钥标记: 未发现");
