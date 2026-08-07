@@ -9,9 +9,7 @@ function option(name, fallback) {
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const defaultSourceDirectory = path.resolve(scriptDirectory, "..");
-const sourceDirectory = path.resolve(
-  option("source", defaultSourceDirectory),
-);
+const sourceDirectory = path.resolve(option("source", defaultSourceDirectory));
 const outputDirectory = path.resolve(
   option("output", path.join(sourceDirectory, ".release")),
 );
@@ -40,16 +38,14 @@ const excludedRelativePaths = new Set([
 ]);
 
 function relativeSourcePath(candidate) {
-  return path
-    .relative(sourceDirectory, candidate)
-    .split(path.sep)
-    .join("/");
+  return path.relative(sourceDirectory, candidate).split(path.sep).join("/");
 }
 
 function isExcluded(candidate) {
   const relative = relativeSourcePath(candidate);
   for (const excluded of excludedRelativePaths) {
-    if (relative === excluded || relative.startsWith(`${excluded}/`)) return true;
+    if (relative === excluded || relative.startsWith(`${excluded}/`))
+      return true;
   }
   return false;
 }
