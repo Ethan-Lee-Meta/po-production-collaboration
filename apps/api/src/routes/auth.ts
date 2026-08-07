@@ -110,26 +110,26 @@ export async function authRoutes(
     },
   );
 
-  app.post<{ Body: LoginRequest }>(
-    "/miniapp/login",
-    {
-      config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
-      schema: { body: loginBodySchema },
-    },
-    async (request) => {
-      const session = await options.service.login(request.body, {
-        requestId: request.id,
-        sourceClient: "miniapp",
-      });
-      return {
-        accessToken: session.sessionToken,
-        user: session.user,
-        expiresAt: session.expiresAt.toISOString(),
-      };
-    },
-  );
-
   if (options.config.rolePreviewEnabled) {
+    app.post<{ Body: LoginRequest }>(
+      "/miniapp/login",
+      {
+        config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+        schema: { body: loginBodySchema },
+      },
+      async (request) => {
+        const session = await options.service.login(request.body, {
+          requestId: request.id,
+          sourceClient: "miniapp-test",
+        });
+        return {
+          accessToken: session.sessionToken,
+          user: session.user,
+          expiresAt: session.expiresAt.toISOString(),
+        };
+      },
+    );
+
     const rolePreviewGuards = [
       options.guards.authenticate,
       options.guards.requirePermission("system.admin"),
