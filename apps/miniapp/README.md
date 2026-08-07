@@ -16,32 +16,42 @@
 
 正式模式下不注册旧的 `/auth/miniapp/login` 账号密码入口；该入口只在开发角色预览模式下保留。网页管理员登录仍使用原有 `/auth/login`。
 
-## 微信开发者工具导入
+## 开发目录与正式发布目录
 
-1. 打开微信开发者工具，选择“小程序 -> 导入项目”。
-2. 项目目录选择本目录 `apps/miniapp`。
-3. 开发阶段可使用测试号；正式体验版和上传必须使用正式小程序 AppID。
-4. HTTP/IP 只允许本地开发调试；正式体验版和发布版必须使用已备案 HTTPS 域名并开启合法域名校验。
-5. 身份分配完成后检查“任务、PO 查询、我的”三个底部入口。
+`apps/miniapp` 是**开发源码目录**。它保留 `pages/role-preview`、测试代码和本地开发脚本，方便开发期模拟角色，因此 **不能直接作为正式上传目录**。
 
-仓库中的 `project.config.json` 使用 `touristappid`，目的是避免把真实 AppID 提交到 Git。正式开发者在本地建立不提交的 `project.private.config.json`：
+正式体验版/发布版必须先运行 `scripts/configure-release.ps1`。脚本会生成被 Git 忽略的：
 
-```json
-{
-  "appid": "实际小程序 AppID",
-  "setting": {
-    "urlCheck": true
-  }
-}
+```text
+apps/miniapp/.release
 ```
 
-可参考 `project.private.config.example.json`。
+`.release` 是独立正式发布目录，会自动：
 
-## Windows 本机一键配置与打开
+- 从 `app.json` 移除 `pages/role-preview/index`；
+- 不复制 `pages/role-preview`、`test`、`scripts` 和开发文档；
+- 写入正式 AppID；
+- 写入 HTTPS `API_BASE_URL`；
+- 强制 `ROLE_PREVIEW_ENABLED: false`；
+- 强制微信合法域名校验；
+- 再执行一次源码安全校验，确认登录页使用 `wx.login()` + `/auth/miniapp/wechat`，且没有账号密码 UI 或服务端微信密钥标记。
 
-仓库提供 `scripts/open-local-devtools.ps1`，用于写入被 Git 忽略的本机配置并调用微信开发者工具 CLI。AppID 必须通过 `-AppId` 或本机环境变量 `WECHAT_MINIAPP_APPID` 提供，不会保存在 Git 中。
+**正式上传时，只导入 `.release`；不要上传 `apps/miniapp` 开发源码目录。**
 
-在 Windows PowerShell 中执行：
+## 微信开发者工具：开发调试
+
+开发阶段可以直接导入 `apps/miniapp`：
+
+1. 打开微信开发者工具，选择“小程序 -> 导入项目”。
+2. 项目目录选择 `apps/miniapp`。
+3. 开发阶段可使用测试号或本机私有 AppID 配置。
+4. HTTP/IP 只允许本地开发调试；正式体验版和发布版必须使用已备案 HTTPS 域名。
+
+仓库中的 `project.config.json` 使用 `touristappid`，避免把真实 AppID 提交到 Git。本地开发可以建立被 Git 忽略的 `project.private.config.json`；可参考 `project.private.config.example.json`。
+
+## Windows 本机开发一键配置与打开
+
+仓库提供 `scripts/open-local-devtools.ps1`，用于开发调试时写入本机配置并调用微信开发者工具 CLI。AppID 必须通过 `-AppId` 或本机环境变量 `WECHAT_MINIAPP_APPID` 提供，不会保存在 Git 中。
 
 ```powershell
 cd apps/miniapp
@@ -56,7 +66,7 @@ $env:WECHAT_MINIAPP_APPID = "实际小程序 AppID"
 powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1
 ```
 
-只生成配置、不打开开发者工具：
+只生成开发配置、不打开开发者工具：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
@@ -64,7 +74,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
   -ConfigureOnly
 ```
 
-配置 HTTPS 域名后：
+开发环境配置 HTTPS 域名时：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
@@ -81,28 +91,45 @@ powershell -ExecutionPolicy Bypass -File .\scripts\open-local-devtools.ps1 `
   -AppId "实际小程序 AppID"
 ```
 
-AppID 可以存在本机私有配置中；AppSecret、代码上传私钥和微信登录凭据不得写入小程序源码或 Git。开发者工具中的微信账号必须已获得该 AppID 的开发者权限。
+## Windows 正式发布包生成
+
+先确保正式 API 已有 HTTPS 已备案域名，然后在 PowerShell 执行：
+
+```powershell
+cd apps/miniapp
+powershell -ExecutionPolicy Bypass -File .\scripts\configure-release.ps1 `
+  -AppId "实际小程序 AppID" `
+  -ApiBaseUrl "https://实际已备案域名/api/v1"
+```
+
+成功后脚本会显示：
+
+```text
+Release directory: ...\apps\miniapp\.release
+```
+
+在微信开发者工具中**新导入或切换到这个 `.release` 目录**，清缓存编译后再上传体验版/正式版。
+
+如果需要生成到其他临时目录，可额外指定：
+
+```powershell
+-ReleaseDirectory "D:\temp\jianyi-miniapp-release"
+```
+
+AppID 可以进入本机发布目录；AppSecret、代码上传私钥和微信登录凭据不得写入小程序源码、`.release` 或 Git。开发者工具中的微信账号必须已获得该 AppID 的开发者权限。
 
 ## API 服务器配置
 
-正式微信身份认证还需要在 **API 服务器** 设置以下环境变量：
+正式微信身份认证需要在 **API 服务器** 设置：
 
 ```text
 WECHAT_MINIAPP_APP_ID=实际小程序 AppID
 WECHAT_MINIAPP_APP_SECRET=实际小程序 AppSecret
 ```
 
-两项必须同时配置。`WECHAT_MINIAPP_APP_SECRET` 只存在 API 服务器环境中，不写入 `apps/miniapp`、网页资源、Git 或浏览器配置。
+两项必须同时配置。`WECHAT_MINIAPP_APP_SECRET` 只存在 API 服务器环境中，不写入 `apps/miniapp`、`.release`、网页资源、Git 或浏览器配置。
 
-正式体验版/发布版还必须在本地建立不提交的 `config.local.js`：
-
-```js
-module.exports = {
-  API_BASE_URL: "https://实际已备案域名/api/v1",
-};
-```
-
-同时必须在微信公众平台“小程序后台 -> 开发管理 -> 开发设置 -> 服务器域名”中，将同一个 HTTPS 域名登记为 `request` 合法域名。
+同时必须在微信公众平台“小程序后台 -> 开发管理 -> 开发设置 -> 服务器域名”中，将正式 HTTPS 域名登记为 `request` 合法域名。
 
 ## 本地角色预览
 
@@ -113,7 +140,7 @@ NODE_ENV=development
 ROLE_PREVIEW_ENABLED=true
 ```
 
-角色预览和旧小程序账号密码入口仅用于开发，不会在正式模式注册。正式人员权限始终以管理员绑定的后台人员和其服务端角色为准。
+开发源码目录保留 `pages/role-preview`；正式 `.release` 目录会物理剔除该页面。旧小程序账号密码入口也只在 development + role preview 模式注册。正式人员权限始终以管理员绑定的后台人员及其服务端角色为准。
 
 ## 页面和角色验收
 
@@ -129,22 +156,34 @@ ROLE_PREVIEW_ENABLED=true
 
 人员账号和角色由服务端管理，不写入小程序源码。客户端不能自行切换正式角色，也不能通过客户端更新他人或未解锁任务。
 
-## 上传前检查
+## 正式上传前检查
 
-1. `project.private.config.json` 使用正式 AppID。
-2. API 服务器同时设置正确的 `WECHAT_MINIAPP_APP_ID` 与 `WECHAT_MINIAPP_APP_SECRET`。
-3. `config.local.js` 使用 HTTPS 已备案域名，不包含 IP 或 HTTP。
-4. 微信后台已登记 `request` 合法域名，域名证书链有效。
-5. 开发者工具重新打开“域名校验”，完成一次清缓存编译。
-6. 用至少两个不同微信账号验证“首次待分配 -> 管理员绑定 -> 自动进入 -> 解绑后立即失效”。
-7. 分别把测试微信身份绑定到管理员、营业、毛仓、前整、后整、辅料、船务等人员，验证任务范围。
-8. 真机验证下拉刷新、数量更新、日期更新、版本冲突和重新进入后的自动身份恢复。
-9. 上传体验版后由非开发者微信账号完成一轮业务验收，再提交审核。
+1. API 服务器同时设置正确的 `WECHAT_MINIAPP_APP_ID` 与 `WECHAT_MINIAPP_APP_SECRET`。
+2. 微信后台已登记正式 HTTPS `request` 合法域名，域名证书链有效。
+3. 运行 `configure-release.ps1` 成功生成 `.release`，不得直接上传开发源码目录。
+4. `.release/app.json` 不包含 `pages/role-preview/index`，`.release/pages/role-preview` 不存在。
+5. `.release/config.local.js` 使用 HTTPS 已备案域名并明确关闭 `ROLE_PREVIEW_ENABLED`。
+6. 微信开发者工具导入 `.release` 后启用合法域名校验并完成一次清缓存编译。
+7. 用至少两个不同微信账号验证“首次待分配 -> 管理员绑定 -> 自动进入 -> 解绑后立即失效”。
+8. 分别把测试微信身份绑定到管理员、营业、毛仓、前整、后整、辅料、船务等人员，验证任务范围。
+9. 真机验证下拉刷新、数量更新、日期更新、版本冲突和重新进入后的自动身份恢复。
+10. 上传体验版后由非开发者微信账号完成一轮业务验收，再提交审核。
 
 ## 自动测试
 
 ```bash
 pnpm --filter @po-flow/miniapp test
 ```
+
+自动测试除了业务域逻辑，还会真实生成临时正式发布目录并验证：
+
+- 开发源码目录不能通过正式发布目录校验；
+- 正式包物理剔除测试角色页和测试/脚本目录；
+- 登录页必须使用 `wx.login()` + `api.wechatLogin()`；
+- 登录页不能出现账号密码输入；
+- 正式 API 必须为 HTTPS；
+- `ROLE_PREVIEW_ENABLED` 必须关闭；
+- AppID 与合法域名校验必须正确；
+- 小程序运行时代码不能出现服务端 AppSecret / `jscode2session` 等敏感标记。
 
 工作区 CI 还会使用真实 PostgreSQL 和注入的假微信 code exchange 验证：未分配、管理员绑定、自动登录、权限继承、解绑立即撤销、非管理员禁止管理以及正式模式禁用旧密码登录。
