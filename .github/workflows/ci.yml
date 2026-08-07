@@ -72,17 +72,31 @@ jobs:
             --env POSTGRES_PASSWORD=po_flow \
             "$image_ref" >/dev/null
 
-          for attempt in $(seq 1 40); do
-            if docker exec "$db_container" pg_isready -U po_flow -d po_flow >/dev/null 2>&1; then
-              break
+          stable_checks=0
+          for attempt in $(seq 1 60); do
+            if docker exec "$db_container" pg_isready -U po_flow -d po_flow >/dev/null 2>&1 \
+              && test "$(docker exec "$db_container" psql -U po_flow -d po_flow -Atqc 'SELECT 1' 2>/dev/null)" = "1"; then
+              stable_checks=$((stable_checks + 1))
+              if [ "$stable_checks" -ge 2 ]; then
+                echo "PostgreSQL is ready and stable"
+                break
+              fi
+            else
+              stable_checks=0
             fi
+
             if [[ $(docker inspect --format '{{.State.Running}}' "$db_container") != true ]]; then
               docker logs "$db_container" >&2
               exit 1
             fi
             sleep 1
           done
-          docker exec "$db_container" pg_isready -U po_flow -d po_flow
+
+          if [ "$stable_checks" -lt 2 ]; then
+            echo "PostgreSQL did not become stably ready in time" >&2
+            docker logs "$db_container" >&2
+            exit 1
+          fi
 
       - name: Enable repository pnpm
         run: |
@@ -283,13 +297,27 @@ jobs:
             --env POSTGRES_USER=po_flow \
             --env POSTGRES_PASSWORD=po_flow \
             postgres:17-alpine >/dev/null
-          for attempt in $(seq 1 40); do
-            if docker exec po-flow-postgres-smoke pg_isready -U po_flow -d po_flow >/dev/null 2>&1; then
-              break
+
+          stable_checks=0
+          for attempt in $(seq 1 60); do
+            if docker exec po-flow-postgres-smoke pg_isready -U po_flow -d po_flow >/dev/null 2>&1 \
+              && test "$(docker exec po-flow-postgres-smoke psql -U po_flow -d po_flow -Atqc 'SELECT 1' 2>/dev/null)" = "1"; then
+              stable_checks=$((stable_checks + 1))
+              if [ "$stable_checks" -ge 2 ]; then
+                echo "Smoke PostgreSQL is ready and stable"
+                break
+              fi
+            else
+              stable_checks=0
             fi
             sleep 1
           done
-          docker exec po-flow-postgres-smoke pg_isready -U po_flow -d po_flow
+
+          if [ "$stable_checks" -lt 2 ]; then
+            echo "Smoke PostgreSQL did not become stably ready in time" >&2
+            docker logs po-flow-postgres-smoke >&2
+            exit 1
+          fi
 
           common_env=(
             --env NODE_ENV=production
