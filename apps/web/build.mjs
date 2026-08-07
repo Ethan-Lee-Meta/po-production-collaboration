@@ -26,6 +26,10 @@ await Promise.all([
     new URL("dist/assets/admin-page.css", import.meta.url),
   ),
   copyFile(
+    new URL("src/miniapp-identity-admin.css", import.meta.url),
+    new URL("dist/assets/miniapp-identity-admin.css", import.meta.url),
+  ),
+  copyFile(
     new URL("src/style-image-ui.css", import.meta.url),
     new URL("dist/assets/style-image-ui.css", import.meta.url),
   ),
