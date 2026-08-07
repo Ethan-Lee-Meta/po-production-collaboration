@@ -18,7 +18,12 @@ function authorizationHeader(accessToken) {
 }
 
 function clearExpiredSession(path, statusCode) {
-  if (statusCode !== 401 || path === "/auth/miniapp/login") return;
+  if (
+    statusCode !== 401 ||
+    path === "/auth/miniapp/login" ||
+    path === "/auth/miniapp/wechat"
+  )
+    return;
   session.clear();
   wx.reLaunch({ url: "/pages/login/index" });
 }
@@ -129,6 +134,12 @@ module.exports = {
     return request("/auth/miniapp/login", {
       method: "POST",
       data: credentials,
+    });
+  },
+  wechatLogin(code) {
+    return request("/auth/miniapp/wechat", {
+      method: "POST",
+      data: { code },
     });
   },
   patch(path, data) {
