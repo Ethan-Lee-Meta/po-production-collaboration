@@ -136,6 +136,7 @@ export class WechatMiniappIdentityRepository {
         .limit(1);
       if (!identity) return null;
 
+      let movedTargetUser = false;
       if (input.userId) {
         const [targetUser] = await transaction
           .select({ id: users.id })
@@ -144,16 +145,24 @@ export class WechatMiniappIdentityRepository {
           .limit(1);
         if (!targetUser) return null;
 
-        await transaction
-          .update(wechatMiniappIdentities)
-          .set({ boundAt: null, boundBy: null, userId: null })
+        const [existingTargetIdentity] = await transaction
+          .select({ id: wechatMiniappIdentities.id })
+          .from(wechatMiniappIdentities)
           .where(
             and(
               eq(wechatMiniappIdentities.appId, input.appId),
               eq(wechatMiniappIdentities.userId, input.userId),
               ne(wechatMiniappIdentities.id, input.identityId),
             ),
-          );
+          )
+          .limit(1);
+        movedTargetUser = Boolean(existingTargetIdentity);
+        if (existingTargetIdentity) {
+          await transaction
+            .update(wechatMiniappIdentities)
+            .set({ boundAt: null, boundBy: null, userId: null })
+            .where(eq(wechatMiniappIdentities.id, existingTargetIdentity.id));
+        }
       }
 
       const previousUserId = identity.userId;
@@ -166,11 +175,16 @@ export class WechatMiniappIdentityRepository {
         })
         .where(eq(wechatMiniappIdentities.id, input.identityId));
 
+      const revokeUserIds = new Set<string>();
       if (previousUserId && previousUserId !== input.userId) {
+        revokeUserIds.add(previousUserId);
+      }
+      if (movedTargetUser && input.userId) revokeUserIds.add(input.userId);
+      for (const userId of revokeUserIds) {
         await transaction
           .update(sessions)
           .set({ revokedAt: now })
-          .where(and(eq(sessions.userId, previousUserId), isNull(sessions.revokedAt)));
+          .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
       }
 
       await transaction.insert(auditEvents).values({
