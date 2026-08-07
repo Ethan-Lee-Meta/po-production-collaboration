@@ -63,7 +63,10 @@ export class PurchaseOrderInsightsRepository {
       })
       .from(purchaseOrderVersions)
       .leftJoin(users, eq(purchaseOrderVersions.createdBy, users.id))
-      .leftJoin(sourceFiles, eq(purchaseOrderVersions.sourceFileId, sourceFiles.id))
+      .leftJoin(
+        sourceFiles,
+        eq(purchaseOrderVersions.sourceFileId, sourceFiles.id),
+      )
       .where(eq(purchaseOrderVersions.purchaseOrderId, purchaseOrderId))
       .orderBy(desc(purchaseOrderVersions.version))
       .limit(100);
