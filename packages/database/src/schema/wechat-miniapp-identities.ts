@@ -16,7 +16,9 @@ export const wechatMiniappIdentities = pgTable(
     appId: varchar("app_id", { length: 64 }).notNull(),
     openidHash: varchar("openid_hash", { length: 64 }).notNull(),
     bindingCode: varchar("binding_code", { length: 32 }).notNull(),
-    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
     boundBy: uuid("bound_by").references(() => users.id, {
       onDelete: "set null",
     }),
