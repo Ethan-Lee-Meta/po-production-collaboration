@@ -1,0 +1,136 @@
+.miniapp-identity-overlay {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+}
+
+.miniapp-identity-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(12, 29, 32, 0.66);
+}
+
+.miniapp-identity-panel {
+  position: relative;
+  z-index: 1;
+  width: min(1180px, 96vw);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 28px;
+  background: #fffdf8;
+  box-shadow: 0 30px 90px rgba(7, 24, 27, 0.32);
+}
+
+.miniapp-identity-panel > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 22px;
+}
+
+.miniapp-identity-panel > header h2 {
+  margin: 4px 0 8px;
+}
+
+.miniapp-identity-panel > header p:last-child {
+  margin: 0;
+  color: #667270;
+}
+
+.miniapp-identity-close {
+  border: 0;
+  background: transparent;
+  font-size: 32px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.miniapp-identity-warning {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  border: 1px solid #c9913b;
+  background: #fff4dc;
+}
+
+.miniapp-identity-warning span,
+.miniapp-identity-note {
+  color: #667270;
+  font-size: 13px;
+}
+
+.miniapp-identity-table-wrap {
+  overflow: auto;
+  border: 1px solid #d9d3c5;
+}
+
+.miniapp-identity-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 920px;
+}
+
+.miniapp-identity-table-wrap th,
+.miniapp-identity-table-wrap td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #e6e0d3;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.miniapp-identity-table-wrap th {
+  background: #ede9df;
+  color: #334846;
+  font-size: 12px;
+}
+
+.miniapp-identity-table-wrap select {
+  min-width: 260px;
+  padding: 9px 10px;
+  border: 1px solid #bcb6a7;
+  background: white;
+}
+
+.miniapp-identity-pending {
+  color: #9b5d18;
+  font-weight: 700;
+}
+
+.miniapp-identity-empty {
+  padding: 28px !important;
+  color: #667270;
+  text-align: center !important;
+}
+
+.miniapp-identity-note {
+  margin: 16px 0 0;
+}
+
+.miniapp-identity-loading {
+  position: relative;
+  z-index: 1;
+  padding: 24px 30px;
+  background: #fffdf8;
+  box-shadow: 0 20px 60px rgba(7, 24, 27, 0.28);
+}
+
+.miniapp-identity-error {
+  color: #9d352c;
+}
+
+@media (max-width: 720px) {
+  .miniapp-identity-overlay {
+    padding: 12px;
+  }
+
+  .miniapp-identity-panel {
+    width: 100%;
+    padding: 18px;
+  }
+}
