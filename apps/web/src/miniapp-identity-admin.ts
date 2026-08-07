@@ -1,3 +1,5 @@
+export {};
+
 interface MiniappIdentity {
   bindingCode: string;
   boundAt: string | null;
