@@ -102,10 +102,10 @@
   font-weight: 700;
 }
 
-.miniapp-identity-empty {
-  padding: 28px !important;
+.miniapp-identity-table-wrap td.miniapp-identity-empty {
+  padding: 28px;
   color: #667270;
-  text-align: center !important;
+  text-align: center;
 }
 
 .miniapp-identity-note {
