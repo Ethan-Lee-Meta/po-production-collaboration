@@ -52,7 +52,9 @@ export function createWechatMiniappCodeExchange(input: {
       if (!response.ok) {
         throw new WechatMiniappExchangeError("微信登录服务暂时不可用。");
       }
-      const parsed = responseSchema.safeParse(await response.json().catch(() => null));
+      const parsed = responseSchema.safeParse(
+        await response.json().catch(() => null),
+      );
       if (!parsed.success) {
         throw new WechatMiniappExchangeError("微信登录响应格式无效。");
       }
