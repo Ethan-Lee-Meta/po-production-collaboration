@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,25 +43,34 @@ function relativeSourcePath(candidate) {
     .join("/");
 }
 
-function shouldCopy(candidate) {
+function isExcluded(candidate) {
   const relative = relativeSourcePath(candidate);
-  if (!relative) return true;
-  if (candidate === outputDirectory || candidate.startsWith(`${outputDirectory}${path.sep}`)) {
-    return false;
-  }
   for (const excluded of excludedRelativePaths) {
-    if (relative === excluded || relative.startsWith(`${excluded}/`)) return false;
+    if (relative === excluded || relative.startsWith(`${excluded}/`)) return true;
   }
-  return true;
+  return false;
+}
+
+function overlapsOutput(candidate) {
+  const absoluteCandidate = path.resolve(candidate);
+  return (
+    absoluteCandidate === outputDirectory ||
+    outputDirectory.startsWith(`${absoluteCandidate}${path.sep}`)
+  );
 }
 
 await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(outputDirectory, { recursive: true });
-await cp(sourceDirectory, outputDirectory, {
-  recursive: true,
-  force: true,
-  filter: shouldCopy,
-});
+
+for (const entry of await readdir(sourceDirectory, { withFileTypes: true })) {
+  const sourceEntry = path.join(sourceDirectory, entry.name);
+  if (isExcluded(sourceEntry) || overlapsOutput(sourceEntry)) continue;
+  await cp(sourceEntry, path.join(outputDirectory, entry.name), {
+    recursive: entry.isDirectory(),
+    force: true,
+    filter: (candidate) => !isExcluded(candidate) && !overlapsOutput(candidate),
+  });
+}
 
 const appJsonPath = path.join(outputDirectory, "app.json");
 const appJson = JSON.parse(await readFile(appJsonPath, "utf8"));
