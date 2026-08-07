@@ -44,7 +44,10 @@ describe("WeChat miniapp code exchange", () => {
       appId: "wx0123456789abcdef",
       appSecret: "server-secret",
       fetchImpl: (async () =>
-        jsonResponse({ errcode: 40029, errmsg: "invalid code" })) as typeof fetch,
+        jsonResponse({
+          errcode: 40029,
+          errmsg: "invalid code",
+        })) as typeof fetch,
     });
 
     await expect(exchange.exchange("invalid-code")).rejects.toMatchObject({
