@@ -122,7 +122,11 @@ export class AuthService {
     userId: string,
     metadata: RequestMetadata,
   ): Promise<AuthenticatedSession> {
-    return this.issueSession(userId, metadata, "管理员分配的人员账号当前不可用。");
+    return this.issueSession(
+      userId,
+      metadata,
+      "管理员分配的人员账号当前不可用。",
+    );
   }
 
   toPublicUser(record: SessionIdentityRecord): AuthenticatedUser {
