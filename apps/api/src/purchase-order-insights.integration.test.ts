@@ -95,7 +95,7 @@ describeWithDatabase("purchase order insights API", () => {
     await app.close();
   });
 
-  it("returns versions, audited actions and related source/generated files", async () => {
+  it("returns versions and history while enforcing related-file permissions", async () => {
     const created = await app.inject({
       method: "POST",
       url: "/api/v1/purchase-orders",
@@ -220,5 +220,42 @@ describeWithDatabase("purchase order insights API", () => {
         templateTitle: "内部完整进度",
       }),
     ]);
+
+    const [viewer] = await connection.db
+      .insert(schema.users)
+      .values({
+        username: "viewer",
+        displayName: "只读用户",
+        passwordHash: await hashPassword("viewer-password"),
+      })
+      .returning({ id: schema.users.id });
+    const viewerRole = ROLE_MATRIX.find(({ key }) => key === "viewer");
+    if (!viewer || !viewerRole) throw new Error("Test viewer setup failed");
+    await connection.db.insert(schema.userRoles).values({
+      roleId: viewerRole.id,
+      userId: viewer.id,
+    });
+    const viewerLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "127.0.4.1",
+      payload: { username: "viewer", password: "viewer-password" },
+    });
+    const viewerAuth = authCookies(viewerLogin.headers["set-cookie"]);
+    const viewerResponse = await app.inject({
+      method: "GET",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/insights`,
+      headers: { cookie: viewerAuth.cookie },
+    });
+    expect(viewerResponse.statusCode).toBe(200);
+    const viewerBody = viewerResponse.json();
+    expect(viewerBody.versions).toHaveLength(2);
+    expect(viewerBody.history.length).toBeGreaterThanOrEqual(2);
+    expect(viewerBody.relatedFiles).toMatchObject({
+      generatedFiles: [],
+      generatedFilesVisible: false,
+      sourceFiles: [],
+      sourceFilesVisible: false,
+    });
   });
 });
