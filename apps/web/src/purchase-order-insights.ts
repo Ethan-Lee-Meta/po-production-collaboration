@@ -28,7 +28,7 @@ export interface PurchaseOrderSourceFileInsight {
   sizeBytes: number;
   state: string;
   updatedAt: string;
-  uploadedBy: string;
+  uploadedBy: string | null;
   uploadedByName: string | null;
 }
 
@@ -128,7 +128,12 @@ function formatInsightDateTime(value: string): string {
 
 function actorLabel(name: string | null, sourceClient: string | null): string {
   const actor = name?.trim() || "系统";
-  const source = sourceClient === "miniapp" ? "小程序" : sourceClient === "web" ? "网页" : null;
+  const source =
+    sourceClient === "miniapp"
+      ? "小程序"
+      : sourceClient === "web"
+        ? "网页"
+        : null;
   return source ? `${actor} · ${source}` : actor;
 }
 
@@ -194,6 +199,16 @@ function renderGeneratedFiles(insights: PurchaseOrderInsights): string {
     .join("")}</div>`;
 }
 
-export function renderPurchaseOrderInsights(insights: PurchaseOrderInsights): string {
-  return `<div class="po-insights-summary"><span>当前 V${insights.currentVersion}</span><span>${insights.versions.length} 个版本</span><span>${insights.history.length} 条操作记录</span></div><details class="po-insights-group" open><summary>版本与操作历史</summary><div class="po-insights-columns"><div><h4>版本记录</h4>${renderVersions(insights)}</div><div><h4>操作记录</h4>${renderHistory(insights)}</div></div></details><details class="po-insights-group"><summary>关联文件</summary><div class="po-insights-columns"><div><h4>原始导入文件</h4>${renderSourceFiles(insights)}</div><div><h4>生成文件</h4>${renderGeneratedFiles(insights)}</div></div></details>`;
+export function renderPurchaseOrderInsights(
+  insights: PurchaseOrderInsights,
+): string {
+  const versionCount =
+    insights.currentVersion > insights.versions.length
+      ? `最近 ${insights.versions.length} 个版本`
+      : `${insights.versions.length} 个版本`;
+  const historyCount =
+    insights.history.length === 100
+      ? "最近 100 条操作记录"
+      : `${insights.history.length} 条操作记录`;
+  return `<div class="po-insights-summary"><span>当前 V${insights.currentVersion}</span><span>${versionCount}</span><span>${historyCount}</span></div><details class="po-insights-group" open><summary>版本与操作历史</summary><div class="po-insights-columns"><div><h4>版本记录</h4>${renderVersions(insights)}</div><div><h4>操作记录</h4>${renderHistory(insights)}</div></div></details><details class="po-insights-group"><summary>关联文件</summary><div class="po-insights-columns"><div><h4>原始导入文件</h4>${renderSourceFiles(insights)}</div><div><h4>生成文件</h4>${renderGeneratedFiles(insights)}</div></div></details>`;
 }
