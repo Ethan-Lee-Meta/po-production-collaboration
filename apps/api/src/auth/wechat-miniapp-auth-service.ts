@@ -14,7 +14,9 @@ export type WechatMiniappLoginResult =
       status: "authenticated";
       accessToken: string;
       expiresAt: string;
-      user: Awaited<ReturnType<AuthService["startMappedMiniappSession"]>>["user"];
+      user: Awaited<
+        ReturnType<AuthService["startMappedMiniappSession"]>
+      >["user"];
     }
   | { status: "unassigned"; bindingCode: string };
 
@@ -45,7 +47,9 @@ export class WechatMiniappAuthService {
       if (error instanceof WechatMiniappExchangeError) {
         const invalidCode = error.errcode === 40029;
         throw new ApplicationError({
-          code: invalidCode ? "MINIAPP_CODE_INVALID" : "MINIAPP_WECHAT_UNAVAILABLE",
+          code: invalidCode
+            ? "MINIAPP_CODE_INVALID"
+            : "MINIAPP_WECHAT_UNAVAILABLE",
           message: invalidCode
             ? "微信登录凭证已失效，请重新进入小程序。"
             : "微信登录服务暂时不可用，请稍后重试。",
