@@ -40,9 +40,20 @@ jobs:
           git rev-parse HEAD
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           node --version
-          pnpm --version
+          corepack --version
           docker --version
           pwsh --version
+
+      - name: Enable repository pnpm
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$HOME/.local/bin"
+          corepack enable --install-directory "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          corepack prepare pnpm@11.18.0 --activate
+          pnpm --version
+          test "$(pnpm --version)" = "11.18.0"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
