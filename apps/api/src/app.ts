@@ -152,7 +152,8 @@ export async function buildApp(
     });
     const wechatCodeExchange =
       options.wechatMiniappCodeExchange ??
-      (options.config.wechatMiniappAppId && options.config.wechatMiniappAppSecret
+      (options.config.wechatMiniappAppId &&
+      options.config.wechatMiniappAppSecret
         ? createWechatMiniappCodeExchange({
             appId: options.config.wechatMiniappAppId,
             appSecret: options.config.wechatMiniappAppSecret,
