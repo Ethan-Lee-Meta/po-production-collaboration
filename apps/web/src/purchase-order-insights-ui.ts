@@ -5,7 +5,9 @@ import {
   type PurchaseOrderInsights,
 } from "./purchase-order-insights.js";
 
-type InsightsLoader = (purchaseOrderId: string) => Promise<PurchaseOrderInsights>;
+type InsightsLoader = (
+  purchaseOrderId: string,
+) => Promise<PurchaseOrderInsights>;
 
 let pendingPurchaseOrderId: string | null = null;
 
