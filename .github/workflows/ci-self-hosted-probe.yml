@@ -1,0 +1,27 @@
+name: CI Self-hosted Probe
+
+on:
+  push:
+    branches:
+      - "codex/**"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on:
+      - self-hosted
+      - Linux
+      - X64
+      - jianyi-linux
+    timeout-minutes: 5
+    steps:
+      - name: Confirm runner
+        run: |
+          set -Eeuo pipefail
+          echo "Self-hosted runner is available."
+          uname -a
+          node --version
+          docker --version
+          pwsh --version
