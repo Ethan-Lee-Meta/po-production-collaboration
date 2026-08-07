@@ -6,6 +6,7 @@ import {
   seedDocumentTemplates,
   type DatabaseConnection,
 } from "@po-flow/database";
+import { and, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -131,17 +132,30 @@ describeWithDatabase("purchase order insights API", () => {
     });
     expect(changed.statusCode).toBe(200);
 
-    await connection.db.insert(schema.sourceFiles).values({
-      customerId: wallisId,
-      purchaseOrderId,
-      sha256: "a".repeat(64),
-      originalName: "wallis-original-po.pdf",
-      storedName: "wallis-original-po.pdf",
-      storageKey: "tests/insights/wallis-original-po.pdf",
-      mediaType: "application/pdf",
-      sizeBytes: 4096,
-      uploadedBy: adminUserId,
-    });
+    const [sourceFile] = await connection.db
+      .insert(schema.sourceFiles)
+      .values({
+        customerId: wallisId,
+        purchaseOrderId,
+        sha256: "a".repeat(64),
+        originalName: "wallis-original-po.pdf",
+        storedName: "wallis-original-po.pdf",
+        storageKey: "tests/insights/wallis-original-po.pdf",
+        mediaType: "application/pdf",
+        sizeBytes: 4096,
+        uploadedBy: adminUserId,
+      })
+      .returning({ id: schema.sourceFiles.id });
+    if (!sourceFile) throw new Error("Expected source file");
+    await connection.db
+      .update(schema.purchaseOrderVersions)
+      .set({ sourceFileId: sourceFile.id })
+      .where(
+        and(
+          eq(schema.purchaseOrderVersions.purchaseOrderId, purchaseOrderId),
+          eq(schema.purchaseOrderVersions.version, 1),
+        ),
+      );
 
     const [batch] = await connection.db
       .insert(schema.generationBatches)
@@ -197,6 +211,11 @@ describeWithDatabase("purchase order insights API", () => {
       createdByName: "管理员",
     });
     expect(body.versions[0].changedFields).toContain("exFactoryDate");
+    expect(body.versions[1]).toMatchObject({
+      version: 1,
+      sourceFileId: sourceFile.id,
+      sourceFileName: "wallis-original-po.pdf",
+    });
     expect(
       body.history.map(({ action }: { action: string }) => action),
     ).toEqual(
@@ -250,6 +269,11 @@ describeWithDatabase("purchase order insights API", () => {
     expect(viewerResponse.statusCode).toBe(200);
     const viewerBody = viewerResponse.json();
     expect(viewerBody.versions).toHaveLength(2);
+    expect(viewerBody.versions[1]).toMatchObject({
+      version: 1,
+      sourceFileId: null,
+      sourceFileName: null,
+    });
     expect(viewerBody.history.length).toBeGreaterThanOrEqual(2);
     expect(viewerBody.relatedFiles).toMatchObject({
       generatedFiles: [],
