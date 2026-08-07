@@ -10,7 +10,20 @@ USER root
 RUN rm -rf /opt/po-flow-api /opt/po-flow-worker /opt/po-flow-web
 WORKDIR /workspace
 
-RUN corepack enable && corepack prepare pnpm@11.18.0 --activate
+RUN set -eux; \
+  corepack enable; \
+  attempt=1; \
+  until corepack prepare pnpm@11.18.0 --activate; do \
+    if [ "$attempt" -ge 5 ]; then \
+      echo "corepack prepare failed after $attempt attempts" >&2; \
+      exit 1; \
+    fi; \
+    sleep_seconds=$((attempt * 5)); \
+    echo "corepack prepare failed; retrying in ${sleep_seconds}s (attempt $((attempt + 1))/5)" >&2; \
+    sleep "$sleep_seconds"; \
+    attempt=$((attempt + 1)); \
+  done; \
+  pnpm --version
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/api/package.json apps/api/tsconfig.json apps/api/tsconfig.build.json ./apps/api/
@@ -24,7 +37,18 @@ COPY packages/file-storage/package.json packages/file-storage/tsconfig.json pack
 COPY packages/observability/package.json packages/observability/tsconfig.json packages/observability/tsconfig.build.json ./packages/observability/
 COPY packages/po-parsers/package.json packages/po-parsers/tsconfig.json packages/po-parsers/tsconfig.build.json ./packages/po-parsers/
 ARG NPM_REGISTRY=https://registry.npmjs.org
-RUN pnpm install --frozen-lockfile --registry="$NPM_REGISTRY"
+RUN set -eux; \
+  attempt=1; \
+  until pnpm install --frozen-lockfile --registry="$NPM_REGISTRY"; do \
+    if [ "$attempt" -ge 5 ]; then \
+      echo "pnpm install failed after $attempt attempts" >&2; \
+      exit 1; \
+    fi; \
+    sleep_seconds=$((attempt * 5)); \
+    echo "pnpm install failed; retrying in ${sleep_seconds}s (attempt $((attempt + 1))/5)" >&2; \
+    sleep "$sleep_seconds"; \
+    attempt=$((attempt + 1)); \
+  done
 
 COPY apps/api/src ./apps/api/src
 COPY apps/web/index.html apps/web/translations.html apps/web/build.mjs apps/web/clean.mjs ./apps/web/
