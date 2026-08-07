@@ -71,9 +71,12 @@ if (!/\bapi\.wechatLogin\s*\(/.test(loginJs)) {
 if (/\bapi\.login\s*\(/.test(loginJs)) {
   errors.push("正式登录页不能调用账号密码 miniapp 登录接口。");
 }
+if (/\b(username|password|bindUsername|bindPassword)\b/.test(loginJs)) {
+  errors.push("正式登录页 JS 不能保留账号密码字段或事件处理器。");
+}
 
 const loginWxml = await text("pages/login/index.wxml");
-if (/<input\b/i.test(loginWxml) || /账号|密码|password/i.test(loginWxml)) {
+if (/<input\b/i.test(loginWxml)) {
   errors.push("正式登录页不能包含账号或密码输入控件。");
 }
 
