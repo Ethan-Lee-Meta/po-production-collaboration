@@ -40,17 +40,9 @@ jobs:
           git rev-parse HEAD
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           node --version
+          pnpm --version
           docker --version
           pwsh --version
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
