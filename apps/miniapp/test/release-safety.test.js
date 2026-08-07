@@ -86,6 +86,12 @@ test("formal release package excludes development-only identity switching", asyn
       await pathExists(path.join(releaseDirectory, "pages", "role-preview")),
       false,
     );
+    assert.equal(
+      await pathExists(
+        path.join(releaseDirectory, "services", "role-preview-api.js"),
+      ),
+      false,
+    );
     assert.equal(await pathExists(path.join(releaseDirectory, "test")), false);
     assert.equal(
       await pathExists(path.join(releaseDirectory, "scripts")),
@@ -123,8 +129,22 @@ test("formal release package excludes development-only identity switching", asyn
     assert.match(loginJs, /wx\.login\s*\(/);
     assert.match(loginJs, /api\.wechatLogin\s*\(/);
     assert.doesNotMatch(loginJs, /api\.login\s*\(/);
-    assert.doesNotMatch(loginJs, /\b(username|password|bindUsername|bindPassword)\b/);
+    assert.doesNotMatch(
+      loginJs,
+      /\b(username|password|bindUsername|bindPassword)\b/,
+    );
     assert.doesNotMatch(loginWxml, /<input\b/i);
+
+    const apiJs = await readFile(
+      path.join(releaseDirectory, "services", "api.js"),
+      "utf8",
+    );
+    assert.match(apiJs, /\/auth\/miniapp\/wechat/);
+    assert.doesNotMatch(
+      apiJs,
+      /\/auth\/miniapp\/(?:login|test-session|test-identities)/,
+    );
+    assert.doesNotMatch(apiJs, /\b(?:startTestSession|testIdentities)\b/);
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true });
   }
