@@ -8,7 +8,10 @@ function option(name, fallback) {
 }
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
-const sourceDirectory = path.resolve(scriptDirectory, "..");
+const defaultSourceDirectory = path.resolve(scriptDirectory, "..");
+const sourceDirectory = path.resolve(
+  option("source", defaultSourceDirectory),
+);
 const outputDirectory = path.resolve(
   option("output", path.join(sourceDirectory, ".release")),
 );
