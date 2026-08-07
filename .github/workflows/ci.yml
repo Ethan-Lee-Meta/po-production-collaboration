@@ -7,41 +7,92 @@ on:
       - main
       - "codex/**"
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 25
     env:
-      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_DB: po_flow
-          POSTGRES_PASSWORD: po_flow
-          POSTGRES_USER: po_flow
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U po_flow -d po_flow"
-          --health-interval 2s
-          --health-timeout 3s
-          --health-retries 20
+      TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
         with:
-          node-version: 22
-          cache: pnpm
+          persist-credentials: false
+
+      - name: Validate self-hosted toolchain
+        run: |
+          set -Eeuo pipefail
+          echo "Runner: $RUNNER_NAME"
+          echo "OS: $RUNNER_OS"
+          echo "Arch: $RUNNER_ARCH"
+          test "$RUNNER_OS" = "Linux"
+          test "$RUNNER_ARCH" = "X64"
+          node --version
+          docker --version
+          pwsh --version
+          test "$(node -p 'process.versions.node.split(".")[0]')" = "22"
+
+      - name: Start PostgreSQL 17
+        run: |
+          set -Eeuo pipefail
+          image_ref="postgres:17-alpine"
+          db_container="po-flow-ci-verify-postgres"
+
+          if ! docker image inspect "$image_ref" >/dev/null 2>&1; then
+            for attempt in $(seq 1 5); do
+              if docker pull "$image_ref"; then
+                break
+              fi
+              if [ "$attempt" -ge 5 ]; then
+                echo "Failed to pull PostgreSQL image after $attempt attempts" >&2
+                exit 1
+              fi
+              sleep_seconds=$((attempt * 5))
+              echo "PostgreSQL image pull failed; retrying in ${sleep_seconds}s (attempt $((attempt + 1))/5)" >&2
+              sleep "$sleep_seconds"
+            done
+          else
+            echo "Using cached verification image: $image_ref"
+          fi
+
+          docker rm -f "$db_container" >/dev/null 2>&1 || true
+          docker run --detach \
+            --pull=never \
+            --name "$db_container" \
+            --publish 127.0.0.1:55439:5432 \
+            --env POSTGRES_DB=po_flow \
+            --env POSTGRES_USER=po_flow \
+            --env POSTGRES_PASSWORD=po_flow \
+            "$image_ref" >/dev/null
+
+          for attempt in $(seq 1 40); do
+            if docker exec "$db_container" pg_isready -U po_flow -d po_flow >/dev/null 2>&1; then
+              break
+            fi
+            if [[ $(docker inspect --format '{{.State.Running}}' "$db_container") != true ]]; then
+              docker logs "$db_container" >&2
+              exit 1
+            fi
+            sleep 1
+          done
+          docker exec "$db_container" pg_isready -U po_flow -d po_flow
+
+      - name: Enable repository pnpm
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$HOME/.local/bin"
+          corepack enable --install-directory "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          corepack prepare pnpm@11.18.0 --activate
+          test "$(pnpm --version)" = "11.18.0"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -114,17 +165,27 @@ jobs:
       - name: Verify workspace
         run: pnpm check
 
+      - name: Stop verification PostgreSQL
+        if: always()
+        run: docker rm -f po-flow-ci-verify-postgres >/dev/null 2>&1 || true
+
   production-image:
     needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 35
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Build clean production image
         run: |
+          set -Eeuo pipefail
+          test "$RUNNER_OS" = "Linux"
+          test "$RUNNER_ARCH" = "X64"
           docker build \
+            --network=host \
             --build-arg APP_COMMIT_SHA="$GITHUB_SHA" \
             --tag "po-flow-ci:$GITHUB_SHA" \
             --file infra/docker/Dockerfile \
@@ -142,6 +203,7 @@ jobs:
           test "$revision" = "$GITHUB_SHA"
           container_id=$(docker create "$image")
           trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+          rm -rf .ci-web
           mkdir -p .ci-web
           docker cp "$container_id:/opt/po-flow-web/." .ci-web/
           bash infra/scripts/verify-web-artifacts.sh "$PWD/.ci-web" "$GITHUB_SHA"
@@ -151,6 +213,27 @@ jobs:
           set -Eeuo pipefail
           image="po-flow-ci:$GITHUB_SHA"
           network="po-flow-ci-$GITHUB_RUN_ID"
+
+          ensure_image() {
+            image_ref="$1"
+            if docker image inspect "$image_ref" >/dev/null 2>&1; then
+              echo "Using cached smoke-test image: $image_ref"
+              return 0
+            fi
+            for attempt in $(seq 1 5); do
+              if docker pull "$image_ref"; then
+                return 0
+              fi
+              if [ "$attempt" -ge 5 ]; then
+                echo "Failed to pull smoke-test image after $attempt attempts: $image_ref" >&2
+                return 1
+              fi
+              sleep_seconds=$((attempt * 5))
+              echo "Pull failed for $image_ref; retrying in ${sleep_seconds}s (attempt $((attempt + 1))/5)" >&2
+              sleep "$sleep_seconds"
+            done
+          }
+
           cleanup() {
             docker rm -f \
               po-flow-web-smoke \
@@ -161,9 +244,13 @@ jobs:
           }
           trap cleanup EXIT
           cleanup
+
+          ensure_image nginx:alpine
+          ensure_image postgres:17-alpine
           docker network create "$network" >/dev/null
 
           docker run --detach \
+            --pull=never \
             --name po-flow-web-smoke \
             --publish 127.0.0.1:18081:80 \
             --volume "$PWD/.ci-web:/srv/po-flow/current/apps/web/dist:ro" \
@@ -189,6 +276,7 @@ jobs:
             | grep -Fq 'id="app"'
 
           docker run --detach \
+            --pull=never \
             --name po-flow-postgres-smoke \
             --network "$network" \
             --env POSTGRES_DB=po_flow \

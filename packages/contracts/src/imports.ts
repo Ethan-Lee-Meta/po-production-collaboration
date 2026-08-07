@@ -35,6 +35,7 @@ export const importReviewDraftSchema = z.object({
   orderedQuantity: z.int().positive(),
   orderDate: z.iso.date().nullable().optional(),
   exFactoryDate: z.iso.date().nullable().optional(),
+  styleImageCandidateKey: z.string().trim().min(1).max(180).optional(),
   styleImageDecision: importStyleImageDecisionSchema.optional(),
   extraData: z.record(z.string(), z.unknown()).optional(),
 });

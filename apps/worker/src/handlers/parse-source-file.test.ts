@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+
 import type {
   ClaimedJob,
   ImportRepository,
@@ -5,7 +7,6 @@ import type {
 } from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import type { ParserRegistry } from "@po-flow/po-parsers";
-import { Readable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 import { ParseSourceFileHandler } from "./parse-source-file.js";
@@ -62,11 +63,13 @@ describe("ParseSourceFileHandler", () => {
         parserVersion: "1.0.0",
         styleImages: [
           {
+            candidateKey: "xlsx:contract-a5:abc123",
             data: Buffer.concat([
               Buffer.from([0x89, 0x50, 0x4e, 0x47]),
               Buffer.alloc(1_020, 1),
             ]),
             draftKey: "PO-100",
+            eligibleDraftKeys: ["PO-100"],
             mediaType: "image/png",
             originalName: "contract-style.png",
             provenance: { cell: "A5", sheet: "Contract" },
@@ -102,7 +105,9 @@ describe("ParseSourceFileHandler", () => {
         metadata: expect.objectContaining({
           styleImages: [
             expect.objectContaining({
+              candidateKey: "xlsx:contract-a5:abc123",
               draftKey: "PO-100",
+              eligibleDraftKeys: ["PO-100"],
               provenance: { cell: "A5", sheet: "Contract" },
               sha256: "b".repeat(64),
               storageKey: "style-images/bb/contract-style.png",
@@ -146,8 +151,9 @@ describe("ParseSourceFileHandler", () => {
         parserVersion: "1.0.0",
         styleImages: [
           {
+            candidateKey: "pdf:p1-image:abc123",
             data: Buffer.alloc(1_024, 1),
-            draftKey: "PO-100",
+            eligibleDraftKeys: ["PO-100"],
             mediaType: "image/png",
             originalName: "contract-style.png",
             provenance: { page: 1 },
@@ -174,7 +180,10 @@ describe("ParseSourceFileHandler", () => {
       expect.objectContaining({
         metadata: expect.objectContaining({
           issues: [
-            expect.objectContaining({ code: "STYLE_IMAGE_STORE_FAILED" }),
+            expect.objectContaining({
+              code: "STYLE_IMAGE_STORE_FAILED",
+              draftKey: "PO-100",
+            }),
           ],
           styleImages: [],
         }),

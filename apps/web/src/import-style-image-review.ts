@@ -1,11 +1,13 @@
 import "./import-style-image-review.css";
 
 import {
+  excludeImportStyleImage,
+  importStyleImageCandidatesForDraft,
   importStyleImageContentUrl,
-  importStyleImageDecision,
   importStyleImageForDraft,
+  importStyleImageSelection,
   registeredImportSourceFiles,
-  setImportStyleImageDecision,
+  selectImportStyleImageCandidate,
 } from "./import-style-image-review-domain.js";
 import type { ImportReviewIssue, SourceFileRecord } from "./types.js";
 
@@ -97,21 +99,69 @@ function renderMissingImage(issue: ImportReviewIssue | null): string {
   return '<div class="import-style-image-empty"><b>未提取图片</b><small>导入后可在 PO 建档节点人工上传</small></div>';
 }
 
-function renderCandidate(
+function renderAutomaticCandidate(
   sourceFile: SourceFileRecord,
   draftKey: string,
 ): string {
   const image = importStyleImageForDraft(sourceFile, draftKey);
   if (!image) return renderMissingImage(imageIssue(sourceFile, draftKey));
-  const decision = importStyleImageDecision(sourceFile.id, draftKey);
-  const checked = decision === "accept";
+  const selection = importStyleImageSelection(sourceFile, draftKey);
+  const checked =
+    selection.decision === "accept" &&
+    selection.candidateKey === image.candidateKey;
   return `<div class="import-style-image-review ${checked ? "is-accepted" : "is-excluded"}" data-import-image-card>
-    <a href="${escapeHtml(importStyleImageContentUrl(sourceFile.id, draftKey))}" target="_blank" rel="noopener" title="打开原图预览">
-      <img src="${escapeHtml(importStyleImageContentUrl(sourceFile.id, draftKey))}" alt="${escapeHtml(image.originalName)}" loading="lazy" />
+    <a href="${escapeHtml(importStyleImageContentUrl(sourceFile.id, image.candidateKey))}" target="_blank" rel="noopener" title="打开原图预览">
+      <img src="${escapeHtml(importStyleImageContentUrl(sourceFile.id, image.candidateKey))}" alt="${escapeHtml(image.originalName)}" loading="lazy" />
     </a>
-    <label><input type="checkbox" data-import-image-decision data-source-id="${escapeHtml(sourceFile.id)}" data-draft-key="${escapeHtml(draftKey)}" ${checked ? "checked" : ""} /><span>${checked ? "保留自动图片" : "已排除图片"}</span></label>
+    <label><input type="checkbox" data-import-image-toggle data-source-id="${escapeHtml(sourceFile.id)}" data-draft-key="${escapeHtml(draftKey)}" data-candidate-key="${escapeHtml(image.candidateKey)}" ${checked ? "checked" : ""} /><span>${checked ? "保留自动图片" : "已排除图片"}</span></label>
     <small title="${escapeHtml(image.originalName)}">${escapeHtml(provenanceLabel(image.provenance))} · ${(image.sizeBytes / 1024).toFixed(1)} KB</small>
   </div>`;
+}
+
+function renderCandidateGallery(
+  sourceFile: SourceFileRecord,
+  draftKey: string,
+): string {
+  const candidates = importStyleImageCandidatesForDraft(sourceFile, draftKey);
+  if (candidates.length === 0) {
+    return renderMissingImage(imageIssue(sourceFile, draftKey));
+  }
+  const selection = importStyleImageSelection(sourceFile, draftKey);
+  const issue = imageIssue(sourceFile, draftKey);
+  const radioName = `import-image-${sourceFile.id}-${draftKey}`;
+  const options = candidates
+    .map((image, index) => {
+      const selected =
+        selection.decision === "accept" &&
+        selection.candidateKey === image.candidateKey;
+      return `<label class="import-style-image-option ${selected ? "is-selected" : ""}">
+        <input type="radio" name="${escapeHtml(radioName)}" data-import-image-candidate data-source-id="${escapeHtml(sourceFile.id)}" data-draft-key="${escapeHtml(draftKey)}" value="${escapeHtml(image.candidateKey)}" ${selected ? "checked" : ""} />
+        <span class="import-style-image-option-index">候选 ${index + 1}</span>
+        <a href="${escapeHtml(importStyleImageContentUrl(sourceFile.id, image.candidateKey))}" target="_blank" rel="noopener" title="打开候选原图">
+          <img src="${escapeHtml(importStyleImageContentUrl(sourceFile.id, image.candidateKey))}" alt="${escapeHtml(image.originalName)}" loading="lazy" />
+        </a>
+        <small>${escapeHtml(provenanceLabel(image.provenance))} · ${(image.sizeBytes / 1024).toFixed(1)} KB</small>
+      </label>`;
+    })
+    .join("");
+  const excluded = selection.decision === "exclude";
+  return `<div class="import-style-image-candidates ${selection.decision ? "is-resolved" : "is-unresolved"}" data-import-image-card>
+    <div class="import-style-image-candidates-title"><b>${selection.decision ? "图片已确认" : "请选择对应图片"}</b><small>${escapeHtml(issue?.message ?? "从候选图片中选择该 PO 对应的款式图片。")}</small></div>
+    <div class="import-style-image-options">${options}</div>
+    <label class="import-style-image-none ${excluded ? "is-selected" : ""}"><input type="radio" name="${escapeHtml(radioName)}" data-import-image-exclude data-source-id="${escapeHtml(sourceFile.id)}" data-draft-key="${escapeHtml(draftKey)}" ${excluded ? "checked" : ""} /><span>暂不使用自动图片，导入后人工上传</span></label>
+  </div>`;
+}
+
+function renderCandidate(
+  sourceFile: SourceFileRecord,
+  draftKey: string,
+): string {
+  const candidates = importStyleImageCandidatesForDraft(sourceFile, draftKey);
+  const automatic = importStyleImageForDraft(sourceFile, draftKey);
+  const requiresChoice = candidates.length > 1 || !automatic;
+  return requiresChoice
+    ? renderCandidateGallery(sourceFile, draftKey)
+    : renderAutomaticCandidate(sourceFile, draftKey);
 }
 
 function enhanceRow(row: HTMLElement, sourceFile: SourceFileRecord): void {
@@ -121,7 +171,8 @@ function enhanceRow(row: HTMLElement, sourceFile: SourceFileRecord): void {
   const draftKey = sourceDraftKey(sourceFile, draftIndex);
   const imageCell = row.querySelector<HTMLTableCellElement>("td:first-child");
   if (!draftKey || !imageCell) return;
-  const enhancementKey = `${sourceFile.id}:${draftKey}:${sourceFile.updatedAt}`;
+  const selection = importStyleImageSelection(sourceFile, draftKey);
+  const enhancementKey = `${sourceFile.id}:${draftKey}:${sourceFile.updatedAt}:${selection.decision ?? "pending"}:${selection.candidateKey ?? "none"}`;
   if (imageCell.dataset.importImageKey === enhancementKey) return;
   imageCell.dataset.importImageKey = enhancementKey;
   imageCell.innerHTML = renderCandidate(sourceFile, draftKey);
@@ -141,6 +192,17 @@ function enhanceImportPreview(): void {
     });
 }
 
+function invalidateSourceFile(sourceFileId: string): void {
+  document
+    .querySelectorAll<HTMLElement>(
+      `.import-batch-file[data-import-source-id="${CSS.escape(sourceFileId)}"] td:first-child`,
+    )
+    .forEach((cell) => {
+      delete cell.dataset.importImageKey;
+    });
+  enhanceImportPreview();
+}
+
 function installImportImageReview(): void {
   let scheduled = false;
   const scheduleEnhancement = () => {
@@ -157,24 +219,30 @@ function installImportImageReview(): void {
     subtree: true,
   });
   document.addEventListener("change", (event) => {
-    const input = (event.target as HTMLElement).closest<HTMLInputElement>(
-      "[data-import-image-decision]",
-    );
-    if (!input) return;
-    const sourceFileId = input.dataset.sourceId;
-    const draftKey = input.dataset.draftKey;
+    const target = event.target as HTMLInputElement;
+    const sourceFileId = target.dataset.sourceId;
+    const draftKey = target.dataset.draftKey;
     if (!sourceFileId || !draftKey) return;
-    setImportStyleImageDecision(
-      sourceFileId,
-      draftKey,
-      input.checked ? "accept" : "exclude",
-    );
-    const card = input.closest<HTMLElement>("[data-import-image-card]");
-    card?.classList.toggle("is-accepted", input.checked);
-    card?.classList.toggle("is-excluded", !input.checked);
-    const label = input.nextElementSibling;
-    if (label)
-      label.textContent = input.checked ? "保留自动图片" : "已排除图片";
+    if (target.matches("[data-import-image-candidate]")) {
+      selectImportStyleImageCandidate(sourceFileId, draftKey, target.value);
+      invalidateSourceFile(sourceFileId);
+      return;
+    }
+    if (target.matches("[data-import-image-exclude]")) {
+      excludeImportStyleImage(sourceFileId, draftKey);
+      invalidateSourceFile(sourceFileId);
+      return;
+    }
+    if (target.matches("[data-import-image-toggle]")) {
+      const candidateKey = target.dataset.candidateKey;
+      if (!candidateKey) return;
+      if (target.checked) {
+        selectImportStyleImageCandidate(sourceFileId, draftKey, candidateKey);
+      } else {
+        excludeImportStyleImage(sourceFileId, draftKey);
+      }
+      invalidateSourceFile(sourceFileId);
+    }
   });
   scheduleEnhancement();
 }
