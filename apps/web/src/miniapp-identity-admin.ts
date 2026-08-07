@@ -34,7 +34,10 @@ function escapeHtml(value: unknown): string {
 function csrfToken(): string | null {
   const pair = document.cookie
     .split("; ")
-    .find((value) => value.startsWith("__Host-po_csrf=") || value.startsWith("po_csrf="));
+    .find(
+      (value) =>
+        value.startsWith("__Host-po_csrf=") || value.startsWith("po_csrf="),
+    );
   return pair ? decodeURIComponent(pair.slice(pair.indexOf("=") + 1)) : null;
 }
 
@@ -44,7 +47,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   headers.set("x-client-kind", "web");
   if (init.body !== undefined) headers.set("content-type", "application/json");
   const csrf = csrfToken();
-  if (csrf && !["GET", "HEAD", "OPTIONS"].includes((init.method ?? "GET").toUpperCase())) {
+  if (
+    csrf &&
+    !["GET", "HEAD", "OPTIONS"].includes(
+      (init.method ?? "GET").toUpperCase(),
+    )
+  ) {
     headers.set("x-csrf-token", csrf);
   }
   const response = await fetch(`/api/v1${path}`, {
@@ -54,7 +62,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    const message = payload?.detail ?? payload?.message ?? "请求失败，请稍后重试。";
+    const message =
+      payload?.detail ?? payload?.message ?? "请求失败，请稍后重试。";
     throw new Error(message);
   }
   return payload as T;
@@ -112,9 +121,11 @@ function renderOverlay(data: MiniappIdentityAdminData): HTMLElement {
       <p class="miniapp-identity-note">改绑或解绑会立即撤销原人员的现有登录会话，避免离职、误绑后继续访问。</p>
     </section>`;
   document.body.append(overlay);
-  overlay.querySelectorAll("[data-miniapp-identity-close]").forEach((element) => {
-    element.addEventListener("click", () => overlay.remove());
-  });
+  overlay
+    .querySelectorAll("[data-miniapp-identity-close]")
+    .forEach((element) => {
+      element.addEventListener("click", () => overlay.remove());
+    });
   return overlay;
 }
 
@@ -124,34 +135,46 @@ async function openManager(): Promise<void> {
   const loading = document.createElement("div");
   loading.id = "miniapp-identity-admin-overlay";
   loading.className = "miniapp-identity-overlay";
-  loading.innerHTML = '<div class="miniapp-identity-loading">正在读取微信身份分配...</div>';
+  loading.innerHTML =
+    '<div class="miniapp-identity-loading">正在读取微信身份分配...</div>';
   document.body.append(loading);
   try {
-    const data = await request<MiniappIdentityAdminData>("/admin/miniapp-identities");
+    const data = await request<MiniappIdentityAdminData>(
+      "/admin/miniapp-identities",
+    );
     const overlay = renderOverlay(data);
-    overlay.querySelectorAll<HTMLButtonElement>("[data-miniapp-identity-save]").forEach((button) => {
-      button.addEventListener("click", async () => {
-        const identityId = button.dataset.miniappIdentitySave;
-        if (!identityId) return;
-        const select = overlay.querySelector<HTMLSelectElement>(
-          `[data-miniapp-identity-user="${CSS.escape(identityId)}"]`,
-        );
-        if (!select) return;
-        button.disabled = true;
-        button.textContent = "保存中...";
-        try {
-          await request(`/admin/miniapp-identities/${encodeURIComponent(identityId)}/binding`, {
-            method: "PUT",
-            body: JSON.stringify({ userId: select.value || null }),
-          });
-          await openManager();
-        } catch (error) {
-          window.alert(error instanceof Error ? error.message : "保存失败。" );
-          button.disabled = false;
-          button.textContent = "保存";
-        }
+    overlay
+      .querySelectorAll<HTMLButtonElement>("[data-miniapp-identity-save]")
+      .forEach((button) => {
+        button.addEventListener("click", async () => {
+          const identityId = button.dataset.miniappIdentitySave;
+          if (!identityId) return;
+          const select = [
+            ...overlay.querySelectorAll<HTMLSelectElement>(
+              "[data-miniapp-identity-user]",
+            ),
+          ].find(
+            (candidate) => candidate.dataset.miniappIdentityUser === identityId,
+          );
+          if (!select) return;
+          button.disabled = true;
+          button.textContent = "保存中...";
+          try {
+            await request(
+              `/admin/miniapp-identities/${encodeURIComponent(identityId)}/binding`,
+              {
+                method: "PUT",
+                body: JSON.stringify({ userId: select.value || null }),
+              },
+            );
+            await openManager();
+          } catch (error) {
+            window.alert(error instanceof Error ? error.message : "保存失败。");
+            button.disabled = false;
+            button.textContent = "保存";
+          }
+        });
       });
-    });
   } catch (error) {
     loading.innerHTML = `<div class="miniapp-identity-loading miniapp-identity-error">${escapeHtml(error instanceof Error ? error.message : "读取失败。")}</div>`;
   }
