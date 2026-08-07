@@ -2,7 +2,9 @@
 param(
   [string]$AppId = $env:WECHAT_MINIAPP_APPID,
 
-  [string]$ApiBaseUrl = $env:WECHAT_MINIAPP_API_BASE_URL
+  [string]$ApiBaseUrl = $env:WECHAT_MINIAPP_API_BASE_URL,
+
+  [string]$ReleaseDirectory = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,10 +13,19 @@ Set-StrictMode -Version Latest
 $scriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectDirectory = (Resolve-Path (Join-Path $scriptDirectory '..')).Path
 $validatorPath = Join-Path $scriptDirectory 'validate-release.mjs'
+$preparePath = Join-Path $scriptDirectory 'prepare-release.mjs'
+$sourceValidatorPath = Join-Path $scriptDirectory 'validate-release-source.mjs'
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  throw 'Node.js 22 or later is required to validate the mini-program release configuration.'
+  throw 'Node.js 22 or later is required to prepare the mini-program release package.'
 }
+
+if ([string]::IsNullOrWhiteSpace($ReleaseDirectory)) {
+  $ReleaseDirectory = Join-Path $projectDirectory '.release'
+} elseif (-not [System.IO.Path]::IsPathRooted($ReleaseDirectory)) {
+  $ReleaseDirectory = Join-Path $projectDirectory $ReleaseDirectory
+}
+$ReleaseDirectory = [System.IO.Path]::GetFullPath($ReleaseDirectory)
 
 & node $validatorPath `
   --app-id $AppId `
@@ -22,35 +33,28 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   --url-check true `
   --role-preview-enabled false
 if ($LASTEXITCODE -ne 0) {
-  throw 'Mini-program release configuration validation failed. No local configuration files were changed.'
+  throw 'Mini-program release configuration validation failed. No release package was generated.'
 }
 
-$utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
-$privateConfigPath = Join-Path $projectDirectory 'project.private.config.json'
-$privateConfig = [ordered]@{
-  appid = $AppId
-  setting = [ordered]@{
-    urlCheck = $true
-    compileHotReLoad = $false
-  }
-} | ConvertTo-Json -Depth 4
-[System.IO.File]::WriteAllText($privateConfigPath, "$privateConfig`n", $utf8WithoutBom)
+& node $preparePath `
+  --app-id $AppId `
+  --api-base-url $ApiBaseUrl `
+  --output $ReleaseDirectory
+if ($LASTEXITCODE -ne 0) {
+  throw 'Mini-program release package preparation failed.'
+}
 
-$escapedApiBaseUrl = $ApiBaseUrl.Replace('\', '\\').Replace('"', '\"').TrimEnd('/')
-$localApiConfigPath = Join-Path $projectDirectory 'config.local.js'
-$localApiConfig = @"
-module.exports = {
-  API_BASE_URL: "$escapedApiBaseUrl",
-  ROLE_PREVIEW_ENABLED: false,
-};
-"@
-[System.IO.File]::WriteAllText($localApiConfigPath, $localApiConfig, $utf8WithoutBom)
+& node $sourceValidatorPath --project-dir $ReleaseDirectory
+if ($LASTEXITCODE -ne 0) {
+  throw 'Mini-program release package failed source safety validation.'
+}
 
-Write-Host 'Configured mini-program release files:' -ForegroundColor Green
-Write-Host "  AppID: $AppId"
-Write-Host "  API:   $escapedApiBaseUrl"
+Write-Host 'Prepared isolated mini-program release package:' -ForegroundColor Green
+Write-Host "  AppID:   $AppId"
+Write-Host "  API:     $($ApiBaseUrl.TrimEnd('/'))"
 Write-Host '  URL validation: enabled'
-Write-Host '  Role preview: disabled'
-Write-Host "  Project: $projectDirectory"
+Write-Host '  Role preview: removed from release package'
+Write-Host '  Password login UI: absent'
+Write-Host "  Release directory: $ReleaseDirectory"
 Write-Host ''
-Write-Host 'Open this project in WeChat Developer Tools, verify the request domain, then upload the release build.' -ForegroundColor Cyan
+Write-Host 'Import the RELEASE DIRECTORY above into WeChat Developer Tools for the formal upload. Do not upload the development source directory.' -ForegroundColor Cyan
