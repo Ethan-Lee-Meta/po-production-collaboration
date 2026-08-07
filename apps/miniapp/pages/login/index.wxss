@@ -54,20 +54,45 @@
   font-weight: 700;
 }
 
-.login-field {
+.identity-waiting,
+.identity-checking {
+  padding: 28rpx 0 8rpx;
+  border-top: 2rpx solid #d8d2c3;
+}
+
+.identity-title {
+  display: block;
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.identity-copy {
+  display: block;
+  margin-top: 18rpx;
+  color: #667270;
+  font-size: 24rpx;
+  line-height: 1.7;
+}
+
+.identity-code {
+  display: block;
+  margin-top: 28rpx;
+  padding: 24rpx 18rpx;
+  color: #173a40;
+  background: #efe9da;
+  font-size: 34rpx;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.error-line {
   display: block;
   margin-top: 24rpx;
-}
-
-.login-field > text {
-  color: #75807d;
+  color: #a43d31;
   font-size: 22rpx;
-}
-
-.login-field input {
-  height: 88rpx;
-  border-bottom: 2rpx solid #cfc9ba;
-  font-size: 31rpx;
+  line-height: 1.6;
 }
 
 .login-submit {

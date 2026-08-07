@@ -7,34 +7,26 @@
   </view>
 
   <view class="login-panel">
-    <text class="panel-index">01 / 登录</text>
-    <label class="login-field">
-      <text>账号</text>
-      <input
-        value="{{username}}"
-        placeholder="请输入账号"
-        bindinput="bindUsername"
-        confirm-type="next"
-      />
-    </label>
-    <label class="login-field">
-      <text>密码</text>
-      <input
-        value="{{password}}"
-        password
-        placeholder="请输入密码"
-        bindinput="bindPassword"
-        bindconfirm="submit"
-        confirm-type="done"
-      />
-    </label>
+    <text class="panel-index">01 / 身份识别</text>
+
+    <view wx:if="{{awaitingAssignment}}" class="identity-waiting">
+      <text class="identity-title">等待管理员分配人员</text>
+      <text class="identity-copy">请把下面的身份编号发给管理员。管理员完成分配后，点击“重新检查”即可进入。</text>
+      <text class="identity-code">{{bindingCode}}</text>
+    </view>
+
+    <view wx:else class="identity-checking">
+      <text class="identity-title">正在识别微信身份</text>
+      <text class="identity-copy">无需输入账号密码。系统会根据管理员预先分配的人员和角色读取你的待办。</text>
+    </view>
+
     <text wx:if="{{error}}" class="error-line">{{error}}</text>
     <button
       class="login-submit"
       loading="{{submitting}}"
-      disabled="{{!username || !password || submitting}}"
-      bindtap="submit"
-    >进入我的任务</button>
-    <text class="login-note">身份和可见任务由管理员配置，员工不能切换角色。</text>
+      disabled="{{submitting}}"
+      bindtap="authenticate"
+    >{{awaitingAssignment ? "重新检查" : "重新识别"}}</button>
+    <text class="login-note">身份仅由管理员分配；未分配的微信账号不能查看或更新任何生产数据。</text>
   </view>
 </view>

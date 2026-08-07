@@ -20,6 +20,7 @@ import {
   StyleImageRepository,
   TestPurchaseOrderDeletionRepository,
   TranslationRepository,
+  WechatMiniappIdentityRepository,
   WorkflowRepository,
   WorkflowTaskPaginationRepository,
 } from "@po-flow/database";
@@ -28,6 +29,11 @@ import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
 import Fastify, { type FastifyInstance, LogController } from "fastify";
 import { createAuthGuards } from "./auth/guards.js";
 import { AuthService } from "./auth/service.js";
+import { WechatMiniappAuthService } from "./auth/wechat-miniapp-auth-service.js";
+import {
+  createWechatMiniappCodeExchange,
+  type WechatMiniappCodeExchange,
+} from "./auth/wechat-miniapp.js";
 import type { AppConfig } from "./config.js";
 import {
   createDatabaseReadinessCheck,
@@ -42,6 +48,7 @@ import { documentDataRoutes } from "./routes/document-data.js";
 import { documentRoutes } from "./routes/documents.js";
 import { healthRoutes } from "./routes/health.js";
 import { importRoutes } from "./routes/imports.js";
+import { miniappIdentityRoutes } from "./routes/miniapp-identities.js";
 import { overviewRoutes } from "./routes/overview.js";
 import { progressRoutes } from "./routes/progress.js";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.js";
@@ -53,6 +60,7 @@ export interface BuildAppOptions {
   databaseConnection?: DatabaseConnection;
   fileStorage?: SourceFileStorage;
   readinessChecks?: readonly ReadinessCheck[];
+  wechatMiniappCodeExchange?: WechatMiniappCodeExchange;
 }
 
 export async function buildApp(
@@ -123,6 +131,9 @@ export async function buildApp(
     const identityRepository = new IdentityRepository(
       options.databaseConnection.db,
     );
+    const wechatIdentityRepository = new WechatMiniappIdentityRepository(
+      options.databaseConnection.db,
+    );
     const recordListPaginationRepository = new RecordListPaginationRepository(
       options.databaseConnection.db,
     );
@@ -139,12 +150,40 @@ export async function buildApp(
       sessionCookieName: cookieNames.session,
       toPublicUser: (record) => authService.toPublicUser(record),
     });
+    const wechatCodeExchange =
+      options.wechatMiniappCodeExchange ??
+      (options.config.wechatMiniappAppId &&
+      options.config.wechatMiniappAppSecret
+        ? createWechatMiniappCodeExchange({
+            appId: options.config.wechatMiniappAppId,
+            appSecret: options.config.wechatMiniappAppSecret,
+          })
+        : undefined);
+    const wechatMiniappAuth =
+      options.config.wechatMiniappAppId && wechatCodeExchange
+        ? new WechatMiniappAuthService(
+            options.config.wechatMiniappAppId,
+            wechatCodeExchange,
+            wechatIdentityRepository,
+            authService,
+          )
+        : undefined;
+
     await app.register(authRoutes, {
       prefix: "/api/v1/auth",
       config: options.config,
       guards: authGuards,
       repository: identityRepository,
       service: authService,
+      ...(wechatMiniappAuth ? { wechatMiniappAuth } : {}),
+    });
+    await app.register(miniappIdentityRoutes, {
+      prefix: "/api/v1/admin/miniapp-identities",
+      ...(options.config.wechatMiniappAppId
+        ? { appId: options.config.wechatMiniappAppId }
+        : {}),
+      guards: authGuards,
+      repository: wechatIdentityRepository,
     });
     await app.register(customerRoutes, {
       prefix: "/api/v1/customers",

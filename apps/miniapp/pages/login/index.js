@@ -1,10 +1,27 @@
 const api = require("../../services/api");
 const session = require("../../services/session");
 
+function wxLoginCode() {
+  return new Promise((resolve, reject) => {
+    wx.login({
+      success(result) {
+        if (result.code) {
+          resolve(result.code);
+          return;
+        }
+        reject(new Error("微信未返回登录凭证，请重新进入小程序。"));
+      },
+      fail(error) {
+        reject(new Error(error.errMsg || "微信身份读取失败。"));
+      },
+    });
+  });
+}
+
 Page({
   data: {
-    username: "",
-    password: "",
+    awaitingAssignment: false,
+    bindingCode: "",
     submitting: false,
     error: "",
   },
@@ -17,30 +34,30 @@ Page({
       return;
     }
     if (token || user) session.clear();
+    this.authenticate();
   },
 
-  bindUsername(event) {
-    this.setData({ username: event.detail.value, error: "" });
-  },
-
-  bindPassword(event) {
-    this.setData({ password: event.detail.value, error: "" });
-  },
-
-  async submit() {
-    const username = this.data.username.trim();
-    if (!username || !this.data.password || this.data.submitting) return;
+  async authenticate() {
+    if (this.data.submitting) return;
     this.setData({ submitting: true, error: "" });
     try {
-      const authSession = await api.login({
-        username,
-        password: this.data.password,
-      });
-      session.save(authSession);
-      getApp().globalData.user = authSession.user;
+      const code = await wxLoginCode();
+      const result = await api.wechatLogin(code);
+      if (result.status === "unassigned") {
+        this.setData({
+          awaitingAssignment: true,
+          bindingCode: result.bindingCode,
+        });
+        return;
+      }
+      if (result.status !== "authenticated" || !result.accessToken) {
+        throw new Error("服务器返回了无法识别的身份状态。");
+      }
+      session.save(result);
+      getApp().globalData.user = result.user;
       wx.switchTab({ url: "/pages/tasks/index" });
     } catch (error) {
-      this.setData({ error: error.message });
+      this.setData({ error: error.message || "身份识别失败，请稍后重试。" });
     } finally {
       this.setData({ submitting: false });
     }

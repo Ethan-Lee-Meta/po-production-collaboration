@@ -15,6 +15,8 @@ const configSchema = z.object({
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(8),
   ROLE_PREVIEW_ENABLED: z.enum(["true", "false"]).default("false"),
+  WECHAT_MINIAPP_APP_ID: z.string().trim().min(1).max(64).optional(),
+  WECHAT_MINIAPP_APP_SECRET: z.string().trim().min(1).max(256).optional(),
   UPLOAD_MAX_BYTES: z.coerce
     .number()
     .int()
@@ -34,6 +36,8 @@ export interface AppConfig {
   sessionCookieSecure: boolean;
   sessionTtlHours: number;
   rolePreviewEnabled: boolean;
+  wechatMiniappAppId?: string;
+  wechatMiniappAppSecret?: string;
   uploadMaxBytes: number;
 }
 
@@ -70,6 +74,13 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
   if (parsed.data.NODE_ENV === "production" && !sessionCookieSecure) {
     throw new ConfigurationError(["SESSION_COOKIE_SECURE"]);
   }
+  const hasWechatAppId = Boolean(parsed.data.WECHAT_MINIAPP_APP_ID);
+  const hasWechatSecret = Boolean(parsed.data.WECHAT_MINIAPP_APP_SECRET);
+  if (hasWechatAppId !== hasWechatSecret) {
+    throw new ConfigurationError([
+      hasWechatAppId ? "WECHAT_MINIAPP_APP_SECRET" : "WECHAT_MINIAPP_APP_ID",
+    ]);
+  }
 
   return {
     nodeEnv: parsed.data.NODE_ENV,
@@ -84,6 +95,13 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     rolePreviewEnabled:
       parsed.data.NODE_ENV === "development" &&
       parsed.data.ROLE_PREVIEW_ENABLED === "true",
+    ...(parsed.data.WECHAT_MINIAPP_APP_ID &&
+    parsed.data.WECHAT_MINIAPP_APP_SECRET
+      ? {
+          wechatMiniappAppId: parsed.data.WECHAT_MINIAPP_APP_ID,
+          wechatMiniappAppSecret: parsed.data.WECHAT_MINIAPP_APP_SECRET,
+        }
+      : {}),
     uploadMaxBytes: parsed.data.UPLOAD_MAX_BYTES,
   };
 }

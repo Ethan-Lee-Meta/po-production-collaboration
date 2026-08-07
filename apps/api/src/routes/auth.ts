@@ -4,13 +4,16 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AuthGuards } from "../auth/guards.js";
 import type { AuthService } from "../auth/service.js";
+import type { WechatMiniappAuthService } from "../auth/wechat-miniapp-auth-service.js";
 import type { AppConfig } from "../config.js";
+import { ApplicationError } from "../plugins/error-handler.js";
 
 interface AuthRoutesOptions {
   config: AppConfig;
   guards: AuthGuards;
   repository: IdentityRepository;
   service: AuthService;
+  wechatMiniappAuth?: WechatMiniappAuthService;
 }
 
 const loginBodySchema = {
@@ -21,6 +24,13 @@ const loginBodySchema = {
     username: { type: "string", minLength: 1, maxLength: 100 },
     password: { type: "string", minLength: 1, maxLength: 128 },
   },
+} as const;
+
+const wechatLoginBodySchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["code"],
+  properties: { code: { type: "string", minLength: 1, maxLength: 512 } },
 } as const;
 
 const rolePreviewBodySchema = z.object({ userId: z.uuid() });
@@ -76,26 +86,50 @@ export async function authRoutes(
     },
   );
 
-  app.post<{ Body: LoginRequest }>(
-    "/miniapp/login",
+  app.post<{ Body: { code: string } }>(
+    "/miniapp/wechat",
     {
-      config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
-      schema: { body: loginBodySchema },
+      config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
+      schema: { body: wechatLoginBodySchema },
     },
-    async (request) => {
-      const session = await options.service.login(request.body, {
+    async (request, reply) => {
+      if (!options.wechatMiniappAuth) {
+        throw new ApplicationError({
+          code: "MINIAPP_AUTH_NOT_CONFIGURED",
+          message: "服务器尚未配置微信小程序身份认证。",
+          statusCode: 503,
+        });
+      }
+      const result = await options.wechatMiniappAuth.login(request.body.code, {
         requestId: request.id,
         sourceClient: "miniapp",
       });
-      return {
-        accessToken: session.sessionToken,
-        user: session.user,
-        expiresAt: session.expiresAt.toISOString(),
-      };
+      return result.status === "unassigned"
+        ? reply.status(202).send(result)
+        : reply.send(result);
     },
   );
 
   if (options.config.rolePreviewEnabled) {
+    app.post<{ Body: LoginRequest }>(
+      "/miniapp/login",
+      {
+        config: { rateLimit: { max: 5, timeWindow: "1 minute" } },
+        schema: { body: loginBodySchema },
+      },
+      async (request) => {
+        const session = await options.service.login(request.body, {
+          requestId: request.id,
+          sourceClient: "miniapp-test",
+        });
+        return {
+          accessToken: session.sessionToken,
+          user: session.user,
+          expiresAt: session.expiresAt.toISOString(),
+        };
+      },
+    );
+
     const rolePreviewGuards = [
       options.guards.authenticate,
       options.guards.requirePermission("system.admin"),
