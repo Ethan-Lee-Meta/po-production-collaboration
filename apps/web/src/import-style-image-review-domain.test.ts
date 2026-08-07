@@ -92,6 +92,31 @@ describe("import style image review domain", () => {
     );
   });
 
+  it("rejects an oversized explicit candidate key instead of treating it as legacy", () => {
+    const source = sourceFile();
+    const styleImages = Array.isArray(source.metadata.styleImages)
+      ? [
+          ...source.metadata.styleImages,
+          {
+            candidateKey: "x".repeat(181),
+            draftKey: "PO-2",
+            eligibleDraftKeys: ["PO-2"],
+            mediaType: "image/png",
+            originalName: "oversized.png",
+            provenance: { page: 2 },
+            sha256: "f".repeat(64),
+            sizeBytes: 1_024,
+          },
+        ]
+      : [];
+    const malformed = {
+      ...source,
+      metadata: { ...source.metadata, styleImages },
+    };
+
+    expect(importStyleImageCandidates(malformed)).toHaveLength(3);
+  });
+
   it("defaults an automatic binding to accept but leaves ambiguous candidates unresolved", () => {
     const source = registerImportSourceFile(sourceFile());
     const body = {
