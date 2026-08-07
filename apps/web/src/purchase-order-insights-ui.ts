@@ -70,6 +70,7 @@ export function installPurchaseOrderInsights(loader: InsightsLoader): void {
       delete drawer.dataset.poInsightsState;
       return;
     }
+    pendingPurchaseOrderId = null;
 
     void loader(purchaseOrderId)
       .then((insights) => {
