@@ -45,7 +45,9 @@ test("formal release package excludes development-only identity switching", asyn
       recursive: true,
       filter(candidate) {
         const relative = path.relative(projectDirectory, candidate);
-        return relative !== ".release" && !relative.startsWith(`.release${path.sep}`);
+        return (
+          relative !== ".release" && !relative.startsWith(`.release${path.sep}`)
+        );
       },
     });
 
@@ -85,7 +87,10 @@ test("formal release package excludes development-only identity switching", asyn
       false,
     );
     assert.equal(await pathExists(path.join(releaseDirectory, "test")), false);
-    assert.equal(await pathExists(path.join(releaseDirectory, "scripts")), false);
+    assert.equal(
+      await pathExists(path.join(releaseDirectory, "scripts")),
+      false,
+    );
     assert.equal(
       await pathExists(path.join(releaseDirectory, ".release")),
       false,
