@@ -1,16 +1,17 @@
 # 建意 PO 生产协同项目交接说明
 
-更新日期：2026-08-06（UTC+8）
+更新日期：2026-08-07（UTC+8）
 
 本文是新电脑、新维护人员、新 Codex 会话或后续开发人员接手项目的首要入口。
 
 开始工作前依次阅读：
 
-1. `HANDOFF.md`
-2. `AGENTS.md`
-3. `README.md`
-4. `docs/po-status-update-2026-08-06.md`
-5. `docs/integration-hardening-roadmap.md`
+1. HANDOFF.md
+2. AGENTS.md
+3. README.md
+4. docs/operations/production-readiness.md
+5. docs/po-status-update-2026-08-06.md
+6. docs/integration-hardening-roadmap.md
 
 ## 1. 状态口径
 
@@ -29,9 +30,9 @@
 | --- | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 私有主仓库 |
 | 默认分支 | `main` | 新工作必须从最新 `main` 建独立分支 |
-| 当前代码基线 | `f3b76501d2c23e7d6dc840b2b0568a7aedf5b37d` | PR #29 合并后的基线 |
-| 最近完整 CI | Run #755 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
-| 线上地址 | `http://47.120.61.170/` | 仅 HTTP/IP，不能用于正式小程序 |
+| 当前代码基线 | `3767eba9151e1c79e57803574e9384b948cc1a87` | PR #42 squash merge 后的基线 |
+| 最近完整 CI | Run #1154 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
+| 线上部署状态 | 当前 main 没有最新生产服务器部署证据 | 不得把 CI 成功视为线上状态 |
 | 最后一次有部署证据的提交 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 2026-08-04 部署记录 |
 | 最后一次有部署证据的 Release | `/srv/po-flow/releases/f5f23f4adcc4` | 服务器发布目录 |
 | 最后一次有部署证据的镜像 | `po-flow:f5f23f4adcc4` | API 与 Worker 镜像 |
@@ -39,7 +40,7 @@
 | Windows 项目目录 | `E:\Jianyi\po-flow-local` | 历史本地工作目录 |
 | WSL 项目目录 | `/mnt/e/Jianyi/po-flow-local` | WSL2 访问路径 |
 
-当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。
+当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。当前生产门禁见 docs/operations/production-readiness.md。
 
 确认本地代码：
 
@@ -54,7 +55,7 @@ git rev-parse HEAD
 
 ```bash
 git merge-base --is-ancestor \
-  f3b76501d2c23e7d6dc840b2b0568a7aedf5b37d \
+  3767eba9151e1c79e57803574e9384b948cc1a87 \
   HEAD && echo "已包含当前交接基线"
 ```
 
@@ -125,7 +126,7 @@ git merge-base --is-ancestor \
 - 继续加载及“已加载 / 总数”；
 - Bearer Token 会话。
 
-正式微信登录和人员绑定尚未实现。
+正式登录代码路径已具备；真实微信凭据、合法域名、绑定运营流程和真机验收仍是外部上线门禁。
 
 ### 文件与导出
 
@@ -202,9 +203,11 @@ pnpm install --frozen-lockfile
 docker compose -f infra/docker/compose.dev.yml up -d --wait
 ```
 
-初始化管理员：
+初始化参考数据和管理员：
 
 ```bash
+# 仅首次初始化空本地数据库时执行：
+pnpm --filter @po-flow/api reference-data:sync
 ADMIN_PASSWORD='replace-with-a-strong-password' \
   pnpm --filter @po-flow/api admin:create
 ```
@@ -257,7 +260,7 @@ powershell -ExecutionPolicy Bypass `
 - 关闭测试角色切换；
 - AppID、域名和密钥只写入 Git 忽略的本机配置。
 
-当前仍未完成微信 `code` 换取身份、微信用户绑定、管理员人员分配和真机正式验收。
+正式 wx.login → 服务端身份交换代码已具备；真实 AppID/AppSecret、微信用户绑定与管理员人员分配运营流程、合法域名和真机正式验收仍是外部上线门禁。
 
 ## 9. 生产部署边界
 
@@ -318,6 +321,6 @@ powershell -ExecutionPolicy Bypass `
 8. 网页显式加载更多交互和大数据量验收数据集。
 9. 主页面模块化、Biome CSS specificity 等警告清理。
 10. 当前 `main` 的生产备份、迁移演练、部署和回滚验收。
-11. 仓库管理员人工确认 `main` 分支保护、必需状态检查和禁止直接推送；当前 GitHub 集成无权读取该设置。
+11. 仓库管理员人工确认 `main` 分支保护、必需状态检查和禁止直接推送；当前 GitHub 计划也限制通过 API 为私有仓库创建该保护；详见 docs/operations/production-readiness.md。
 
 详细状态见 `docs/po-status-update-2026-08-06.md` 和 `docs/integration-hardening-roadmap.md`。

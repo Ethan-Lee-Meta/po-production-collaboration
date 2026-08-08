@@ -1,4 +1,5 @@
 import {
+  CUSTOMER_SEEDS,
   createDatabase,
   type DatabaseConnection,
   migrateDatabase,
@@ -66,7 +67,9 @@ describeWithDatabase("application database bootstrap", () => {
       roleId: legacyRoleId,
     });
 
-    await prepareApplicationDatabase(connection.db);
+    await prepareApplicationDatabase(connection.db, {
+      synchronizeReferenceData: true,
+    });
 
     const [administrator] = await connection.db
       .select()
@@ -89,5 +92,61 @@ describeWithDatabase("application database bootstrap", () => {
       [...ALL_PERMISSIONS].sort(),
     );
     expect(assignment?.roleId).toBe(legacyRoleId);
+  });
+
+  it("only runs migrations during normal API startup", async () => {
+    const builtInCustomer = CUSTOMER_SEEDS[0];
+    if (!builtInCustomer) {
+      throw new Error("Built-in customer seed is missing");
+    }
+    await connection.db.insert(schema.customers).values({
+      ...builtInCustomer,
+      aliases: ["custom alias"],
+      defaultCurrency: "CNY",
+      name: "已编辑客户",
+      parserKey: "custom-parser",
+    });
+
+    await prepareApplicationDatabase(connection.db);
+
+    const [customer] = await connection.db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.code, builtInCustomer.code));
+    const roles = await connection.db.select().from(schema.roles);
+
+    expect(customer).toMatchObject({
+      aliases: ["custom alias"],
+      defaultCurrency: "CNY",
+      name: "已编辑客户",
+      parserKey: "custom-parser",
+    });
+    expect(roles).toHaveLength(0);
+  });
+
+  it("does not overwrite edited built-in customers during explicit synchronization", async () => {
+    const builtInCustomer = CUSTOMER_SEEDS[0];
+    if (!builtInCustomer) {
+      throw new Error("Built-in customer seed is missing");
+    }
+    await connection.db.insert(schema.customers).values({
+      ...builtInCustomer,
+      aliases: ["custom alias"],
+      name: "已编辑客户",
+    });
+
+    await prepareApplicationDatabase(connection.db, {
+      synchronizeReferenceData: true,
+    });
+
+    const [customer] = await connection.db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.code, builtInCustomer.code));
+
+    expect(customer).toMatchObject({
+      aliases: ["custom alias"],
+      name: "已编辑客户",
+    });
   });
 });

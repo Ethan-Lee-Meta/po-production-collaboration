@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { createPostgresConnectionString } from "@po-flow/database";
 
 export interface WorkerConfig {
   databaseUrl: string;
@@ -33,9 +34,35 @@ function positiveInteger(
   return value;
 }
 
+function requiredPositiveInteger(
+  environment: NodeJS.ProcessEnv,
+  name: string,
+  minimum: number,
+): number {
+  const raw = required(environment, name);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < minimum) {
+    throw new Error("Invalid worker configuration: " + name);
+  }
+  return value;
+}
+
+function databaseUrl(environment: NodeJS.ProcessEnv): string {
+  const directUrl = environment.DATABASE_URL?.trim();
+  if (directUrl) return directUrl;
+
+  return createPostgresConnectionString({
+    database: required(environment, "DATABASE_NAME"),
+    host: required(environment, "DATABASE_HOST"),
+    password: required(environment, "DATABASE_PASSWORD"),
+    port: requiredPositiveInteger(environment, "DATABASE_PORT", 1),
+    username: required(environment, "DATABASE_USER"),
+  });
+}
+
 export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
   return {
-    databaseUrl: required(environment, "DATABASE_URL"),
+    databaseUrl: databaseUrl(environment),
     storageRoot: environment.STORAGE_ROOT?.trim() || "storage",
     workerId:
       environment.WORKER_ID?.trim() ||

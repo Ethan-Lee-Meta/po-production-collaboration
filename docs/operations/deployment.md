@@ -1,6 +1,10 @@
 # Deployment
 
-## Current Staging Shape
+> Current status (2026-08-07): this page contains historical staging evidence and a deployment procedure. It does not prove that current main is deployed.
+
+Before any production deployment, complete the explicit external gate in [production-readiness.md](production-readiness.md): public HTTPS domain, certificate and renewal, root-only environment files, backup restore rehearsal, off-site backup/alerting, and real WeChat configuration.
+
+## Historical Staging Shape
 
 - Host Nginx serves the production web build extracted from the application image and proxies `/api/`.
 - Docker Compose runs PostgreSQL 17, the Fastify API and a single durable Worker on internal networks.
@@ -12,16 +16,21 @@
 
 The IP-only staging endpoint uses HTTP and development-mode cookies. It must not carry real customer documents or production credentials. A domain and TLS certificate are required before switching to production-mode secure cookies.
 
-## Deploy
+## Deploy after the production gate
+
+The deploy script now fails before cutover unless /etc/po-flow/api.env, /etc/po-flow/compose.env, matching TLS certificate/key, and a valid HTTPS PUBLIC_ORIGIN are present. The first deployment alone must set PO_FLOW_INITIALIZE_REFERENCE_DATA=true; later deployments must omit it.
 
 ```bash
-ADMIN_PASSWORD='<bootstrap-secret>' \
-  /srv/po-flow/current/infra/scripts/deploy.sh \
-  /srv/po-flow/releases/<commit-sha> \
-  po-flow:<commit-sha>
+PO_FLOW_INITIALIZE_REFERENCE_DATA=true ADMIN_PASSWORD=<bootstrap-secret> /srv/po-flow/releases/<commit-sha>/infra/scripts/deploy.sh /srv/po-flow/releases/<commit-sha> po-flow:<commit-sha>
 ```
 
 The administrator password is read only from the process environment by the one-time provisioning command. It is not stored in Compose files or Git.
+
+The database password remains only in `/etc/po-flow/compose.env` as
+`POSTGRES_PASSWORD`. Compose passes it as a raw credential component and the
+API/Worker safely construct the PostgreSQL URI at runtime, so production
+passwords may contain URI-reserved characters such as `@`, `:`, `/`, `?`, `#`
+and `%` without manual encoding.
 
 The deploy script extracts `/opt/po-flow-web` from the exact application image into the release, keeps the release directory traversable by Nginx, installs the committed site configuration, validates it with `nginx -t`, and reloads Nginx only after the API and Worker checks pass. A missing web build or failed Nginx syntax check aborts deployment; the previous site configuration is restored when validation fails.
 
@@ -59,7 +68,7 @@ The import-pipeline release on `47.120.61.170` was verified on 2026-08-01 agains
 - The full local quality gate passed with 79 tests; both GitHub CI checks passed for the deployed commit.
 - An authenticated Wallis PDF upload returned `202`, persisted its source record and job, and reached `review` through parser `manual_review` version `1.0.0`.
 - Uploading identical bytes under different filenames returned `409 DUPLICATE_FILE`; customer identity remained explicit on the import record.
-- Existing built-in roles were synchronized on startup, so an administrator created before the import permissions existed received the current permission matrix without losing its role assignment.
+- Historical behavior: built-in roles were synchronized on startup. Current code synchronizes reference data only through the explicit CLI, preserving manually edited reference data during normal startup.
 - During a controlled PostgreSQL outage, the Worker logged exponential queue retries, kept the same container ID with restart count zero, and processed a new import after the database recovered.
 - PostgreSQL, API, Worker and Nginx recovered after a full server reboot. The public UI and readiness endpoint returned `200`, while API port 8080 remained bound to loopback and PostgreSQL exposed no host port.
 - Nginx loaded the committed 26 MB request limit and could read the immutable release through the minimum directory traversal permission.

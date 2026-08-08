@@ -1,0 +1,66 @@
+# 生产就绪与上线门禁
+
+更新日期：2026-08-07（UTC+8）
+
+本文是当前生产上线的唯一状态口径。历史服务器验证记录保留在
+docs/operations/deployment.md，但不能据此推断当前 main 已上线。
+
+## 当前事实
+
+- 正式主线是 main@3767eba9151e1c79e57803574e9384b948cc1a87。
+- 合并后的 CI Run #1154 已通过代码质量、真实 PostgreSQL 集成、正式小程序发布包、生产镜像和容器冒烟验证。
+- CI 通过只证明仓库提交可构建、可测试；它不代表生产服务器、DNS、TLS、微信后台或异地备份已经配置。
+- 本仓库的部署脚本现在要求 HTTPS 公网域名、匹配且七天内不过期的证书、/etc/po-flow/api.env 和 /etc/po-flow/compose.env。缺少任一项会在切流前失败。
+- 本次代码审查和加固没有执行生产部署，也没有修改生产服务器数据。
+
+## 上线前必须完成的外部条件
+
+1. 为正式域名配置 DNS、备案和防火墙；仅开放 SSH、HTTP 与 HTTPS，API 8080 和 PostgreSQL 不对公网暴露。
+2. 将完整链证书和私钥以 root 可读权限放到：
+
+       /etc/po-flow/tls/fullchain.pem
+       /etc/po-flow/tls/privkey.pem
+
+   证书 SAN 必须覆盖 PUBLIC_ORIGIN 的主机名，并建立续期与续期后 reload 的运维流程。
+3. 从 infra/docker/api.env.production.example 创建 /etc/po-flow/api.env，并设置为 0600。真实数据库密码仅写入 /etc/po-flow/compose.env 的 POSTGRES_PASSWORD，同样为 0600；密码可使用 URI 保留字符（例如 at 符号、冒号、斜杠、井号和百分号），无需手工 URL 编码。
+4. 在目标服务器确认 Docker Engine、Docker Compose v2（docker compose）、Nginx、OpenSSL、curl 和 systemd 可用；部署脚本依赖这些命令。
+5. 在目标服务器先执行备份完整性校验和隔离恢复演练；恢复演练必须同时验证数据库引用的文件存储对象。
+6. 配置加密异地备份、定时 health check 和实际告警渠道。仓库不能替代 webhook、邮箱或短信接收方的选择。
+7. 为正式小程序配置真实 AppID、合法 HTTPS 域名、服务器端 AppSecret 和微信后台验收；这些秘密不得进入 Git。
+8. 在与生产同版本的副本环境演练迁移、登录、上传、Worker、文件下载和回滚。
+
+## 首次部署与常规部署
+
+发布目录必须是不可变的提交目录，镜像必须包含相同的 OCI revision 标签。部署脚本会比对镜像、release SHA、证书、Nginx、API、Worker 和网页资源。
+
+首次部署需要显式同步参考数据并按需创建管理员：
+
+    PO_FLOW_INITIALIZE_REFERENCE_DATA=true ADMIN_PASSWORD=replace-with-a-strong-secret /srv/po-flow/releases/commit-sha/infra/scripts/deploy.sh /srv/po-flow/releases/commit-sha po-flow:commit-sha
+
+后续部署不要设置 PO_FLOW_INITIALIZE_REFERENCE_DATA。API 正常启动只执行迁移，不会覆盖管理员手工修改过的客户、模板或工作流参考数据。
+
+部署后至少核对：
+
+    curl --fail https://<production-host>/api/v1/health/ready
+    docker compose --env-file /etc/po-flow/compose.env -f /srv/po-flow/current/infra/docker/compose.prod.yml ps
+    systemctl --failed
+
+## 回滚边界
+
+部署失败时脚本会尝试恢复上一版 API、Worker、Nginx 配置和 /srv/po-flow/current 链接。数据库迁移不会自动反向执行，因此所有迁移必须保持向前兼容；需要数据库回退时，按恢复演练流程从已验证备份恢复，而不是直接删除迁移或数据目录。
+
+## GitHub 变更治理
+
+- 日常开发分支创建 PR 后只执行一次完整 CI；codex/** 分支 push 不再重复占用唯一 Runner。
+- 自托管 Runner 仅执行仓库内 PR 或受信任 push，fork PR 会被跳过，避免未受信任代码进入持久 Runner。
+- 当前 GitHub 计划不允许为该私有仓库通过 API 启用 branch protection（返回升级计划或公开仓库的限制）。仓库管理员需要在可用计划下人工启用：禁止直接推送 main、至少一名审查者、要求 CI 成功和线性历史；在此之前以人工合并政策作为临时控制。
+
+## 明确未完成事项
+
+下列事项需要真实外部权限或操作，不能因仓库代码完成而标记为已完成：
+
+- 正式服务器部署与运行验收；
+- 域名、TLS 证书签发及续期；
+- 生产微信凭据、合法域名和真机验收；
+- 加密异地备份的远端账户与告警接收渠道；
+- GitHub 计划升级或等效的主分支保护措施。

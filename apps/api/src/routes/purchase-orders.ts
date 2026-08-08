@@ -400,7 +400,7 @@ export async function purchaseOrderRoutes(
         }
         if (databaseDeleted) {
           throw new ApplicationError({
-            code: "CONFLICT",
+            code: "INTERNAL_ERROR",
             message:
               "测试 PO 数据已删除，但物理文件清理未完成，请管理员检查存储回收区。",
             statusCode: 500,

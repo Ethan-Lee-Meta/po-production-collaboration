@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "admin:create": "NODE_OPTIONS=--conditions=development tsx src/cli/create-admin.ts",
+    "reference-data:sync": "NODE_OPTIONS=--conditions=development tsx src/cli/sync-reference-data.ts",
     "workflow:demo": "NODE_OPTIONS=--conditions=development tsx src/cli/seed-workflow-demo.ts",
     "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist coverage",

@@ -1,3 +1,4 @@
+import { createPostgresConnectionString } from "@po-flow/database";
 import { z } from "zod";
 
 const configSchema = z.object({
@@ -9,10 +10,16 @@ const configSchema = z.object({
     .default("info"),
   HOST: z.string().trim().min(1).default("127.0.0.1"),
   PORT: z.coerce.number().int().min(1).max(65_535).default(8080),
-  DATABASE_URL: z.string().trim().min(1),
+  DATABASE_URL: z.string().trim().min(1).optional(),
+  DATABASE_HOST: z.string().trim().min(1).optional(),
+  DATABASE_PORT: z.coerce.number().int().min(1).max(65_535).optional(),
+  DATABASE_NAME: z.string().trim().min(1).optional(),
+  DATABASE_USER: z.string().trim().min(1).optional(),
+  DATABASE_PASSWORD: z.string().min(1).optional(),
   STORAGE_ROOT: z.string().trim().min(1).default(".data/storage"),
   PUBLIC_ORIGIN: z.url().default("http://127.0.0.1:4173"),
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  TRUST_PROXY_CIDRS: z.string().trim().min(1).default("loopback,uniquelocal"),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(8),
   ROLE_PREVIEW_ENABLED: z.enum(["true", "false"]).default("false"),
   WECHAT_MINIAPP_APP_ID: z.string().trim().min(1).max(64).optional(),
@@ -34,6 +41,7 @@ export interface AppConfig {
   storageRoot: string;
   publicOrigin: string;
   sessionCookieSecure: boolean;
+  trustedProxyCidrs?: readonly string[];
   sessionTtlHours: number;
   rolePreviewEnabled: boolean;
   wechatMiniappAppId?: string;
@@ -49,6 +57,32 @@ export class ConfigurationError extends Error {
     this.name = "ConfigurationError";
     this.fields = fields;
   }
+}
+
+function databaseUrlFromComponents(
+  data: z.infer<typeof configSchema>,
+): string {
+  const required = [
+    ["DATABASE_HOST", data.DATABASE_HOST],
+    ["DATABASE_PORT", data.DATABASE_PORT],
+    ["DATABASE_NAME", data.DATABASE_NAME],
+    ["DATABASE_USER", data.DATABASE_USER],
+    ["DATABASE_PASSWORD", data.DATABASE_PASSWORD],
+  ] as const;
+  const missing = required
+    .filter(([, value]) => value === undefined)
+    .map(([name]) => name);
+  if (missing.length > 0) {
+    throw new ConfigurationError(missing);
+  }
+
+  return createPostgresConnectionString({
+    database: data.DATABASE_NAME!,
+    host: data.DATABASE_HOST!,
+    password: data.DATABASE_PASSWORD!,
+    port: data.DATABASE_PORT!,
+    username: data.DATABASE_USER!,
+  });
 }
 
 export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
@@ -81,17 +115,23 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
       hasWechatAppId ? "WECHAT_MINIAPP_APP_SECRET" : "WECHAT_MINIAPP_APP_ID",
     ]);
   }
+  const trustedProxyCidrs = parsed.data.TRUST_PROXY_CIDRS.split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const databaseUrl =
+    parsed.data.DATABASE_URL ?? databaseUrlFromComponents(parsed.data);
 
   return {
     nodeEnv: parsed.data.NODE_ENV,
     logLevel: parsed.data.LOG_LEVEL,
     host: parsed.data.HOST,
     port: parsed.data.PORT,
-    databaseUrl: parsed.data.DATABASE_URL,
+    databaseUrl,
     storageRoot: parsed.data.STORAGE_ROOT,
     publicOrigin: parsed.data.PUBLIC_ORIGIN,
     sessionCookieSecure,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,
+    trustedProxyCidrs,
     rolePreviewEnabled:
       parsed.data.NODE_ENV === "development" &&
       parsed.data.ROLE_PREVIEW_ENABLED === "true",

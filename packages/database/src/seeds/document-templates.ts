@@ -87,14 +87,6 @@ export async function seedDocumentTemplates(database: Database): Promise<void> {
     await database
       .insert(documentTemplates)
       .values(template)
-      .onConflictDoUpdate({
-        target: [documentTemplates.key, documentTemplates.version],
-        set: {
-          active: template.active,
-          availability: template.availability,
-          rules: template.rules,
-          title: template.title,
-        },
-      });
+      .onConflictDoNothing();
   }
 }

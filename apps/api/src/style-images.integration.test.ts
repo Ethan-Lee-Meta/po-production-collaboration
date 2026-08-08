@@ -327,6 +327,51 @@ describeWithDatabase("style image API", () => {
     ]);
   });
 
+  it("deletes persisted style images and their files with an explicitly marked test PO", async () => {
+    const uploaded = await upload(adminAuth, imageVersion);
+    expect(uploaded.statusCode).toBe(201);
+    expect(await storedImageCount()).toBe(1);
+
+    await connection.db
+      .update(schema.purchaseOrders)
+      .set({ extraData: { isTest: true } })
+      .where(eq(schema.purchaseOrders.id, purchaseOrderId));
+    const [currentPurchaseOrder] = await connection.db
+      .select({ rowVersion: schema.purchaseOrders.rowVersion })
+      .from(schema.purchaseOrders)
+      .where(eq(schema.purchaseOrders.id, purchaseOrderId));
+    if (!currentPurchaseOrder) {
+      throw new Error("Expected test purchase order");
+    }
+
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/test`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        rowVersion: currentPurchaseOrder.rowVersion,
+        confirmationPoNumber: "PO-STYLE-IMAGE",
+        reason: "清理带款式图片的测试 PO",
+      },
+    });
+
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toMatchObject({
+      deleted: true,
+      deletedFileCount: 1,
+      poNumber: "PO-STYLE-IMAGE",
+    });
+    expect(await storedImageCount()).toBe(0);
+    const images = await connection.db
+      .select()
+      .from(schema.styleImages)
+      .where(eq(schema.styleImages.purchaseOrderId, purchaseOrderId));
+    expect(images).toHaveLength(0);
+  });
+
   it("preflights query versions before reading miniapp upload files", async () => {
     expect(await storedImageCount()).toBe(0);
     const invalid = await upload(

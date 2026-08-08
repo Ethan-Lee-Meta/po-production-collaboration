@@ -236,12 +236,13 @@ describeWithDatabase("authentication API", () => {
     }
   });
 
-  it("rate limits repeated login attempts by source IP", async () => {
+  it("rate limits the forwarded client IP only through a trusted proxy", async () => {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/auth/login",
-        remoteAddress: "127.0.0.15",
+        remoteAddress: "127.0.0.1",
+        headers: { "x-forwarded-for": "203.0.113.15" },
         payload: { username: "unknown", password: "wrong-password" },
       });
       expect(response.statusCode).toBe(401);
@@ -249,11 +250,42 @@ describeWithDatabase("authentication API", () => {
     const blocked = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
-      remoteAddress: "127.0.0.15",
+      remoteAddress: "127.0.0.1",
+      headers: { "x-forwarded-for": "203.0.113.15" },
       payload: { username: "unknown", password: "wrong-password" },
     });
     expect(blocked.statusCode).toBe(429);
     expect(blocked.json().code).toBe("RATE_LIMITED");
+
+    const otherClient = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "127.0.0.1",
+      headers: { "x-forwarded-for": "203.0.113.16" },
+      payload: { username: "unknown", password: "wrong-password" },
+    });
+    expect(otherClient.statusCode).toBe(401);
+  });
+
+  it("does not accept a forwarded client IP from an untrusted direct source", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        remoteAddress: "198.18.0.1",
+        headers: { "x-forwarded-for": `203.0.113.${20 + attempt}` },
+        payload: { username: "unknown", password: "wrong-password" },
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "198.18.0.1",
+      headers: { "x-forwarded-for": "203.0.113.99" },
+      payload: { username: "unknown", password: "wrong-password" },
+    });
+    expect(blocked.statusCode).toBe(429);
   });
 
   it("records successful authentication without storing raw tokens", async () => {

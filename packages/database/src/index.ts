@@ -1,4 +1,5 @@
 export * from "./client.js";
+export * from "./connection-string.js";
 export * from "./migration.js";
 export * from "./repositories/customer-repository.js";
 export * from "./repositories/document-data-repository.js";

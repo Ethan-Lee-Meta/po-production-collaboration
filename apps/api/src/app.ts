@@ -83,6 +83,9 @@ export async function buildApp(
             },
           },
     requestIdHeader: "x-request-id",
+    trustProxy: [
+      ...(options.config.trustedProxyCidrs ?? ["loopback", "uniquelocal"]),
+    ],
   });
 
   registerRequestContext(app);

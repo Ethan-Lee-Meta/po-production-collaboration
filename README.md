@@ -7,12 +7,12 @@
 当前基线：
 
 ```text
-main@f3b76501d2c23e7d6dc840b2b0568a7aedf5b37d
+main@3767eba9151e1c79e57803574e9384b948cc1a87
 ```
 
-该基线已经通过全工作区测试、PostgreSQL/API 集成测试、生产 Docker 镜像构建、镜像资源检查和容器路由冒烟测试。
+该基线的合并后 CI Run #1154 已通过全工作区检查、真实 PostgreSQL/API 集成测试、正式小程序发布包、生产 Docker 镜像构建、镜像资源检查和容器路由冒烟测试。
 
-**代码与 CI 已验证不等于已经部署。** 最后一次有明确生产部署证据的提交仍是 `f5f23f4adcc445231c164aa69ef9bc1229c65b20`。最新审查结论见 `docs/po-status-update-2026-08-06.md`。
+**代码与 CI 已验证不等于已经部署。** 当前 main 没有对应的最新生产服务器部署证据，也不得据此推断线上状态。
 
 ## 已实现能力
 
@@ -82,6 +82,8 @@ main@f3b76501d2c23e7d6dc840b2b0568a7aedf5b37d
 ```bash
 docker compose -f infra/docker/compose.dev.yml up -d --wait
 pnpm install --frozen-lockfile
+# First run with an empty local database only:
+pnpm --filter @po-flow/api reference-data:sync
 ADMIN_PASSWORD='replace-with-a-strong-password' \
   pnpm --filter @po-flow/api admin:create
 pnpm --filter @po-flow/api dev
@@ -124,14 +126,16 @@ TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow \
 - 网页和小程序款式图片界面及导出图片。
 - 原始 PO 内嵌图片提取与关联。
 - PO 操作记录、版本历史和关联文件页签。
-- 微信正式登录、微信用户绑定和人员分配。
+- 正式微信凭据、合法域名、身份绑定运营流程和真机验收。
 - 独立测试环境、网页/小程序端到端联动测试。
 - 当前 `main` 的生产备份、迁移演练和部署验收。
 
 ## 文档入口
 
+- docs/operations/production-readiness.md：当前生产门禁、外部依赖和未完成事项。
+
 - `HANDOFF.md`：接手项目、环境、运维和安全边界。
-- `docs/po-status-update-2026-08-06.md`：最新整体审查和未完成项。
+- docs/po-status-update-2026-08-06.md：历史整体审查快照，不代表当前部署状态。
 - `docs/integration-hardening-roadmap.md`：后续开发路线。
 - `docs/plans/`：设计与实施文档。
 - `docs/operations/`：部署、备份和恢复说明。
