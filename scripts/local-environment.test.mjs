@@ -5,6 +5,10 @@ import path from "node:path";
 import test from "node:test";
 
 import {
+  hasBrowserIncompatibleStyleImport,
+  styleAssetNames,
+} from "../apps/web/build.mjs";
+import {
   assertNode22,
   createLocalEnvironment,
   ensureLocalAdminPassword,
@@ -71,6 +75,39 @@ test("resolves web paths without allowing traversal", () => {
   assert.equal(resolveStaticPath(root, "/%2e%2e/%2e%2e/secret"), null);
   assert.equal(shouldProxyApi("/api/v1/health/ready"), true);
   assert.equal(shouldProxyApi("/assets/api.js"), false);
+});
+
+test("copies every top-level web stylesheet into the build", () => {
+  const file = (name) => ({ isFile: () => true, name });
+  const directory = (name) => ({ isFile: () => false, name });
+
+  assert.deepEqual(
+    styleAssetNames([
+      file("styles.css"),
+      file("purchase-order-insights.css"),
+      file("import-style-image-review.css"),
+      file("main.ts"),
+      directory("nested.css"),
+    ]),
+    [
+      "import-style-image-review.css",
+      "purchase-order-insights.css",
+      "styles.css",
+    ],
+  );
+});
+
+test("rejects stylesheet imports that browsers would treat as modules", () => {
+  assert.equal(
+    hasBrowserIncompatibleStyleImport('import "./page.css";'),
+    true,
+  );
+  assert.equal(
+    hasBrowserIncompatibleStyleImport(
+      'import { renderPage } from "./page.js";',
+    ),
+    false,
+  );
 });
 
 test("terminates every running child process", async () => {
