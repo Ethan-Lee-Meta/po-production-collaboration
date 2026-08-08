@@ -190,31 +190,30 @@ export ROLE_PREVIEW_ENABLED=true
 ## 7. 本地启动与验证
 
 ```bash
-cd /mnt/e/Jianyi/po-flow-local
+cd <local-repository>
 git fetch origin --prune
 git switch main
 git pull --ff-only origin main
-pnpm install --frozen-lockfile
+corepack pnpm local:up
 ```
 
-启动 PostgreSQL：
+`local:up` 会完成依赖、PostgreSQL、迁移、参考数据、本地管理员、API、Worker 和网页代理的完整启动。首次生成的管理员密码会显示一次，并保存到 Git 忽略的 `.data/local/admin-password`。Mac 需要先启动 Docker Desktop；Windows 直接在 PowerShell 中运行同一条命令，不需要 WSL。
+
+按 `Ctrl+C` 停止本地应用进程，但保留 PostgreSQL。需要停止 PostgreSQL 时运行：
+
+```bash
+corepack pnpm local:down
+```
+
+`local:down` 不删除命名数据卷。只有明确需要重置测试数据时才应另行执行带 `--volumes` 的 Docker Compose 操作。
+
+如需手工分步调试，可使用：
 
 ```bash
 docker compose -f infra/docker/compose.dev.yml up -d --wait
-```
-
-初始化参考数据和管理员：
-
-```bash
-# 仅首次初始化空本地数据库时执行：
 pnpm --filter @po-flow/api reference-data:sync
 ADMIN_PASSWORD='replace-with-a-strong-password' \
   pnpm --filter @po-flow/api admin:create
-```
-
-启动 API 和 Worker：
-
-```bash
 pnpm --filter @po-flow/api dev
 pnpm --filter @po-flow/worker dev
 ```

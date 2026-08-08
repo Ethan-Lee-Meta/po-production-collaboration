@@ -80,15 +80,18 @@ main@3767eba9151e1c79e57803574e9384b948cc1a87
 建议使用 Node.js 22 和 pnpm 11.18.0。
 
 ```bash
-docker compose -f infra/docker/compose.dev.yml up -d --wait
-pnpm install --frozen-lockfile
-# First run with an empty local database only:
-pnpm --filter @po-flow/api reference-data:sync
-ADMIN_PASSWORD='replace-with-a-strong-password' \
-  pnpm --filter @po-flow/api admin:create
-pnpm --filter @po-flow/api dev
-pnpm --filter @po-flow/worker dev
+corepack pnpm local:up
 ```
+
+该命令会检查 Docker、启动 PostgreSQL、执行迁移和本地参考数据同步、创建管理员、构建网页并同时运行 API、Worker 和本地网页代理。首次运行会生成强管理员密码并显示一次；后续可在 Git 忽略的 `.data/local/admin-password` 查看。也可在启动前设置 `ADMIN_PASSWORD`、`ADMIN_USERNAME` 和 `ADMIN_DISPLAY_NAME` 覆盖本地管理员配置。
+
+按 `Ctrl+C` 停止 API、Worker 和网页进程；PostgreSQL 与数据卷会保留。需要停止 PostgreSQL 时运行：
+
+```bash
+corepack pnpm local:down
+```
+
+`local:down` 不会删除命名数据卷。Mac 需要先启动 Docker Desktop；ARM Mac 的本地镜像不能替代 GitHub CI 的 Linux X64 生产镜像验证。
 
 API 默认地址：
 
@@ -102,7 +105,7 @@ http://127.0.0.1:8080
 /api/v1/health/ready
 ```
 
-构建网页：
+高级调试时可单独构建网页：
 
 ```bash
 pnpm --filter @po-flow/web build

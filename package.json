@@ -14,9 +14,12 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint": "biome lint .",
+    "local:down": "node scripts/local-environment.mjs down",
+    "local:up": "node scripts/local-environment.mjs up",
     "miniapp:release-check": "node apps/miniapp/scripts/validate-release.mjs",
     "miniapp:task-filter-check": "node apps/miniapp/scripts/validate-task-filter-options.mjs",
-    "test": "pnpm -r --workspace-concurrency=1 --if-present test",
+    "test": "pnpm test:local && pnpm -r --workspace-concurrency=1 --if-present test",
+    "test:local": "node --test scripts/*.test.mjs",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
