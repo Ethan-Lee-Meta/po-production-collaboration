@@ -134,6 +134,7 @@ jobs:
       - name: Validate operations shell scripts
         run: |
           bash -n infra/scripts/*.sh
+          bash infra/scripts/render-nginx-config.test.sh
           systemd-analyze calendar '*-*-* 03:15:00 UTC' >/dev/null
           systemd-analyze calendar 'Sun *-*-01..07 04:30:00 UTC' >/dev/null
 

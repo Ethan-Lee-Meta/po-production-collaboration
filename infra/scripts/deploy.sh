@@ -20,6 +20,7 @@ environment_file=/etc/po-flow/compose.env
 api_environment_file=/etc/po-flow/api.env
 nginx_config_source="$release_directory/infra/nginx/po-flow.conf"
 nginx_config_target=/etc/nginx/sites-available/po-flow
+nginx_config_renderer="$release_directory/infra/scripts/render-nginx-config.sh"
 web_directory="$release_directory/apps/web/dist"
 web_verifier="$release_directory/infra/scripts/verify-web-artifacts.sh"
 release_sha=${RELEASE_SHA:-$(basename "$release_directory")}
@@ -30,7 +31,7 @@ if [[ ! "$release_sha" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
 fi
 release_sha=${release_sha,,}
 
-if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$api_environment_file" || ! -f "$nginx_config_source" || ! -f "$web_verifier" ]]; then
+if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$api_environment_file" || ! -f "$nginx_config_source" || ! -f "$nginx_config_renderer" || ! -f "$web_verifier" ]]; then
   echo "Release, Compose/API environment, or verification configuration is missing." >&2
   exit 66
 fi
@@ -44,7 +45,7 @@ load_public_origin() {
     echo "PUBLIC_ORIGIN in $api_environment_file must be an HTTPS hostname without a path or port." >&2
     return 1
   fi
-  public_host=$(printf '%s\n' "$public_origin" | sed 's#^https://##')
+  public_host=$(printf '%s\n' "$public_origin" | sed 's#^https://##' | tr '[:upper:]' '[:lower:]')
 }
 
 load_public_origin
@@ -128,28 +129,49 @@ verify_tls_certificate() {
   fi
 }
 
-install_nginx_config() {
-  local backup_file
-  local had_existing=false
-  backup_file=$(mktemp /etc/nginx/sites-available/po-flow.backup.XXXXXX)
-  if [[ -f "$nginx_config_target" ]]; then
-    cp --preserve=mode,ownership,timestamps "$nginx_config_target" "$backup_file"
-    had_existing=true
+nginx_backup_file=
+nginx_had_existing=false
+
+restore_previous_nginx_config() {
+  if [[ -z "$nginx_backup_file" ]]; then
+    return
   fi
-  install -m 0644 "$nginx_config_source" "$nginx_config_target"
+  if [[ "$nginx_had_existing" == true ]]; then
+    install -m 0644 "$nginx_backup_file" "$nginx_config_target"
+    ln -sfn "$nginx_config_target" /etc/nginx/sites-enabled/po-flow
+  else
+    rm -f "$nginx_config_target" /etc/nginx/sites-enabled/po-flow
+  fi
+}
+
+cleanup_nginx_backup() {
+  if [[ -n "$nginx_backup_file" ]]; then
+    rm -f "$nginx_backup_file"
+    nginx_backup_file=
+  fi
+}
+
+install_nginx_config() {
+  local rendered_file
+  rendered_file=$(mktemp /etc/nginx/sites-available/po-flow.rendered.XXXXXX)
+  if ! bash "$nginx_config_renderer" "$nginx_config_source" "$public_host" "$rendered_file"; then
+    rm -f "$rendered_file"
+    return 1
+  fi
+
+  nginx_backup_file=$(mktemp /etc/nginx/sites-available/po-flow.backup.XXXXXX)
+  if [[ -f "$nginx_config_target" ]]; then
+    cp --preserve=mode,ownership,timestamps "$nginx_config_target" "$nginx_backup_file"
+    nginx_had_existing=true
+  fi
+  install -m 0644 "$rendered_file" "$nginx_config_target"
+  rm -f "$rendered_file"
   ln -sfn "$nginx_config_target" /etc/nginx/sites-enabled/po-flow
   if ! nginx -t; then
-    if [[ "$had_existing" == true ]]; then
-      mv "$backup_file" "$nginx_config_target"
-    else
-      rm "$nginx_config_target"
-      rm -f /etc/nginx/sites-enabled/po-flow
-    fi
-    rm -f "$backup_file"
+    restore_previous_nginx_config
     echo "Deployment failed Nginx configuration verification." >&2
     return 1
   fi
-  rm -f "$backup_file"
   systemctl reload nginx
 }
 
@@ -183,12 +205,10 @@ rollback_deployment() {
 
   if [[ -n "$current_release" && -d "$current_release" ]]; then
     ln -sfn "$current_release" /srv/po-flow/current
-    if [[ -f "$current_release/infra/nginx/po-flow.conf" ]]; then
-      install -m 0644 "$current_release/infra/nginx/po-flow.conf" "$nginx_config_target"
-      ln -sfn "$nginx_config_target" /etc/nginx/sites-enabled/po-flow
-      nginx -t && systemctl reload nginx
-    fi
   fi
+  restore_previous_nginx_config
+  nginx -t && systemctl reload nginx
+  cleanup_nginx_backup
 
   echo "Rollback attempt completed. Database migrations are not reverted automatically." >&2
   exit "$failure_status"
@@ -288,6 +308,7 @@ for attempt in $(seq 1 30); do
     ln -sfn "$release_directory" /srv/po-flow/current
     verify_public_web
     deployment_committed=true
+    cleanup_nginx_backup
     echo "Deployment healthy"
     echo "  release:  $release_directory"
     echo "  revision: $(image_revision "$image_tag")"

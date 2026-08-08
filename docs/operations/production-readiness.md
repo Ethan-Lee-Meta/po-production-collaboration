@@ -37,7 +37,9 @@ docs/operations/deployment.md，但不能据此推断当前 main 已上线。
 
     PO_FLOW_INITIALIZE_REFERENCE_DATA=true ADMIN_PASSWORD=replace-with-a-strong-secret /srv/po-flow/releases/commit-sha/infra/scripts/deploy.sh /srv/po-flow/releases/commit-sha po-flow:commit-sha
 
-后续部署不要设置 PO_FLOW_INITIALIZE_REFERENCE_DATA。API 正常启动只执行迁移，不会覆盖管理员手工修改过的客户、模板或工作流参考数据。
+API 正常启动始终只执行迁移。后续发布只有在发布说明明确包含系统管理的角色、权限或工作流定义更新时，才应在完成备份后设置 `PO_FLOW_INITIALIZE_REFERENCE_DATA=true`。客户、文档模板和受支持的翻译词条属于管理员管理数据，同步只补缺失记录，不覆盖现有编辑；角色权限和工作流结构属于系统管理数据，可在显式同步时按版本推进。
+
+部署脚本会把已经验证的 `PUBLIC_ORIGIN` 主机名渲染进 Nginx 配置。未知 HTTP Host 和 TLS SNI 会被拒绝，HTTP 只重定向到固定正式域名。HSTS 当前不包含 `includeSubDomains`；只有完成全部子域名 HTTPS 清点后才能另行启用。
 
 部署后至少核对：
 

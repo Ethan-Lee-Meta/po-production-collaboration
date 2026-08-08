@@ -18,7 +18,11 @@ The IP-only staging endpoint uses HTTP and development-mode cookies. It must not
 
 ## Deploy after the production gate
 
-The deploy script now fails before cutover unless /etc/po-flow/api.env, /etc/po-flow/compose.env, matching TLS certificate/key, and a valid HTTPS PUBLIC_ORIGIN are present. The first deployment alone must set PO_FLOW_INITIALIZE_REFERENCE_DATA=true; later deployments must omit it.
+The deploy script fails before cutover unless `/etc/po-flow/api.env`,
+`/etc/po-flow/compose.env`, a matching TLS certificate/key, and a valid HTTPS
+`PUBLIC_ORIGIN` are present. Set `PO_FLOW_INITIALIZE_REFERENCE_DATA=true` on
+the first deployment and on a later release only when that release explicitly
+requires a system-owned role, permission, or workflow synchronization.
 
 ```bash
 PO_FLOW_INITIALIZE_REFERENCE_DATA=true ADMIN_PASSWORD=<bootstrap-secret> /srv/po-flow/releases/<commit-sha>/infra/scripts/deploy.sh /srv/po-flow/releases/<commit-sha> po-flow:<commit-sha>
@@ -32,7 +36,23 @@ API/Worker safely construct the PostgreSQL URI at runtime, so production
 passwords may contain URI-reserved characters such as `@`, `:`, `/`, `?`, `#`
 and `%` without manual encoding.
 
-The deploy script extracts `/opt/po-flow-web` from the exact application image into the release, keeps the release directory traversable by Nginx, installs the committed site configuration, validates it with `nginx -t`, and reloads Nginx only after the API and Worker checks pass. A missing web build or failed Nginx syntax check aborts deployment; the previous site configuration is restored when validation fails.
+The deploy script extracts `/opt/po-flow-web` from the exact application image
+into the release, keeps the release directory traversable by Nginx, and renders
+the committed site template with the validated `PUBLIC_ORIGIN` hostname.
+Unknown HTTP hosts and TLS server names are rejected, and HTTP redirects only
+to the fixed configured hostname. HSTS applies to the configured host without
+claiming unverified subdomains. The rendered configuration is validated with
+`nginx -t`, and Nginx reloads only after the API and Worker checks pass. A
+missing web build, unsafe hostname, or failed Nginx syntax check aborts the
+deployment and restores the previously installed site configuration.
+
+Reference-data synchronization has two ownership boundaries. Customer,
+document-template, and supported translation values are administrator-owned
+and insert-only; existing edits are preserved. Required roles, permissions,
+and workflow definitions are system-owned and may advance when a release
+explicitly requests synchronization. In production, synchronization still
+requires `CONFIRM_REFERENCE_DATA_SYNC=true` inside the guarded deployment
+command and must follow a verified backup.
 
 ## Verify
 
