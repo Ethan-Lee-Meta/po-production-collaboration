@@ -130,10 +130,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
       error.statusCode >= 400 &&
       error.statusCode < 500
     ) {
-      const clientError: Pick<
-        ProblemDetails,
-        "code" | "detail" | "title"
-      > =
+      const clientError: Pick<ProblemDetails, "code" | "detail" | "title"> =
         error.statusCode === 401
           ? {
               code: "UNAUTHORIZED",

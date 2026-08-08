@@ -59,9 +59,7 @@ export class ConfigurationError extends Error {
   }
 }
 
-function databaseUrlFromComponents(
-  data: z.infer<typeof configSchema>,
-): string {
+function databaseUrlFromComponents(data: z.infer<typeof configSchema>): string {
   const required = [
     ["DATABASE_HOST", data.DATABASE_HOST],
     ["DATABASE_PORT", data.DATABASE_PORT],
