@@ -1,5 +1,9 @@
 import { ApiError, api } from "./api.js";
 import {
+  customerRowClassName,
+  isCustomerRowActivationKey,
+} from "./admin-customer-row.js";
+import {
   buildQuery,
   escapeHtml,
   formatDate,
@@ -240,7 +244,7 @@ function customersMarkup(
   const rows = customers
     .map(
       (customer) =>
-        `<tr><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${profiles.filter(({ customerId }) => customerId === customer.id).length} 条</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td><td><button type="button" class="button button-secondary" data-edit-customer="${customer.id}">编辑</button></td></tr>`,
+        `<tr class="${customerRowClassName(customer.id, editing?.id ?? null)}" data-customer-row="${customer.id}" tabindex="0" aria-label="编辑客户 ${escapeHtml(customer.code)}"><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${profiles.filter(({ customerId }) => customerId === customer.id).length} 条</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td><td><button type="button" class="button button-secondary" data-edit-customer="${customer.id}">编辑</button></td></tr>`,
     )
     .join("");
   const editor = editing
@@ -307,6 +311,15 @@ export async function renderAdminPage({
   };
 
   const bind = (): void => {
+    const beginCustomerEdit = (customerId: string | undefined): void => {
+      if (!customerId) return;
+      editingCustomerId = customerId;
+      render();
+      root
+        .querySelector("#customer-maintenance-form")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+
     root.querySelectorAll<HTMLElement>("[data-admin-tab]").forEach((button) => {
       button.addEventListener("click", () => {
         const next = button.dataset.adminTab as AdminTab | undefined;
@@ -379,13 +392,29 @@ export async function renderAdminPage({
       .querySelectorAll<HTMLElement>("[data-edit-customer]")
       .forEach((button) => {
         button.addEventListener("click", () => {
-          editingCustomerId = button.dataset.editCustomer ?? null;
-          render();
-          root
-            .querySelector("#customer-maintenance-form")
-            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          beginCustomerEdit(button.dataset.editCustomer);
         });
       });
+
+    root.querySelectorAll<HTMLElement>("[data-customer-row]").forEach((row) => {
+      row.addEventListener("click", (event) => {
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          target.closest("button, a, input, select, textarea")
+        ) {
+          return;
+        }
+        beginCustomerEdit(row.dataset.customerRow);
+      });
+      row.addEventListener("keydown", (event) => {
+        if (event.target !== row || !isCustomerRowActivationKey(event.key)) {
+          return;
+        }
+        event.preventDefault();
+        beginCustomerEdit(row.dataset.customerRow);
+      });
+    });
 
     root
       .querySelector<HTMLElement>("[data-cancel-customer]")
