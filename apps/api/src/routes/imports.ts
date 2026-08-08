@@ -3,6 +3,7 @@ import {
   sourceFileStateSchema,
 } from "@po-flow/contracts";
 import {
+  type AsyncMutualExclusion,
   DuplicateSourceFileError,
   ImportCancelledPurchaseOrderError,
   ImportCustomerMismatchError,
@@ -48,6 +49,7 @@ interface ImportRoutesOptions {
   repository: ImportRepository;
   purchaseOrders: PurchaseOrderRepository;
   storage: SourceFileStorage;
+  styleImageMutationLock: AsyncMutualExclusion;
   workflows: WorkflowRepository;
 }
 
@@ -416,11 +418,13 @@ export async function importRoutes(
           }
           if (!workflowReady) continue;
           try {
-            const applied =
-              await options.importedStyleImages.applyToPurchaseOrder(
-                purchaseOrderId,
-                importActor,
-              );
+            const applied = await options.styleImageMutationLock.runExclusive(
+              async () =>
+                options.importedStyleImages.applyToPurchaseOrder(
+                  purchaseOrderId,
+                  importActor,
+                ),
+            );
             styleImageResults.push({
               purchaseOrderId,
               state: applied.state,

@@ -4,6 +4,7 @@ import {
   DocumentRepository,
   ImportRepository,
   JobRepository,
+  PostgresAdvisoryLock,
   StyleImageRepository,
   TranslationRepository,
 } from "@po-flow/database";
@@ -36,6 +37,10 @@ if (process.env.NODE_ENV !== "test") {
   const storage = new LocalFileStorage(config.storageRoot);
   await storage.initialize();
   const imports = new ImportRepository(database.db);
+  const styleImageMutationLock = new PostgresAdvisoryLock(
+    database.client,
+    "style-image-mutations",
+  );
   const documents = new DocumentRepository(database.db);
   const styleImages = new StyleImageRepository(database.db);
   const translations = new TranslationRepository(database.db);
@@ -59,7 +64,13 @@ if (process.env.NODE_ENV !== "test") {
   const handlers = new Map<string, JobHandler>([
     [
       "parse_source_file",
-      new ParseSourceFileHandler(imports, storage, parsers, translations),
+      new ParseSourceFileHandler(
+        imports,
+        storage,
+        parsers,
+        translations,
+        styleImageMutationLock,
+      ),
     ],
     [
       "generate_document",

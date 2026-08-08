@@ -159,6 +159,20 @@ export class TestPurchaseOrderDeletionRepository {
         from style_images
         where storage_key = ${styleImage.storageKey}
           and purchase_order_id <> ${id}
+        union all
+        select sf.id
+        from source_files sf
+        where exists (
+          select 1
+          from jsonb_array_elements(
+            case
+              when jsonb_typeof(sf.metadata -> 'styleImages') = 'array'
+                then sf.metadata -> 'styleImages'
+              else '[]'::jsonb
+            end
+          ) as candidate
+          where candidate ->> 'storageKey' = ${styleImage.storageKey}
+        )
         limit 1
       `);
       if (shared.length === 0) {

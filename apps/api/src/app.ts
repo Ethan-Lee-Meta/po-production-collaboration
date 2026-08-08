@@ -12,6 +12,7 @@ import {
   ImportedStyleImageRepository,
   ImportRepository,
   OverviewRepository,
+  PostgresAdvisoryLock,
   ProgressRepository,
   PurchaseOrderInsightsRepository,
   PurchaseOrderListPaginationRepository,
@@ -131,6 +132,10 @@ export async function buildApp(
   });
 
   if (options.databaseConnection) {
+    const styleImageMutationLock = new PostgresAdvisoryLock(
+      options.databaseConnection.client,
+      "style-image-mutations",
+    );
     const identityRepository = new IdentityRepository(
       options.databaseConnection.db,
     );
@@ -212,6 +217,7 @@ export async function buildApp(
       ),
       repository: new PurchaseOrderRepository(options.databaseConnection.db),
       storage: options.fileStorage,
+      styleImageMutationLock,
     });
     await app.register(progressRoutes, {
       prefix: "/api/v1",
@@ -245,6 +251,7 @@ export async function buildApp(
           options.databaseConnection.db,
         ),
         storage: options.fileStorage,
+        styleImageMutationLock,
         workflows: new WorkflowRepository(options.databaseConnection.db),
       });
       await app.register(styleImageRoutes, {
@@ -253,6 +260,7 @@ export async function buildApp(
         maxBytes: options.config.uploadMaxBytes,
         repository: new StyleImageRepository(options.databaseConnection.db),
         storage: options.fileStorage,
+        styleImageMutationLock,
       });
       await app.register(documentRoutes, {
         prefix: "/api/v1/documents",
