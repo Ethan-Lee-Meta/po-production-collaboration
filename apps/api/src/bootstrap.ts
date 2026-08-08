@@ -17,6 +17,38 @@ export interface ApplicationDatabasePreparationOptions {
   synchronizeReferenceData?: boolean;
 }
 
+/**
+ * Inserts missing administrator-owned records without replacing live edits.
+ * Translation synchronization also removes the obsolete style_id key type,
+ * but preserves every supported entry that already exists.
+ */
+export async function synchronizeAdministratorOwnedReferenceData(
+  database: Database,
+): Promise<void> {
+  await seedCustomers(database);
+  await seedDocumentTemplates(database);
+  await seedTranslations(database);
+}
+
+/**
+ * Advances application-owned authorization and workflow definitions. Releases
+ * that change these definitions must explicitly instruct operators to run the
+ * guarded synchronization command after a verified backup.
+ */
+export async function synchronizeSystemReferenceData(
+  database: Database,
+): Promise<void> {
+  await seedRoleMatrix(database);
+  await seedWorkflowV3(database);
+}
+
+export async function synchronizeApplicationReferenceData(
+  database: Database,
+): Promise<void> {
+  await synchronizeAdministratorOwnedReferenceData(database);
+  await synchronizeSystemReferenceData(database);
+}
+
 export async function prepareApplicationDatabase(
   database: Database,
   options: ApplicationDatabasePreparationOptions = {},
@@ -24,9 +56,5 @@ export async function prepareApplicationDatabase(
   await migrateDatabase(database);
   if (!options.synchronizeReferenceData) return;
 
-  await seedCustomers(database);
-  await seedDocumentTemplates(database);
-  await seedRoleMatrix(database);
-  await seedTranslations(database);
-  await seedWorkflowV3(database);
+  await synchronizeApplicationReferenceData(database);
 }

@@ -19,7 +19,9 @@ try {
   await prepareApplicationDatabase(connection.db, {
     synchronizeReferenceData: true,
   });
-  process.stdout.write("Reference data synchronization completed.\n");
+  process.stdout.write(
+    "Reference data synchronization completed: administrator-owned values were preserved and system-owned definitions were advanced.\n",
+  );
 } finally {
   await connection.close();
 }
