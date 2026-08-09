@@ -24,7 +24,7 @@
   font-size: 26px;
 }
 .ledger-panel header a,
-.ledger-panel header > span {
+.ledger-panel :where(header) > span {
   font-size: 12px;
 }
 .urgent-row {

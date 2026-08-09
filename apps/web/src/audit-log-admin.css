@@ -74,14 +74,14 @@
   z-index: 1;
 }
 
-.audit-log-table-wrap td > b,
-.audit-log-table-wrap td > small,
+.audit-log-table-wrap :where(td) > b,
+.audit-log-table-wrap :where(td) > small,
 .audit-log-po b,
 .audit-log-po small {
   display: block;
 }
 
-.audit-log-table-wrap td > small,
+.audit-log-table-wrap :where(td) > small,
 .audit-log-po small {
   margin-top: 4px;
   color: #718182;

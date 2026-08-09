@@ -56,7 +56,7 @@ function currentStyleImage(history) {
 }
 
 function styleImageContext(task, field) {
-  if (!task || task.stageKey !== "po_setup" || field?.type !== "image") {
+  if (task?.stageKey !== "po_setup" || field?.type !== "image") {
     return null;
   }
   let uploadBlockedReason = null;

@@ -1,7 +1,4 @@
-import type {
-  AuditLogCursor,
-  AuditLogRepository,
-} from "@po-flow/database";
+import type { AuditLogCursor, AuditLogRepository } from "@po-flow/database";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -79,12 +76,7 @@ export async function auditLogRoutes(
     async (request) => {
       const parsed = querySchema.safeParse(request.query);
       if (!parsed.success) throw invalidRequest();
-      const {
-        createdFrom,
-        createdTo,
-        cursor,
-        ...filters
-      } = parsed.data;
+      const { createdFrom, createdTo, cursor, ...filters } = parsed.data;
       const from = createdFrom ? new Date(createdFrom) : undefined;
       const to = createdTo ? new Date(createdTo) : undefined;
       if (from && to && from > to) {

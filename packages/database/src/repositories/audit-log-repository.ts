@@ -206,7 +206,9 @@ function statusConditions(filters: AuditLogFilters): SQL[] {
   return conditions;
 }
 
-function auditCursorCondition(cursor: AuditLogCursor | undefined): SQL | undefined {
+function auditCursorCondition(
+  cursor: AuditLogCursor | undefined,
+): SQL | undefined {
   if (!cursor) return undefined;
   const sameTime =
     cursor.eventSource === "status"
@@ -341,7 +343,9 @@ export class AuditLogRepository {
       stageKey: row.stageKey,
       stageLabel: stageLabels.get(row.stageKey) ?? row.stageKey,
     }));
-    const merged = [...normalizedAudit, ...normalizedStatus].sort(compareEvents);
+    const merged = [...normalizedAudit, ...normalizedStatus].sort(
+      compareEvents,
+    );
     const hasMore = merged.length > filters.limit;
     const items = merged.slice(0, filters.limit);
     const last = items.at(-1);

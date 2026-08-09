@@ -241,9 +241,11 @@ describeWithDatabase("audit log API", () => {
     });
     expect(second.statusCode).toBe(200);
     expect(
-      second.json().items.some(({ id }: { id: string }) =>
-        first.json().items.some((item: { id: string }) => item.id === id),
-      ),
+      second
+        .json()
+        .items.some(({ id }: { id: string }) =>
+          first.json().items.some((item: { id: string }) => item.id === id),
+        ),
     ).toBe(false);
 
     const invalid = await app.inject({

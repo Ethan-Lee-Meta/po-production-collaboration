@@ -21,7 +21,7 @@
   color: #173a40;
 }
 
-.style-image-panel > header > span {
+.style-image-panel > :where(header) > span {
   flex: 0 0 auto;
   padding: 5px 10px;
   border-radius: 999px;
@@ -65,8 +65,8 @@
   overflow-wrap: anywhere;
 }
 
-.style-image-current > div > p,
-.style-image-current > div > small {
+.style-image-current > :where(div) > p,
+.style-image-current > :where(div) > small {
   display: block;
   margin-top: 7px;
   color: #607374;

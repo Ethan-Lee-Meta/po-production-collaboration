@@ -176,7 +176,9 @@ describeWithDatabase("AuditLogRepository", () => {
     expect(
       new Set([...first.items, ...second.items].map(({ id }) => id)).size,
     ).toBe(first.items.length + second.items.length);
-    expect([...first.items, ...second.items].map(({ action }) => action)).toEqual(
+    expect(
+      [...first.items, ...second.items].map(({ action }) => action),
+    ).toEqual(
       expect.arrayContaining(["workflow.activated", "status.value_updated"]),
     );
   });

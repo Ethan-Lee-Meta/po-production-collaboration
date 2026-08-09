@@ -342,8 +342,8 @@ export class DocumentRepository {
           ) => {
             if (!id) return null;
             const candidate = profileById.get(id);
+            if (!candidate) return null;
             if (
-              !candidate ||
               !candidate.active ||
               candidate.kind !== kind ||
               (kind === "company"

@@ -242,7 +242,7 @@ td strong {
   margin-bottom: 3px;
 }
 
-td small {
+.translation-shell td small {
   color: #718184;
 }
 

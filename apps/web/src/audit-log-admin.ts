@@ -203,12 +203,14 @@ export function mountAuditLogAdmin({
       more.disabled = loading;
       more.textContent = loading ? "正在加载..." : "继续加载";
     }
-    root.querySelectorAll<HTMLButtonElement>("[data-audit-po]").forEach((button) => {
-      button.addEventListener("click", () => {
-        const id = button.dataset.auditPo;
-        if (id) onOpenPurchaseOrder(id);
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-audit-po]")
+      .forEach((button) => {
+        button.addEventListener("click", () => {
+          const id = button.dataset.auditPo;
+          if (id) onOpenPurchaseOrder(id);
+        });
       });
-    });
   };
 
   const load = async (append: boolean): Promise<void> => {

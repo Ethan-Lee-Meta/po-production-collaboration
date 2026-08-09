@@ -94,12 +94,27 @@ function databaseUrlFromComponents(data: z.infer<typeof configSchema>): string {
     throw new ConfigurationError(missing);
   }
 
+  const database = data.DATABASE_NAME;
+  const host = data.DATABASE_HOST;
+  const password = data.DATABASE_PASSWORD;
+  const port = data.DATABASE_PORT;
+  const username = data.DATABASE_USER;
+  if (
+    database === undefined ||
+    host === undefined ||
+    password === undefined ||
+    port === undefined ||
+    username === undefined
+  ) {
+    throw new ConfigurationError(missing);
+  }
+
   return createPostgresConnectionString({
-    database: data.DATABASE_NAME!,
-    host: data.DATABASE_HOST!,
-    password: data.DATABASE_PASSWORD!,
-    port: data.DATABASE_PORT!,
-    username: data.DATABASE_USER!,
+    database,
+    host,
+    password,
+    port,
+    username,
   });
 }
 

@@ -131,7 +131,7 @@ svg {
   font: 112px / 1 var(--serif);
   letter-spacing: 0.12em;
 }
-.login-story h1 span {
+.login-story :where(h1) span {
   display: inline-grid;
   width: 130px;
   height: 130px;
@@ -1546,7 +1546,7 @@ svg {
   color: var(--muted);
   font-size: 10px;
 }
-.upload-panel > .drop-zone {
+.upload-panel > :where(.drop-zone) {
   position: relative;
   display: grid;
   min-height: 135px;
@@ -3291,12 +3291,12 @@ svg {
     grid-template-columns: 58px 1.25fr 1.55fr 0.5fr 0.55fr 0.8fr 0.55fr 28px;
   }
   .po-table .table-row > span {
-    display: block !important;
-    grid-column: auto !important;
-    grid-row: auto !important;
+    display: block;
+    grid-column: auto;
+    grid-row: auto;
   }
   .po-table .table-row > span:nth-child(2) {
-    display: grid !important;
+    display: grid;
   }
   .node-matrix-scroll {
     margin-bottom: 0;
@@ -3318,13 +3318,14 @@ svg {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  html,
+  #app *,
+  #app *::before,
+  #app *::after {
+    scroll-behavior: auto;
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
   }
 }
 

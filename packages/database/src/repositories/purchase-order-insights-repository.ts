@@ -91,8 +91,10 @@ export class PurchaseOrderInsightsRepository {
     }));
     const versions = versionsChronological.reverse();
 
-    const { items: history } =
-      await this.auditLogs.listPurchaseOrderTimeline(purchaseOrderId, 100);
+    const { items: history } = await this.auditLogs.listPurchaseOrderTimeline(
+      purchaseOrderId,
+      100,
+    );
 
     const versionSourceFileRows = access.includeSourceFiles
       ? await this.database

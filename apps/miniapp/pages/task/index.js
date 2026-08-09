@@ -143,7 +143,9 @@ Page({
     const loadId = this.timelineLoadId;
     this.setData({ timelineLoading: true, timelineError: "" });
     try {
-      const page = await api.get(`/purchase-orders/${purchaseOrderId}/timeline`);
+      const page = await api.get(
+        `/purchase-orders/${purchaseOrderId}/timeline`,
+      );
       if (loadId !== this.timelineLoadId) return;
       this.setData({
         timeline: presentAuditTimeline(page.items),

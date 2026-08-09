@@ -131,11 +131,14 @@ describe("purchase order insights presentation", () => {
   });
 
   it("escapes server-provided text", () => {
+    const firstVersion = insights.versions[0];
+    if (!firstVersion)
+      throw new Error("Expected purchase order version fixture");
     const html = renderPurchaseOrderInsights({
       ...insights,
       versions: [
         {
-          ...insights.versions[0]!,
+          ...firstVersion,
           changeReason: '<script>alert("x")</script>',
         },
       ],

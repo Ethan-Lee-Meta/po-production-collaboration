@@ -69,7 +69,9 @@ function presentAuditTimeline(items) {
     return {
       id: item.id,
       actorLabel:
-        item.actorName || item.actorUsername || (item.actorId ? "未知人员" : "系统"),
+        item.actorName ||
+        item.actorUsername ||
+        (item.actorId ? "未知人员" : "系统"),
       contextLabel,
       detail: [item.reason, quantityDetail(item)].filter(Boolean).join(" · "),
       eventKindLabel: item.eventSource === "status" ? "节点" : "系统",
