@@ -6,11 +6,6 @@ import {
   updateDocumentSelection,
 } from "./document-selection.js";
 import {
-  progressEditReasonLabel,
-  progressScopeForRoles,
-  progressScopeNotice,
-} from "./progress-access.js";
-import {
   buildQuery,
   canAccessRoute,
   daysUntil,
@@ -25,6 +20,11 @@ import {
   routesForPermissions,
   taskPercent,
 } from "./domain.js";
+import {
+  progressEditReasonLabel,
+  progressScopeForRoles,
+  progressScopeNotice,
+} from "./progress-access.js";
 import type {
   AuthSession,
   BusinessDocumentTemplateKey,
@@ -34,9 +34,9 @@ import type {
   GenerationBatch,
   ImportReviewIssue,
   ParsedImportDraft,
+  ProgressExportFilters,
   PurchaseOrder,
   PurchaseOrderDocumentData,
-  ProgressExportFilters,
   RouteKey,
   SourceFileRecord,
   TradeProfile,
@@ -2315,6 +2315,7 @@ async function showBusinessDataModal(
               kind,
               kind === "company" ? null : customerId,
               profileDataFromForm(values),
+              "文件生成前维护主体资料",
             );
             if (kind === "company") companies = [...companies, created];
             else customerProfiles = [...customerProfiles, created];

@@ -11,6 +11,9 @@ import type {
   AuthSession,
   BusinessDocumentTemplateKey,
   Customer,
+  CustomerMasterWorkspace,
+  CustomerProfileCandidate,
+  CustomerProfileCandidateDecision,
   DocumentPreflightResult,
   DocumentTemplateKey,
   GenerationBatch,
@@ -35,6 +38,7 @@ export class ApiError extends Error {
     message: string,
     readonly code: string,
     readonly status: number,
+    readonly meta?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -72,7 +76,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (response.status === 204) return undefined as T;
   const payload = (await response.json().catch(() => null)) as
-    | { code?: string; detail?: string; message?: string }
+    | {
+        code?: string;
+        detail?: string;
+        message?: string;
+        meta?: Record<string, unknown>;
+      }
     | T
     | null;
   if (!response.ok) {
@@ -80,11 +89,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       code?: string;
       detail?: string;
       message?: string;
+      meta?: Record<string, unknown>;
     } | null;
     throw new ApiError(
       problem?.detail ?? problem?.message ?? "请求失败，请稍后重试。",
       problem?.code ?? "REQUEST_FAILED",
       response.status,
+      problem?.meta,
     );
   }
   return payload as T;
@@ -132,6 +143,53 @@ export const api = {
       reason: string;
     },
   ) => request<Customer>(`/customers/${id}`, json("PUT", body)),
+  customerWorkspace: (customerId: string) =>
+    request<CustomerMasterWorkspace>(`/customers/${customerId}/workspace`),
+  unassignedCustomerCandidates: () =>
+    request<ListResponse<CustomerProfileCandidate>>(
+      "/customer-profile-candidates/unassigned",
+    ),
+  createCustomerProfile: (
+    customerId: string,
+    body: {
+      active: boolean;
+      customerId: string;
+      data: TradeProfileData;
+      isDefault: boolean;
+      kind: Exclude<TradeProfile["kind"], "company">;
+      reason: string;
+    },
+  ) =>
+    request<TradeProfile>(
+      `/customers/${customerId}/profiles`,
+      json("POST", body),
+    ),
+  updateCustomerProfile: (
+    customerId: string,
+    profileId: string,
+    body: {
+      active: boolean;
+      data: TradeProfileData;
+      expectedVersion: number;
+      isDefault: boolean;
+      reason: string;
+    },
+  ) =>
+    request<TradeProfile>(
+      `/customers/${customerId}/profiles/${profileId}`,
+      json("PUT", body),
+    ),
+  decideCustomerCandidate: (
+    candidateId: string,
+    body: CustomerProfileCandidateDecision,
+  ) =>
+    request<{
+      candidate: CustomerProfileCandidate;
+      profile: TradeProfile | null;
+    }>(
+      `/customer-profile-candidates/${candidateId}/decision`,
+      json("POST", body),
+    ),
   missingTranslations: (query = "") =>
     request<ListResponse<MissingTranslation>>(`/translations/missing${query}`),
   specialProcessDelegate: () =>
@@ -248,20 +306,36 @@ export const api = {
     kind: TradeProfile["kind"],
     customerId: string | null,
     data: TradeProfileData,
+    reason: string,
   ) =>
     request<TradeProfile>(
       "/trade-profiles",
-      json("POST", { customerId, data, kind }),
+      json("POST", {
+        active: true,
+        customerId,
+        data,
+        isDefault: false,
+        kind,
+        reason,
+      }),
     ),
   updateTradeProfile: (
     id: string,
     data: TradeProfileData,
     expectedVersion: number,
     reason: string,
+    active: boolean,
+    isDefault: boolean,
   ) =>
     request<TradeProfile>(
       `/trade-profiles/${id}`,
-      json("PUT", { data, expectedVersion, reason }),
+      json("PUT", {
+        active,
+        data,
+        expectedVersion,
+        isDefault,
+        reason,
+      }),
     ),
   importComments: (file: File) => {
     const form = new FormData();
@@ -287,6 +361,8 @@ export const api = {
   },
 };
 
-installPurchaseOrderInsights((purchaseOrderId) =>
-  api.purchaseOrderInsights(purchaseOrderId),
-);
+if (typeof document !== "undefined") {
+  installPurchaseOrderInsights((purchaseOrderId) =>
+    api.purchaseOrderInsights(purchaseOrderId),
+  );
+}

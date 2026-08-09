@@ -1,8 +1,9 @@
-import { ApiError, api } from "./api.js";
 import {
   customerRowClassName,
   isCustomerRowActivationKey,
 } from "./admin-customer-row.js";
+import { mountCustomerWorkspace } from "./admin-customer-workspace.js";
+import { ApiError, api } from "./api.js";
 import {
   buildQuery,
   escapeHtml,
@@ -55,21 +56,10 @@ function isTestPurchaseOrder(po: PurchaseOrder): boolean {
   );
 }
 
-function customerLabel(
-  customerId: string | null,
-  customers: Customer[],
-): string {
-  if (!customerId) return "我方主体";
-  const customer = customers.find(({ id }) => id === customerId);
-  return customer
-    ? `${customer.code} · ${customer.name}`
-    : `未知客户 ${customerId.slice(0, 8)}`;
-}
-
 function profileKindLabel(kind: TradeProfile["kind"]): string {
   if (kind === "company") return "我方主体";
   if (kind === "customer") return "客户主体";
-  return "收货人";
+  return kind === "consignee" ? "收货人" : "通知方";
 }
 
 function nullable(value: FormDataEntryValue | null): string | null {
@@ -100,23 +90,12 @@ function profileDataFromForm(form: FormData): TradeProfileData {
   };
 }
 
-function profileFields(
-  customers: Customer[],
-  profile: TradeProfile | null,
-): string {
+function profileFields(profile: TradeProfile | null): string {
   const data = profile?.data;
-  const kind = profile?.kind ?? "company";
-  const customerId = profile?.customerId ?? "";
-  const customerOptions = customers
-    .map(
-      (customer) =>
-        `<option value="${customer.id}" ${customer.id === customerId ? "selected" : ""}>${escapeHtml(customer.code)} · ${escapeHtml(customer.name)}</option>`,
-    )
-    .join("");
   return `
     <div class="admin-form-grid">
-      <label><span>资料类型</span><select name="kind" ${profile ? "disabled" : ""}><option value="company" ${kind === "company" ? "selected" : ""}>我方主体</option><option value="customer" ${kind === "customer" ? "selected" : ""}>客户主体</option><option value="consignee" ${kind === "consignee" ? "selected" : ""}>收货人</option></select></label>
-      <label><span>所属客户</span><select name="customerId" ${profile ? "disabled" : ""}><option value="">不关联客户</option>${customerOptions}</select></label>
+      <label><span>资料类型</span><select name="kind" disabled><option value="company">我方主体</option></select></label>
+      <label><span>资料边界</span><input value="我方公司 / 出口方" disabled /></label>
       <label class="admin-span-2"><span>法定名称 *</span><input name="legalName" value="${escapeHtml(data?.legalName ?? "")}" required maxlength="240" /></label>
       <label><span>国家代码 *</span><input name="countryCode" value="${escapeHtml(data?.countryCode ?? "")}" minlength="2" maxlength="2" required placeholder="CN" /></label>
       <label><span>默认币种</span><input name="defaultCurrency" value="${escapeHtml(data?.defaultCurrency ?? "")}" minlength="3" maxlength="3" placeholder="USD" /></label>
@@ -175,8 +154,8 @@ function overviewMarkup(data: AdminData, customers: Customer[]): string {
       <button type="button" data-admin-tab="translations"><span>01</span><div><b>中英文对照</b><small>颜色优先、款式随后，处理客户专属和公共翻译。</small></div></button>
       <button type="button" data-admin-tab="test-pos"><span>02</span><div><b>测试 PO 管理</b><small>集中查看测试数据、关联状态并执行安全删除。</small></div></button>
       <button type="button" data-admin-tab="special-process"><span>03</span><div><b>特殊工序授权</b><small>指定日常负责人；管理员本人始终保留决定权。</small></div></button>
-      <button type="button" data-admin-tab="profiles"><span>04</span><div><b>主体资料</b><small>维护我方主体、客户主体与收货人资料。</small></div></button>
-      <button type="button" data-admin-tab="customers"><span>05</span><div><b>客户资料</b><small>查看客户代码、名称、别名、币种与启用状态。</small></div></button>
+      <button type="button" data-admin-tab="profiles"><span>04</span><div><b>我方主体资料</b><small>维护出口方公司、税号、银行账户与开票资料。</small></div></button>
+      <button type="button" data-admin-tab="customers"><span>05</span><div><b>客户资料工作台</b><small>维护开票主体、收货方、通知方、贸易默认值和来源候选。</small></div></button>
     </section>`;
 }
 
@@ -215,42 +194,43 @@ function specialProcessMarkup(data: AdminData): string {
 
 function profilesMarkup(
   data: AdminData,
-  customers: Customer[],
   editingProfileId: string | null,
 ): string {
   const editing =
     data.tradeProfiles.find(({ id }) => id === editingProfileId) ?? null;
-  const rows = data.tradeProfiles.length
-    ? data.tradeProfiles
+  const companyProfiles = data.tradeProfiles.filter(
+    ({ kind }) => kind === "company",
+  );
+  const rows = companyProfiles.length
+    ? companyProfiles
         .map(
           (profile) =>
-            `<tr><td>${profileKindLabel(profile.kind)}</td><td><b>${escapeHtml(profile.data.legalName)}</b><br /><small>${escapeHtml(customerLabel(profile.customerId, customers))}</small></td><td>${escapeHtml(profile.data.countryCode)}</td><td>${escapeHtml(profile.data.defaultCurrency ?? "—")}</td><td>${profile.active ? "启用" : "停用"}</td><td>${formatDate(profile.updatedAt)}</td><td><button type="button" class="button button-secondary" data-edit-profile="${profile.id}">编辑</button></td></tr>`,
+            `<tr><td>${profileKindLabel(profile.kind)}</td><td><b>${escapeHtml(profile.data.legalName)}</b><br /><small>我方公司 / 出口方</small></td><td>${escapeHtml(profile.data.countryCode)}</td><td>${escapeHtml(profile.data.defaultCurrency ?? "—")}</td><td>${profile.active ? "启用" : "停用"}</td><td>${formatDate(profile.updatedAt)}</td><td><button type="button" class="button button-secondary" data-edit-profile="${profile.id}">编辑</button></td></tr>`,
         )
         .join("")
     : '<tr><td colspan="7">尚未建立主体资料。</td></tr>';
   return `
     <section class="admin-split">
-      <div class="admin-panel"><header><div><p class="section-code">TRADE PROFILES</p><h2>主体资料</h2></div><button type="button" class="button button-secondary" data-new-profile>新增资料</button></header><div class="admin-table-wrap"><table><thead><tr><th>类型</th><th>名称 / 客户</th><th>国家</th><th>币种</th><th>状态</th><th>更新日期</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-      <form id="trade-profile-form" class="admin-panel admin-profile-form" data-profile-id="${editing?.id ?? ""}"><header><div><p class="section-code">${editing ? "EDIT PROFILE" : "NEW PROFILE"}</p><h2>${editing ? "编辑主体资料" : "新增主体资料"}</h2></div></header>${profileFields(customers, editing)}<label><span>修改原因</span><input name="reason" value="后台管理维护主体资料" minlength="2" required /></label><div class="admin-form-actions"><button class="button button-primary" type="submit">${editing ? "保存修改" : "新增资料"}</button>${editing ? '<button class="button button-secondary" type="button" data-new-profile>取消编辑</button>' : ""}</div></form>
+      <div class="admin-panel"><header><div><p class="section-code">COMPANY PROFILES</p><h2>我方主体资料</h2></div><button type="button" class="button button-secondary" data-new-profile>新增资料</button></header><div class="admin-table-wrap"><table><thead><tr><th>类型</th><th>法定名称</th><th>国家</th><th>币种</th><th>状态</th><th>更新日期</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      <form id="trade-profile-form" class="admin-panel admin-profile-form" data-profile-id="${editing?.id ?? ""}"><header><div><p class="section-code">${editing ? "EDIT COMPANY" : "NEW COMPANY"}</p><h2>${editing ? "编辑我方主体" : "新增我方主体"}</h2></div></header>${profileFields(editing)}<label><span>修改原因</span><input name="reason" value="后台管理维护我方主体资料" minlength="2" required /></label><div class="admin-form-actions"><button class="button button-primary" type="submit">${editing ? "保存修改" : "新增资料"}</button>${editing ? '<button class="button button-secondary" type="button" data-new-profile>取消编辑</button>' : ""}</div></form>
     </section>`;
 }
 
 function customersMarkup(
   customers: Customer[],
-  profiles: TradeProfile[],
   editingCustomerId: string | null,
 ): string {
   const editing = customers.find(({ id }) => id === editingCustomerId) ?? null;
   const rows = customers
     .map(
       (customer) =>
-        `<tr class="${customerRowClassName(customer.id, editing?.id ?? null)}" data-customer-row="${customer.id}" tabindex="0" aria-label="编辑客户 ${escapeHtml(customer.code)}"><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${profiles.filter(({ customerId }) => customerId === customer.id).length} 条</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td><td><button type="button" class="button button-secondary" data-edit-customer="${customer.id}">编辑</button></td></tr>`,
+        `<tr class="${customerRowClassName(customer.id, editing?.id ?? null)}" data-customer-row="${customer.id}" tabindex="0" aria-label="打开客户 ${escapeHtml(customer.code)} 的完整资料"><td><b>${escapeHtml(customer.code)}</b></td><td>${escapeHtml(customer.name)}</td><td>${customer.aliases.length ? customer.aliases.map(escapeHtml).join("、") : "—"}</td><td>${escapeHtml(customer.defaultCurrency ?? "—")}</td><td>${customer.profileCount ?? 0} 条</td><td><span class="admin-completeness"><i><b style="width:${customer.completeness?.score ?? 0}%"></b></i>${customer.completeness?.score ?? 0}%</span></td><td>${customer.pendingCandidateCount ? `<span class="admin-pending-count">${customer.pendingCandidateCount}</span>` : "—"}</td><td>${customer.active ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td><td><button type="button" class="button button-secondary" data-edit-customer="${customer.id}">打开资料</button></td></tr>`,
     )
     .join("");
   const editor = editing
-    ? `<form id="customer-maintenance-form" class="admin-panel admin-profile-form" data-customer-id="${editing.id}"><header><div><p class="section-code">EDIT CUSTOMER</p><h2>编辑客户资料</h2></div></header><div class="admin-form-grid"><label><span>客户代码</span><input value="${escapeHtml(editing.code)}" disabled /></label><label><span>客户名称 *</span><input name="name" value="${escapeHtml(editing.name)}" required maxlength="120" /></label><label class="admin-span-2"><span>客户别名</span><textarea name="aliases" placeholder="每行或用逗号分隔">${escapeHtml(editing.aliases.join("\n"))}</textarea></label><label><span>默认币种</span><input name="defaultCurrency" value="${escapeHtml(editing.defaultCurrency ?? "")}" minlength="3" maxlength="3" placeholder="GBP" /></label><label><span>启用状态</span><select name="active"><option value="true" ${editing.active ? "selected" : ""}>启用</option><option value="false" ${editing.active ? "" : "selected"}>停用</option></select></label></div><label><span>修改原因 *</span><input name="reason" value="后台管理维护客户资料" minlength="2" maxlength="500" required /></label><div class="admin-form-actions"><button class="button button-primary" type="submit">保存客户资料</button><button class="button button-secondary" type="button" data-cancel-customer>取消</button></div></form>`
-    : '<section class="admin-empty"><b>选择一个客户进行维护</b><span>可修改客户名称、别名、默认币种和启用状态；所有修改都会记录版本和审计。</span></section>';
-  return `<section class="admin-split"><div class="admin-panel"><header><div><p class="section-code">CUSTOMER MASTER DATA</p><h2>客户资料</h2></div><small>客户代码保持不可修改；其他资料采用版本校验并记录修改原因。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户代码</th><th>客户名称</th><th>别名</th><th>默认币种</th><th>主体资料</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>${editor}</section>`;
+    ? `<div id="customer-master-workspace" data-customer-id="${editing.id}"></div>`
+    : '<section class="admin-empty"><b>选择一个客户进入完整资料工作台</b><span>可维护开票主体、收货方、通知方、贸易设置、导入候选和修改历史。</span></section>';
+  return `<section class="admin-customer-directory"><div class="admin-panel"><header><div><p class="section-code">CUSTOMER MASTER DATA</p><h2>客户资料</h2></div><small>点击整行或“打开资料”；客户代码保持不可修改，其他变更采用版本校验并记录原因。</small></header><div class="admin-table-wrap"><table><thead><tr><th>客户代码</th><th>客户名称</th><th>别名</th><th>币种</th><th>资料</th><th>完整度</th><th>待审核</th><th>状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div></div>${editor}</section>`;
 }
 
 export async function renderAdminPage({
@@ -288,16 +268,12 @@ export async function renderAdminPage({
     } else if (activeTab === "special-process") {
       content = specialProcessMarkup(data);
     } else if (activeTab === "profiles") {
-      content = profilesMarkup(data, customers, editingProfileId);
+      content = profilesMarkup(data, editingProfileId);
     } else if (activeTab === "customers") {
-      content = customersMarkup(
-        customers,
-        data.tradeProfiles,
-        editingCustomerId,
-      );
+      content = customersMarkup(customers, editingCustomerId);
     }
     root.innerHTML = `
-      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、特殊工序权限、主体资料与客户资料。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
+      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、特殊工序权限、我方主体与完整客户资料。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
       <nav class="admin-tabs" aria-label="后台管理模块">
         ${tabButton("overview", activeTab, "管理首页")}
         ${tabButton("translations", activeTab, "中英文对照")}
@@ -316,7 +292,7 @@ export async function renderAdminPage({
       editingCustomerId = customerId;
       render();
       root
-        .querySelector("#customer-maintenance-form")
+        .querySelector("#customer-master-workspace")
         ?.scrollIntoView({ behavior: "smooth", block: "start" });
     };
 
@@ -416,53 +392,21 @@ export async function renderAdminPage({
       });
     });
 
-    root
-      .querySelector<HTMLElement>("[data-cancel-customer]")
-      ?.addEventListener("click", () => {
-        editingCustomerId = null;
-        render();
-      });
-
-    root
-      .querySelector<HTMLFormElement>("#customer-maintenance-form")
-      ?.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const form = event.currentTarget as HTMLFormElement;
-        const customer = customers.find(
-          ({ id }) => id === form.dataset.customerId,
-        );
-        if (!customer) return;
-        const values = new FormData(form);
-        const aliases = String(values.get("aliases") ?? "")
-          .split(/[\n,，;；]+/)
-          .map((value) => value.trim())
-          .filter(Boolean);
-        const currency = String(values.get("defaultCurrency") ?? "")
-          .trim()
-          .toUpperCase();
-        const submit = form.querySelector<HTMLButtonElement>(
-          "button[type=submit]",
-        );
-        if (submit) submit.disabled = true;
-        try {
-          const updated = await api.updateCustomer(customer.id, {
-            active: values.get("active") === "true",
-            aliases,
-            defaultCurrency: currency || null,
-            expectedVersion: customer.version,
-            name: String(values.get("name") ?? "").trim(),
-            reason: String(values.get("reason") ?? "").trim(),
-          });
+    const customerWorkspaceRoot = root.querySelector<HTMLElement>(
+      "#customer-master-workspace",
+    );
+    if (customerWorkspaceRoot && editingCustomerId) {
+      void mountCustomerWorkspace({
+        customerId: editingCustomerId,
+        onCustomerUpdated: (updated) => {
           const index = customers.findIndex(({ id }) => id === updated.id);
-          if (index >= 0) customers.splice(index, 1, updated);
-          editingCustomerId = null;
-          toast(`客户 ${updated.code} 的资料已更新。`);
-          render();
-        } catch (error) {
-          toast(errorMessage(error), "error");
-          if (submit) submit.disabled = false;
-        }
+          if (index < 0) return;
+          customers.splice(index, 1, { ...customers[index], ...updated });
+        },
+        root: customerWorkspaceRoot,
+        toast,
       });
+    }
 
     root
       .querySelectorAll<HTMLElement>("[data-new-profile]")
@@ -504,6 +448,8 @@ export async function renderAdminPage({
               profileDataFromForm(values),
               profile.version,
               String(values.get("reason") ?? "后台管理维护主体资料"),
+              profile.active,
+              profile.isDefault,
             );
             data.tradeProfiles = data.tradeProfiles.map((item) =>
               item.id === updated.id ? updated : item,
@@ -519,6 +465,7 @@ export async function renderAdminPage({
               kind,
               kind === "company" ? null : customerId,
               profileDataFromForm(values),
+              String(values.get("reason") ?? "后台管理维护我方主体资料"),
             );
             data.tradeProfiles = [...data.tradeProfiles, created];
             toast("主体资料已新增。");
