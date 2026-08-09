@@ -378,6 +378,15 @@ export const statusEvents = pgTable(
       .notNull(),
   },
   (table) => [
+    index("status_events_created_index").on(table.createdAt, table.id),
+    index("status_events_actor_created_index").on(
+      table.actorId,
+      table.createdAt,
+    ),
+    index("status_events_source_created_index").on(
+      table.sourceClient,
+      table.createdAt,
+    ),
     index("status_events_po_created_index").on(
       table.purchaseOrderId,
       table.createdAt,

@@ -42,6 +42,11 @@ export const auditEvents = pgTable(
       .notNull(),
   },
   (table) => [
+    index("audit_events_created_index").on(table.createdAt, table.id),
+    index("audit_events_source_created_index").on(
+      table.sourceClient,
+      table.createdAt,
+    ),
     index("audit_events_po_created_index").on(
       table.purchaseOrderId,
       table.createdAt,
