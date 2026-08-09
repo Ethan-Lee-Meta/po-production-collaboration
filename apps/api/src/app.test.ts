@@ -29,6 +29,21 @@ describe("API composition", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: "ok", version: "v1" });
     expect(response.headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.headers["cache-control"]).toBe("private, no-store");
+    expect(response.headers["x-content-type-options"]).toBe("nosniff");
+    await app.close();
+  });
+
+  it("ignores caller-supplied request IDs", async () => {
+    const app = await buildApp({ config });
+    const response = await app.inject({
+      headers: { "x-request-id": "attacker-controlled" },
+      method: "GET",
+      url: "/api/v1/health/live",
+    });
+
+    expect(response.headers["x-request-id"]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.headers["x-request-id"]).not.toBe("attacker-controlled");
     await app.close();
   });
 
@@ -108,6 +123,19 @@ describe("API composition", () => {
     expect(response.statusCode).toBe(200);
     expect(document.paths).toHaveProperty("/api/v1/health/live");
     expect(document.paths).toHaveProperty("/api/v1/health/ready");
+    await app.close();
+  });
+
+  it("does not expose OpenAPI without an authenticated backend in production", async () => {
+    const app = await buildApp({
+      config: { ...config, nodeEnv: "production" },
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/openapi.json",
+    });
+
+    expect(response.statusCode).toBe(404);
     await app.close();
   });
 });

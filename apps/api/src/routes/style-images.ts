@@ -235,7 +235,7 @@ export async function styleImageRoutes(
           options.repository,
         );
         return reply
-          .header("Cache-Control", "private, max-age=86400, immutable")
+          .header("Cache-Control", "private, no-store")
           .header("ETag", `"${image.sha256}"`)
           .header(
             "Content-Disposition",

@@ -375,6 +375,7 @@ export async function documentRoutes(
       }
       const encoded = encodeURIComponent(file.filename);
       return reply
+        .header("cache-control", "private, no-store")
         .header(
           "content-disposition",
           `attachment; filename="progress.xlsx"; filename*=UTF-8''${encoded}`,

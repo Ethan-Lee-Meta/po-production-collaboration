@@ -197,6 +197,7 @@ describeWithDatabase("document generation API", () => {
       headers: { cookie: auth.cookie },
     });
     expect(download.statusCode).toBe(200);
+    expect(download.headers["cache-control"]).toBe("private, no-store");
     expect(download.headers["content-type"]).toContain(
       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     );

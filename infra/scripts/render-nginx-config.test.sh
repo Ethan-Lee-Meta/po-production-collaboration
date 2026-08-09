@@ -26,6 +26,18 @@ if grep -Fq "includeSubDomains" "$rendered"; then
   exit 1
 fi
 
+security_header_count=$(grep -Fc 'add_header X-Content-Type-Options "nosniff" always;' "$rendered")
+if (( security_header_count != 5 )); then
+  echo "Every HTTPS response location must retain the security header set." >&2
+  exit 1
+fi
+grep -Fq 'add_header Cache-Control "no-store" always;' "$rendered"
+cache_revalidate_count=$(grep -Fc 'add_header Cache-Control "no-cache" always;' "$rendered")
+if (( cache_revalidate_count != 3 )); then
+  echo "HTML and static assets must use the expected revalidation policy." >&2
+  exit 1
+fi
+
 for unsafe_host in \
   "example.com/path" \
   "example.com:443" \

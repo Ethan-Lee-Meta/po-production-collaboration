@@ -29,7 +29,11 @@ import {
 } from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
-import Fastify, { type FastifyInstance, LogController } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  LogController,
+  type preHandlerHookHandler,
+} from "fastify";
 import { AccountService } from "./auth/account-service.js";
 import { createAuthGuards } from "./auth/guards.js";
 import { AuthService } from "./auth/service.js";
@@ -88,7 +92,6 @@ export async function buildApp(
               censor: "[REDACTED]",
             },
           },
-    requestIdHeader: "x-request-id",
     trustProxy: [
       ...(options.config.trustedProxyCidrs ?? ["loopback", "uniquelocal"]),
     ],
@@ -98,6 +101,8 @@ export async function buildApp(
   registerErrorHandlers(app);
 
   const readinessChecks = [...(options.readinessChecks ?? [])];
+  let openApiPreHandlers: preHandlerHookHandler[] | null =
+    options.config.nodeEnv === "production" ? null : [];
   if (options.databaseConnection) {
     registerDatabase(app, options.databaseConnection);
     readinessChecks.unshift(
@@ -173,6 +178,12 @@ export async function buildApp(
       sessionCookieName: cookieNames.session,
       toPublicUser: (record) => authService.toPublicUser(record),
     });
+    if (options.config.nodeEnv === "production") {
+      openApiPreHandlers = [
+        authGuards.authenticate,
+        authGuards.requirePermission("system.admin"),
+      ];
+    }
     const wechatCodeExchange =
       options.wechatMiniappCodeExchange ??
       (options.config.wechatMiniappAppId &&
@@ -301,11 +312,13 @@ export async function buildApp(
     }
   }
 
-  app.get(
-    "/api/v1/openapi.json",
-    { schema: { hide: true } },
-    async (_request, reply) => reply.send(app.swagger()),
-  );
+  if (openApiPreHandlers) {
+    app.get(
+      "/api/v1/openapi.json",
+      { preHandler: openApiPreHandlers, schema: { hide: true } },
+      async (_request, reply) => reply.send(app.swagger()),
+    );
+  }
 
   return app;
 }

@@ -301,7 +301,9 @@ describeWithDatabase("style image API", () => {
       headers: { cookie: viewerAuth.cookie },
     });
     expect(content.statusCode).toBe(200);
+    expect(content.headers["cache-control"]).toBe("private, no-store");
     expect(content.headers["content-type"]).toContain("image/png");
+    expect(content.headers["x-content-type-options"]).toBe("nosniff");
     expect(content.rawPayload).toEqual(png("first"));
 
     const operatorHistory = await app.inject({
