@@ -21,6 +21,12 @@ const configSchema = z.object({
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   TRUST_PROXY_CIDRS: z.string().trim().min(1).default("loopback,uniquelocal"),
   SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(8),
+  REMEMBERED_SESSION_TTL_DAYS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(30)
+    .default(30),
   ROLE_PREVIEW_ENABLED: z.enum(["true", "false"]).default("false"),
   WECHAT_MINIAPP_APP_ID: z.string().trim().min(1).max(64).optional(),
   WECHAT_MINIAPP_APP_SECRET: z.string().trim().min(1).max(256).optional(),
@@ -43,6 +49,7 @@ export interface AppConfig {
   sessionCookieSecure: boolean;
   trustedProxyCidrs?: readonly string[];
   sessionTtlHours: number;
+  rememberedSessionTtlDays?: number;
   rolePreviewEnabled: boolean;
   wechatMiniappAppId?: string;
   wechatMiniappAppSecret?: string;
@@ -129,6 +136,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     publicOrigin: parsed.data.PUBLIC_ORIGIN,
     sessionCookieSecure,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,
+    rememberedSessionTtlDays: parsed.data.REMEMBERED_SESSION_TTL_DAYS,
     trustedProxyCidrs,
     rolePreviewEnabled:
       parsed.data.NODE_ENV === "development" &&

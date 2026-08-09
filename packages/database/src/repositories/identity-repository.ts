@@ -16,6 +16,7 @@ export interface IdentityUserRecord {
   username: string;
   displayName: string;
   passwordHash: string;
+  mustChangePassword: boolean;
   state: "active" | "disabled";
 }
 
@@ -24,6 +25,7 @@ export interface SessionIdentityRecord {
   userId: string;
   username: string;
   displayName: string;
+  mustChangePassword: boolean;
   csrfTokenHash: string;
   expiresAt: Date;
   roleKeys: string[];
@@ -58,6 +60,7 @@ export class IdentityRepository {
         username: users.username,
         displayName: users.displayName,
         passwordHash: users.passwordHash,
+        mustChangePassword: users.mustChangePassword,
         state: users.state,
       })
       .from(users)
@@ -74,6 +77,7 @@ export class IdentityRepository {
         username: users.username,
         displayName: users.displayName,
         passwordHash: users.passwordHash,
+        mustChangePassword: users.mustChangePassword,
         state: users.state,
       })
       .from(users)
@@ -124,6 +128,7 @@ export class IdentityRepository {
     tokenHash: string;
     csrfTokenHash: string;
     expiresAt: Date;
+    kind?: "standard" | "remembered";
   }): Promise<{ id: string; expiresAt: Date }> {
     const [session] = await this.database
       .insert(sessions)
@@ -147,6 +152,7 @@ export class IdentityRepository {
         userId: users.id,
         username: users.username,
         displayName: users.displayName,
+        mustChangePassword: users.mustChangePassword,
         csrfTokenHash: sessions.csrfTokenHash,
         expiresAt: sessions.expiresAt,
       })
@@ -193,6 +199,13 @@ export class IdentityRepository {
       .update(sessions)
       .set({ revokedAt: now })
       .where(and(eq(sessions.id, sessionId), isNull(sessions.revokedAt)));
+  }
+
+  async revokeAllSessions(userId: string, now = new Date()): Promise<void> {
+    await this.database
+      .update(sessions)
+      .set({ revokedAt: now })
+      .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
   }
 
   async recordAuthEvent(input: {

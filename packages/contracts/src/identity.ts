@@ -33,6 +33,7 @@ export type RoleKey = z.infer<typeof roleKeySchema>;
 export const loginRequestSchema = z.object({
   username: z.string().trim().min(1).max(100),
   password: z.string().min(1).max(128),
+  rememberMe: z.boolean().default(false),
 });
 
 export type LoginRequest = z.infer<typeof loginRequestSchema>;
@@ -41,6 +42,7 @@ export const authenticatedUserSchema = z.object({
   id: z.uuid(),
   username: z.string(),
   displayName: z.string(),
+  mustChangePassword: z.boolean(),
   roles: z.array(roleKeySchema),
   permissions: z.array(permissionSchema),
 });

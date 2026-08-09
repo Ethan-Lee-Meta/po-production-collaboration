@@ -22,6 +22,7 @@ describe("loadConfig", () => {
       sessionCookieSecure: false,
       trustedProxyCidrs: ["loopback", "uniquelocal"],
       sessionTtlHours: 8,
+      rememberedSessionTtlDays: 30,
       uploadMaxBytes: 25 * 1_024 * 1_024,
     });
   });

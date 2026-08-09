@@ -12,6 +12,7 @@ import {
   IdentityRepository,
   ImportedStyleImageRepository,
   ImportRepository,
+  LoginThrottleRepository,
   OverviewRepository,
   PostgresAdvisoryLock,
   ProgressRepository,
@@ -152,6 +153,16 @@ export async function buildApp(
     const authService = new AuthService(
       identityRepository,
       options.config.sessionTtlHours,
+      {
+        loginThrottle: new LoginThrottleRepository(
+          options.databaseConnection.db,
+        ),
+        ...(options.config.rememberedSessionTtlDays
+          ? {
+              rememberedSessionTtlDays: options.config.rememberedSessionTtlDays,
+            }
+          : {}),
+      },
     );
     const cookieNames = authCookieNames(options.config.sessionCookieSecure);
     const authGuards = createAuthGuards({

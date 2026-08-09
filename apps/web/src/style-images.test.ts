@@ -1,18 +1,17 @@
 import { describe, expect, it } from "vitest";
-
+import {
+  currentStyleImage,
+  formatStyleImageBytes,
+  STYLE_IMAGE_MAX_BYTES,
+  type StyleImageHistory,
+  styleImageContext,
+  validateStyleImageFile,
+} from "./style-images.js";
 import type {
   AuthSession,
   PurchaseOrderProgress,
   WorkflowTaskDetail,
 } from "./types.js";
-import {
-  currentStyleImage,
-  formatStyleImageBytes,
-  STYLE_IMAGE_MAX_BYTES,
-  styleImageContext,
-  validateStyleImageFile,
-  type StyleImageHistory,
-} from "./style-images.js";
 
 function session(options: {
   id?: string;
@@ -24,6 +23,7 @@ function session(options: {
     user: {
       displayName: "测试人员",
       id: options.id ?? "user-1",
+      mustChangePassword: false,
       permissions: options.permissions ?? ["progress.read", "progress.write"],
       roles: options.roles ?? [],
       username: "tester",

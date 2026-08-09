@@ -62,7 +62,7 @@ describeWithDatabase("authentication API", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "audit_events" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "audit_events", "login_throttle_buckets" CASCADE',
     );
     await seedRoleMatrix(connection.db);
   });
@@ -129,6 +129,71 @@ describeWithDatabase("authentication API", () => {
     });
     expect(sessionResponse.statusCode).toBe(200);
     expect(sessionResponse.json().user.username).toBe("admin");
+  });
+
+  it("uses an eight-hour standard session when rememberMe is omitted", async () => {
+    await createUser();
+    const before = Date.now();
+    const response = await login("127.0.0.18");
+    const [session] = await connection.db.select().from(schema.sessions);
+
+    expect(response.statusCode).toBe(200);
+    expect(session?.kind).toBe("standard");
+    expect(session?.expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + 8 * 60 * 60 * 1_000,
+    );
+    expect(session?.expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 8 * 60 * 60 * 1_000,
+    );
+  });
+
+  it("creates a thirty-day remembered web session with persistent cookies", async () => {
+    await createUser();
+    const before = Date.now();
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "127.0.0.19",
+      payload: {
+        username: "admin",
+        password: "correct-password",
+        rememberMe: true,
+      },
+    });
+    const [session] = await connection.db.select().from(schema.sessions);
+
+    expect(response.statusCode).toBe(200);
+    expect(session?.kind).toBe("remembered");
+    expect(session?.expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + 30 * 24 * 60 * 60 * 1_000,
+    );
+    expect(session?.expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 30 * 24 * 60 * 60 * 1_000,
+    );
+    const setCookie = response.headers["set-cookie"];
+    expect(JSON.stringify(setCookie)).toMatch(/Max-Age=(259199[89]|2592000)/);
+  });
+
+  it("persists username throttling across requests from different IPs", async () => {
+    await createUser();
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const failed = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        remoteAddress: `198.51.100.${attempt + 1}`,
+        payload: { username: "admin", password: "wrong-password" },
+      });
+      expect(failed.statusCode).toBe(401);
+    }
+
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "198.51.100.100",
+      payload: { username: "admin", password: "correct-password" },
+    });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json()).toMatchObject({ code: "RATE_LIMITED" });
   });
 
   it("uses the same generic rejection for invalid and disabled accounts", async () => {
