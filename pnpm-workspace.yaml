@@ -30,5 +30,6 @@ catalog:
   zod: ^4.4.3
   archiver: 8.0.0
   '@types/archiver': 8.0.0
+  '@playwright/test': ^1.62.1
 
 catalogMode: strict

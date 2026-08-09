@@ -20,11 +20,13 @@
     "miniapp:task-filter-check": "node apps/miniapp/scripts/validate-task-filter-options.mjs",
     "security:audit": "node scripts/security-audit.mjs --prod",
     "security:audit:all": "node scripts/security-audit.mjs",
+    "test:e2e": "playwright test",
     "test": "pnpm test:local && pnpm -r --workspace-concurrency=1 --if-present test",
     "test:local": "node --test scripts/*.test.mjs",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
+    "@playwright/test": "catalog:",
     "@biomejs/biome": "catalog:",
     "@types/node": "catalog:",
     "tsx": "catalog:",

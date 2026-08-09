@@ -43,16 +43,17 @@ export function shouldProxyApi(requestPath) {
 }
 
 function proxyApi(request, response) {
+  const apiPort = Number(process.env.API_PORT ?? 8080);
   const upstream = http.request(
     {
       host: "127.0.0.1",
-      port: 8080,
+      port: apiPort,
       method: request.method,
       path: request.url,
       headers: {
         ...request.headers,
-        host: "127.0.0.1:8080",
-        "x-forwarded-host": "127.0.0.1:4173",
+        host: `127.0.0.1:${apiPort}`,
+        "x-forwarded-host": `127.0.0.1:${process.env.WEB_PORT ?? "4173"}`,
         "x-forwarded-proto": "http",
       },
     },
@@ -130,11 +131,14 @@ export function createLocalWebServer() {
 
 async function main() {
   const server = createLocalWebServer();
+  const webPort = Number(process.env.WEB_PORT ?? 4173);
   const shutdown = () => server.close(() => process.exit(0));
   process.once("SIGINT", shutdown);
   process.once("SIGTERM", shutdown);
-  server.listen(4173, "127.0.0.1", () => {
-    process.stdout.write("Local web server listening on http://127.0.0.1:4173\n");
+  server.listen(webPort, "127.0.0.1", () => {
+    process.stdout.write(
+      `Local web server listening on http://127.0.0.1:${webPort}\n`,
+    );
   });
 }
 

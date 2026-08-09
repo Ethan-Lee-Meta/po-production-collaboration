@@ -20,6 +20,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64]
     timeout-minutes: 25
     env:
+      E2E_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow_e2e
       TEST_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow
     steps:
       - name: Check out repository
@@ -98,6 +99,7 @@ jobs:
             docker logs "$db_container" >&2
             exit 1
           fi
+          docker exec "$db_container" createdb -U po_flow po_flow_e2e
 
       - name: Enable repository pnpm
         run: |
@@ -205,6 +207,12 @@ jobs:
 
       - name: Verify workspace
         run: pnpm check
+
+      - name: Install pinned Playwright Chromium
+        run: pnpm exec playwright install chromium
+
+      - name: Run isolated browser workflows
+        run: pnpm test:e2e
 
       - name: Stop verification PostgreSQL
         if: always()

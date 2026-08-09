@@ -10,6 +10,7 @@
     "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist coverage",
     "dev": "NODE_OPTIONS=--conditions=development tsx watch src/server.ts",
+    "e2e:reset": "NODE_OPTIONS=--conditions=development tsx src/cli/reset-e2e-database.ts",
     "start": "node dist/server.js",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit"
