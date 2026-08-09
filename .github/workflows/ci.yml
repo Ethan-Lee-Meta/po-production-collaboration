@@ -15,10 +15,9 @@ permissions:
 
 jobs:
   verify:
-    # Fork pull requests stay blocked, even though the disposable hosted runner
-    # does not retain repository state between jobs.
+    # Persistent self-hosted runners must never execute code from a fork.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, macOS, ARM64, po-flow-mac]
     timeout-minutes: 25
     env:
       E2E_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow_e2e
@@ -34,14 +33,19 @@ jobs:
         with:
           node-version: 22
 
-      - name: Validate hosted toolchain
+      - name: Add Mac toolchain paths
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+
+      - name: Validate self-hosted Mac toolchain
         run: |
           set -Eeuo pipefail
           echo "Runner: $RUNNER_NAME"
           echo "OS: $RUNNER_OS"
           echo "Arch: $RUNNER_ARCH"
-          test "$RUNNER_OS" = "Linux"
-          test "$RUNNER_ARCH" = "X64"
+          test "$RUNNER_OS" = "macOS"
+          test "$RUNNER_ARCH" = "ARM64"
           node --version
           docker --version
           pwsh --version
@@ -149,8 +153,12 @@ jobs:
         run: |
           bash -n infra/scripts/*.sh
           bash infra/scripts/render-nginx-config.test.sh
-          systemd-analyze calendar '*-*-* 03:15:00 UTC' >/dev/null
-          systemd-analyze calendar 'Sun *-*-01..07 04:30:00 UTC' >/dev/null
+          if command -v systemd-analyze >/dev/null 2>&1; then
+            systemd-analyze calendar '*-*-* 03:15:00 UTC' >/dev/null
+            systemd-analyze calendar 'Sun *-*-01..07 04:30:00 UTC' >/dev/null
+          else
+            echo "Skipping Linux-only systemd calendar parsing on $RUNNER_OS"
+          fi
 
       - name: Validate PowerShell scripts
         shell: pwsh
@@ -228,7 +236,7 @@ jobs:
     needs: verify
     # Keep the image build within the same trusted-runner boundary as verification.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, macOS, ARM64, po-flow-mac]
     timeout-minutes: 35
     steps:
       - name: Check out repository
@@ -236,11 +244,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Add Mac toolchain paths
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+
       - name: Build clean production image
         run: |
           set -Eeuo pipefail
-          test "$RUNNER_OS" = "Linux"
-          test "$RUNNER_ARCH" = "X64"
+          test "$RUNNER_OS" = "macOS"
+          test "$RUNNER_ARCH" = "ARM64"
           docker build \
             --network=host \
             --build-arg APP_COMMIT_SHA="$GITHUB_SHA" \
