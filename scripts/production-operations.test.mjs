@@ -130,3 +130,19 @@ test("deployment gates run in fail-closed order", async () => {
   assert.match(deployment, /Rollback refused.*Maintenance remains enabled/);
   assert.match(deployment, /Database migrations were retained/);
 });
+
+test("production environment preparation separates empty initialization from backed-up adoption", async () => {
+  const preparation = await readFile(
+    `${repositoryRoot}/infra/scripts/prepare-environment.sh`,
+    "utf8",
+  );
+  assert.match(preparation, /initialize\|adopt/);
+  assert.match(preparation, /CONFIRM_EXISTING_ENVIRONMENT_BACKUP/);
+  assert.match(preparation, /initialize-environment\.js/);
+  assert.match(preparation, /adopt-environment\.js/);
+  assert.match(preparation, /verify-environment\.js/);
+  assert.match(preparation, /image revision does not match/);
+  assert.match(preparation, /raw database components/);
+  assert.doesNotMatch(preparation, /reference-data:sync/);
+  assert.doesNotMatch(preparation, /admin:create/);
+});
