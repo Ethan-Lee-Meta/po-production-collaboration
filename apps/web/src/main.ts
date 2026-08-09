@@ -1,6 +1,7 @@
 import { mountPasswordChange } from "./account-security.js";
 import { renderAdminPage } from "./admin-page.js";
 import { ApiError, api } from "./api.js";
+import { bootstrapApplication } from "./bootstrap.js";
 import {
   documentSelectionPage,
   selectAllDocumentResults,
@@ -8,7 +9,6 @@ import {
 } from "./document-selection.js";
 import {
   buildQuery,
-  canAccessRoute,
   daysUntil,
   escapeHtml,
   formatDate,
@@ -16,7 +16,6 @@ import {
   formatQuantity,
   poStateLabel,
   progressStateLabel,
-  routeFromHash,
   routes,
   routesForPermissions,
   taskPercent,
@@ -26,6 +25,12 @@ import {
   progressScopeForRoles,
   progressScopeNotice,
 } from "./progress-access.js";
+import { resolveSessionRoute } from "./router.js";
+import {
+  closeSession,
+  createPasswordSession,
+  restoreSession,
+} from "./session-controller.js";
 import type {
   AuthSession,
   BusinessDocumentTemplateKey,
@@ -63,7 +68,7 @@ const state: {
 } = {
   session: null,
   customers: [],
-  route: routeFromHash(window.location.hash),
+  route: "overview",
   tasks: [],
   purchaseOrders: [],
   progressFilters: { bucket: "all" },
@@ -129,7 +134,7 @@ function icon(name: RouteKey): string {
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
 }
 
-function renderLogin(message = ""): void {
+function renderLogin(message = "", showRetry = false): void {
   document.title = "登录 · 建意";
   appRoot.innerHTML = `
     <main class="login-screen">
@@ -151,8 +156,10 @@ function renderLogin(message = ""): void {
           <label><span>账号</span><input name="username" autocomplete="username" required maxlength="100" autofocus /></label>
           <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
           <label class="login-remember"><input name="rememberMe" type="checkbox" /><span>记住此设备 30 天</span></label>
+          <small class="login-remember-note">仅建议在本人使用的 Mac 上勾选；公共或共用电脑请保持关闭。</small>
           <p class="form-error" role="alert">${escapeHtml(message)}</p>
           <button class="button button-primary login-button" type="submit">登录系统 <span>→</span></button>
+          ${showRetry ? '<button class="button button-secondary" data-action="retry-start" type="button">重试连接</button>' : ""}
           <small>账号权限决定可见客户、PO 与可更新节点。</small>
         </form>
       </section>
@@ -171,16 +178,19 @@ function renderLogin(message = ""): void {
         button.textContent = "正在验证...";
       }
       try {
-        state.session = await api.login(
-          String(data.get("username") ?? ""),
-          String(data.get("password") ?? ""),
-          data.get("rememberMe") === "on",
-        );
+        state.session = await createPasswordSession(api.login, {
+          password: String(data.get("password") ?? ""),
+          rememberMe: data.get("rememberMe") === "on",
+          username: String(data.get("username") ?? ""),
+        });
         await continueAfterAuthentication();
       } catch (error) {
         renderLogin(errorMessage(error));
       }
     });
+  document
+    .querySelector("[data-action=retry-start]")
+    ?.addEventListener("click", () => void start());
 }
 
 async function loadCustomers(): Promise<void> {
@@ -257,7 +267,7 @@ function bindGlobalActions(): void {
     .forEach((button) => {
       button.addEventListener("click", async () => {
         try {
-          await api.logout();
+          await closeSession(api.logout);
         } finally {
           state.session = null;
           renderLogin();
@@ -2471,11 +2481,12 @@ async function prepareSelectedDocument(
 }
 
 async function renderRoute(): Promise<void> {
-  if (!state.session) {
+  const decision = resolveSessionRoute(state.session, window.location.hash);
+  if (decision.kind === "login") {
     renderLogin();
     return;
   }
-  if (state.session.user.mustChangePassword) {
+  if (decision.kind === "password-change") {
     mountPasswordChange({
       forced: true,
       onSuccess: () => {
@@ -2486,12 +2497,13 @@ async function renderRoute(): Promise<void> {
     });
     return;
   }
-  const requestedRoute = routeFromHash(window.location.hash);
-  state.route = canAccessRoute(requestedRoute, state.session.user.permissions)
-    ? requestedRoute
-    : "overview";
-  if (state.route !== requestedRoute)
-    window.history.replaceState(null, "", "#overview");
+  const activeSession = state.session;
+  if (!activeSession) {
+    renderLogin();
+    return;
+  }
+  state.route = decision.route;
+  if (decision.redirected) window.history.replaceState(null, "", "#overview");
   updateActiveNavigation();
   document.title = `${routes.find((route) => route.key === state.route)?.label ?? "建意"} · 建意`;
   try {
@@ -2515,7 +2527,7 @@ async function renderRoute(): Promise<void> {
         await renderAdminPage({
           customers: state.customers,
           root: workspace(),
-          session: state.session,
+          session: activeSession,
           toast,
         });
         break;
@@ -2536,18 +2548,22 @@ async function continueAfterAuthentication(): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  try {
-    state.session = await api.session();
+  const restored = await restoreSession(
+    api.session,
+    (error) => error instanceof ApiError && error.status === 401,
+  );
+  if (restored.kind === "authenticated") {
+    state.session = restored.session;
     await continueAfterAuthentication();
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) renderLogin();
-    else renderLogin(errorMessage(error));
+    return;
   }
+  if (restored.kind === "unauthenticated") renderLogin();
+  else renderLogin(errorMessage(restored.error), true);
 }
 
-window.addEventListener("hashchange", () => void renderRoute());
-window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeModal();
+bootstrapApplication({
+  onEscape: closeModal,
+  onHashChange: renderRoute,
+  start,
+  window,
 });
-
-void start();

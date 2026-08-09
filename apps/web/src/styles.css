@@ -254,6 +254,10 @@ svg {
 .login-form .login-remember span {
   margin: 0;
 }
+.login-form .login-remember-note {
+  margin-top: -10px;
+  font-size: 12px;
+}
 .login-form .form-error {
   min-height: 21px;
   margin: 12px 0 0;
