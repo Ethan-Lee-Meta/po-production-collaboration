@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import type {
   TranslationEntryInput,
   TranslationKind,
@@ -9,6 +11,7 @@ import {
   missingTranslations,
   translationEntries,
 } from "../schema/translations.js";
+import { OperationsRepository } from "./operations-repository.js";
 
 export class TranslationScopeError extends Error {}
 export class TranslationEntryNotFoundError extends Error {}
@@ -31,6 +34,44 @@ function normalizedCustomerCode(
 function translationScope(customerCode: string | null | undefined): string {
   const customer = normalizedCustomerCode(customerCode);
   return customer ? `customer:${customer}` : "global";
+}
+
+export function translationReferenceKey(input: {
+  kind: string;
+  scope: string;
+  sourceNormalized: string;
+}): string {
+  return createHash("sha256")
+    .update(`${input.kind}\0${input.scope}\0${input.sourceNormalized}`)
+    .digest("hex");
+}
+
+const TRANSLATION_OWNED_FIELDS = [
+  "active",
+  "confidence",
+  "customerCode",
+  "notes",
+  "sourceText",
+  "targetText",
+] as const;
+
+async function markTranslationAdministratorOwned(
+  database: Database,
+  record: Pick<
+    typeof translationEntries.$inferSelect,
+    "kind" | "scope" | "sourceNormalized"
+  >,
+): Promise<void> {
+  const ownership = new OperationsRepository(database);
+  const recordKey = translationReferenceKey(record);
+  for (const fieldName of TRANSLATION_OWNED_FIELDS) {
+    await ownership.setReferenceFieldOwnership({
+      fieldName,
+      owner: "administrator",
+      recordKey,
+      recordType: "translation",
+    });
+  }
 }
 
 function postgresErrorCode(error: unknown): string | undefined {
@@ -176,6 +217,7 @@ export class TranslationRepository {
       })
       .returning();
     if (!record) throw new Error("Translation upsert did not return a record");
+    await markTranslationAdministratorOwned(this.database, record);
     const resolvedMissingConditions = [
       eq(missingTranslations.kind, input.kind),
       eq(missingTranslations.sourceNormalized, sourceNormalized),
@@ -218,6 +260,7 @@ export class TranslationRepository {
       throw error;
     }
     if (!record) throw new TranslationEntryNotFoundError();
+    await markTranslationAdministratorOwned(this.database, record);
     const resolvedMissingConditions = [
       eq(missingTranslations.kind, input.kind),
       eq(missingTranslations.sourceNormalized, sourceNormalized),
@@ -232,11 +275,29 @@ export class TranslationRepository {
   }
 
   async remove(id: string): Promise<void> {
-    const [record] = await this.database
-      .delete(translationEntries)
-      .where(eq(translationEntries.id, id))
-      .returning({ id: translationEntries.id });
-    if (!record) throw new TranslationEntryNotFoundError();
+    await this.database.transaction(async (transaction) => {
+      const [current] = await transaction
+        .select({
+          id: translationEntries.id,
+          kind: translationEntries.kind,
+          scope: translationEntries.scope,
+          sourceNormalized: translationEntries.sourceNormalized,
+        })
+        .from(translationEntries)
+        .where(eq(translationEntries.id, id))
+        .for("update")
+        .limit(1);
+      if (!current) throw new TranslationEntryNotFoundError();
+      await transaction
+        .delete(translationEntries)
+        .where(eq(translationEntries.id, id));
+      await new OperationsRepository(transaction).setReferenceFieldOwnership({
+        fieldName: "__record__",
+        owner: "administrator",
+        recordKey: translationReferenceKey(current),
+        recordType: "translation",
+      });
+    });
   }
 
   private async lookup(

@@ -279,20 +279,6 @@ extract_web_client
 
 trap 'rollback_deployment "$?"' ERR
 docker compose --env-file "$environment_file" -f "$compose_file" up -d --wait postgres clamav
-case "${PO_FLOW_INITIALIZE_REFERENCE_DATA:-false}" in
-  true)
-    docker compose --env-file "$environment_file" -f "$compose_file" run --rm -e CONFIRM_REFERENCE_DATA_SYNC=true api node dist/cli/sync-reference-data.js
-    ;;
-  false|"") ;;
-  *)
-    echo "PO_FLOW_INITIALIZE_REFERENCE_DATA must be true or false." >&2
-    false
-    ;;
-esac
-if [[ -n "${ADMIN_PASSWORD:-}" ]]; then
-  docker compose --env-file "$environment_file" -f "$compose_file" run --rm \
-    -e ADMIN_PASSWORD api node dist/cli/create-admin.js
-fi
 docker compose --env-file "$environment_file" -f "$compose_file" up -d api
 
 for attempt in $(seq 1 30); do

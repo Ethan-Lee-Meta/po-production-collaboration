@@ -12,11 +12,6 @@ import { readEnvironmentIdentity } from "@po-flow/operations";
 import { seedRoleMatrix } from "./auth/role-matrix.js";
 
 export interface ApplicationDatabasePreparationOptions {
-  /**
-   * Reference data is intentionally opt-in. Starting the API must never
-   * replace values that administrators have edited in a live database.
-   */
-  synchronizeReferenceData?: boolean;
   environment?: string;
   storageRoot?: string;
 }
@@ -70,7 +65,4 @@ export async function prepareApplicationDatabase(
       instanceId: storageIdentity.instanceId,
     });
   }
-  if (!options.synchronizeReferenceData) return;
-
-  await synchronizeApplicationReferenceData(database);
 }

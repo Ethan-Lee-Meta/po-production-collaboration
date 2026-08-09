@@ -70,6 +70,7 @@ async function waitForReady(children, url) {
 async function main() {
   const databaseUrl = validateE2eDatabaseUrl(process.env.E2E_DATABASE_URL);
   const storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-e2e-storage-"));
+  const controlRoot = await mkdtemp(path.join(tmpdir(), "po-flow-e2e-control-"));
   const apiPort = process.env.E2E_API_PORT ?? "18080";
   const webPort = process.env.E2E_WEB_PORT ?? "14173";
   const env = {
@@ -79,13 +80,16 @@ async function main() {
     ADMIN_USERNAME: "admin",
     API_PORT: apiPort,
     CONFIRM_E2E_DATABASE_RESET: "true",
+    CONTROL_ROOT: controlRoot,
     DATABASE_URL: databaseUrl,
     E2E_DATABASE_URL: databaseUrl,
     FILE_SCAN_MODE: "structure-only",
     HOST: "127.0.0.1",
     LOG_LEVEL: "warn",
+    MIGRATION_MODE: "verify",
     NODE_ENV: "development",
     PORT: apiPort,
+    PO_FLOW_ENVIRONMENT: "e2e",
     PUBLIC_ORIGIN: `http://127.0.0.1:${webPort}`,
     ROLE_PREVIEW_ENABLED: "false",
     SESSION_COOKIE_SECURE: "false",
@@ -98,7 +102,32 @@ async function main() {
   const children = [];
   try {
     await run(["--filter", "@po-flow/api", "e2e:reset"], env);
-    await run(["--filter", "@po-flow/api", "reference-data:sync"], env);
+    await run(
+      [
+        "--filter",
+        "@po-flow/api",
+        "environment:adopt",
+        "--confirm-adopt",
+        "--operator",
+        "e2e-reset",
+        "--reason",
+        "Adopt the explicitly reset isolated E2E database and storage.",
+      ],
+      env,
+    );
+    await run(
+      [
+        "--filter",
+        "@po-flow/api",
+        "reference-data:sync",
+        "--apply",
+        "--operator",
+        "e2e-reset",
+        "--reason",
+        "Initialize deterministic reference data for isolated E2E tests.",
+      ],
+      env,
+    );
     await run(["--filter", "@po-flow/api", "admin:create"], env);
     await run(
       ["--filter", "@po-flow/api", "exec", "tsx", "src/cli/create-workflow-users.ts"],
@@ -124,7 +153,10 @@ async function main() {
     });
   } finally {
     await terminateChildren(children);
-    await rm(storageRoot, { force: true, recursive: true });
+    await Promise.all([
+      rm(storageRoot, { force: true, recursive: true }),
+      rm(controlRoot, { force: true, recursive: true }),
+    ]);
   }
 }
 

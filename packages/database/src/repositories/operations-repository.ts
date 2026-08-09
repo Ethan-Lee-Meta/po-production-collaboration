@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
@@ -18,6 +20,24 @@ import { styleImages } from "../schema/style-images.js";
 
 const ENVIRONMENT_KEY = "primary";
 const SAFE_TABLE_NAME = /^[a-z][a-z0-9_]*$/;
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value)
+      .filter(([, child]) => child !== undefined)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, child]) => `${JSON.stringify(key)}:${canonicalJson(child)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+export function referenceValueHash(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
 
 export type ReferenceFieldOwner = "administrator" | "seed";
 
@@ -255,6 +275,42 @@ export class OperationsRepository {
         ),
       )
       .orderBy(referenceFieldOwnership.fieldName);
+    return records.map((record) => ({
+      ...record,
+      owner: record.owner as ReferenceFieldOwner,
+    }));
+  }
+
+  async listReferenceFieldOwnershipByType(recordType: string): Promise<
+    ReadonlyArray<{
+      fieldName: string;
+      owner: ReferenceFieldOwner;
+      recordKey: string;
+      seedValueHash: string | null;
+      updatedAt: Date;
+      updatedBy: string | null;
+    }>
+  > {
+    if (recordType.length < 1 || recordType.length > 80) {
+      throw new RangeError(
+        "Reference record type must be between 1 and 80 characters.",
+      );
+    }
+    const records = await this.database
+      .select({
+        fieldName: referenceFieldOwnership.fieldName,
+        owner: referenceFieldOwnership.owner,
+        recordKey: referenceFieldOwnership.recordKey,
+        seedValueHash: referenceFieldOwnership.seedValueHash,
+        updatedAt: referenceFieldOwnership.updatedAt,
+        updatedBy: referenceFieldOwnership.updatedBy,
+      })
+      .from(referenceFieldOwnership)
+      .where(eq(referenceFieldOwnership.recordType, recordType))
+      .orderBy(
+        referenceFieldOwnership.recordKey,
+        referenceFieldOwnership.fieldName,
+      );
     return records.map((record) => ({
       ...record,
       owner: record.owner as ReferenceFieldOwner,

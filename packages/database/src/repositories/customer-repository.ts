@@ -7,6 +7,10 @@ import { auditEvents } from "../schema/audit.js";
 import { tradeProfiles } from "../schema/business-documents.js";
 import { customerProfileCandidates } from "../schema/customer-profile-candidates.js";
 import { customers } from "../schema/customers.js";
+import {
+  OperationsRepository,
+  referenceValueHash,
+} from "./operations-repository.js";
 
 const customerSelection = {
   id: customers.id,
@@ -123,6 +127,23 @@ export class CustomerRepository {
         requestId: actor.requestId,
         sourceClient: actor.sourceClient,
       });
+
+      const ownership = new OperationsRepository(transaction);
+      for (const [fieldName, previous, next] of [
+        ["name", current.name, updated.name],
+        ["aliases", current.aliases, updated.aliases],
+        ["defaultCurrency", current.defaultCurrency, updated.defaultCurrency],
+        ["active", current.active, updated.active],
+      ] as const) {
+        if (referenceValueHash(previous) === referenceValueHash(next)) continue;
+        await ownership.setReferenceFieldOwnership({
+          fieldName,
+          owner: "administrator",
+          recordKey: current.code,
+          recordType: "customer",
+          updatedBy: actor.id,
+        });
+      }
 
       return updated;
     });

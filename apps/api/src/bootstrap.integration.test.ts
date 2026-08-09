@@ -26,7 +26,10 @@ import {
 import { ALL_PERMISSIONS } from "@po-flow/contracts";
 
 import { ROLE_MATRIX } from "./auth/role-matrix.js";
-import { prepareApplicationDatabase } from "./bootstrap.js";
+import {
+  prepareApplicationDatabase,
+  synchronizeApplicationReferenceData,
+} from "./bootstrap.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
@@ -97,9 +100,7 @@ describeWithDatabase("application database bootstrap", () => {
       roleId: legacyRoleId,
     });
 
-    await prepareApplicationDatabase(connection.db, {
-      synchronizeReferenceData: true,
-    });
+    await synchronizeApplicationReferenceData(connection.db);
 
     const [administrator] = await connection.db
       .select()
@@ -205,9 +206,7 @@ describeWithDatabase("application database bootstrap", () => {
       name: "已编辑客户",
     });
 
-    await prepareApplicationDatabase(connection.db, {
-      synchronizeReferenceData: true,
-    });
+    await synchronizeApplicationReferenceData(connection.db);
 
     const [customer] = await connection.db
       .select()
@@ -232,9 +231,7 @@ describeWithDatabase("application database bootstrap", () => {
       rules: { customerPolicy: "single", format: "xlsx", maxPurchaseOrders: 5 },
     });
 
-    await prepareApplicationDatabase(connection.db, {
-      synchronizeReferenceData: true,
-    });
+    await synchronizeApplicationReferenceData(connection.db);
 
     const [template] = await connection.db
       .select()
