@@ -267,6 +267,7 @@ export class LocalFileStorage implements SourceFileStorage {
   private readonly sourceRoot: string;
   private readonly generatedRoot: string;
   private readonly styleImageRoot: string;
+  private readonly commentImportRoot: string;
   private readonly quarantineRoot: string;
   private readonly temporaryRoot: string;
   private readonly trashRoot: string;
@@ -278,6 +279,7 @@ export class LocalFileStorage implements SourceFileStorage {
     this.sourceRoot = path.join(this.root, "source-files");
     this.generatedRoot = path.join(this.root, "generated-files");
     this.styleImageRoot = path.join(this.root, "style-images");
+    this.commentImportRoot = path.join(this.root, "comment-imports");
     this.quarantineRoot = path.join(this.root, ".quarantine");
     this.temporaryRoot = path.join(this.root, ".tmp");
     this.trashRoot = path.join(this.root, ".trash");
@@ -289,6 +291,7 @@ export class LocalFileStorage implements SourceFileStorage {
       mkdir(this.sourceRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.generatedRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.styleImageRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.commentImportRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.quarantineRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.trashRoot, { recursive: true, mode: 0o750 }),
@@ -565,23 +568,61 @@ export class LocalFileStorage implements SourceFileStorage {
     knownStorageKeys: ReadonlySet<string>,
     olderThan: Date,
   ): Promise<number> {
+    return this.cleanupNamespace(
+      this.sourceRoot,
+      "source-files",
+      knownStorageKeys,
+      olderThan,
+      Number.MAX_SAFE_INTEGER,
+    );
+  }
+
+  async cleanupOrphanedFiles(
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+    maxFiles = 1_000,
+  ): Promise<number> {
+    if (!Number.isSafeInteger(maxFiles) || maxFiles < 1 || maxFiles > 10_000) {
+      throw new RangeError("maxFiles must be between 1 and 10000");
+    }
     await this.initialize();
-    const directories = await readdir(this.sourceRoot, { withFileTypes: true });
+    let removed = 0;
+    for (const [root, prefix] of [
+      [this.sourceRoot, "source-files"],
+      [this.generatedRoot, "generated-files"],
+      [this.styleImageRoot, "style-images"],
+      [this.commentImportRoot, "comment-imports"],
+    ] as const) {
+      if (removed >= maxFiles) break;
+      removed += await this.cleanupNamespace(
+        root,
+        prefix,
+        knownStorageKeys,
+        olderThan,
+        maxFiles - removed,
+      );
+    }
+    return removed;
+  }
+
+  private async cleanupNamespace(
+    root: string,
+    prefix: string,
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+    maxFiles: number,
+  ): Promise<number> {
+    await this.initialize();
+    const directories = await readdir(root, { withFileTypes: true });
     let removed = 0;
     for (const directory of directories) {
-      if (!directory.isDirectory()) {
-        continue;
-      }
-      const directoryPath = path.join(this.sourceRoot, directory.name);
+      if (!directory.isDirectory() || removed >= maxFiles) continue;
+      const directoryPath = path.join(root, directory.name);
       const files = await readdir(directoryPath, { withFileTypes: true });
       for (const file of files) {
-        if (!file.isFile()) {
-          continue;
-        }
-        const storageKey = `source-files/${directory.name}/${file.name}`;
-        if (knownStorageKeys.has(storageKey)) {
-          continue;
-        }
+        if (!file.isFile() || removed >= maxFiles) continue;
+        const storageKey = `${prefix}/${directory.name}/${file.name}`;
+        if (knownStorageKeys.has(storageKey)) continue;
         const filePath = path.join(directoryPath, file.name);
         const details = await stat(filePath);
         if (details.mtime < olderThan) {

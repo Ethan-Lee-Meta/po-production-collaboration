@@ -2,9 +2,13 @@ import { hostname } from "node:os";
 import { createPostgresConnectionString } from "@po-flow/database";
 
 export interface WorkerConfig {
+  completedJobRetentionDays: number;
   databaseUrl: string;
+  heartbeatMilliseconds: number;
   storageRoot: string;
   workerId: string;
+  maintenanceIntervalMinutes: number;
+  orphanFileGraceHours: number;
   pollMilliseconds: number;
   leaseSeconds: number;
 }
@@ -42,7 +46,7 @@ function requiredPositiveInteger(
   const raw = required(environment, name);
   const value = Number(raw);
   if (!Number.isSafeInteger(value) || value < minimum) {
-    throw new Error("Invalid worker configuration: " + name);
+    throw new Error(`Invalid worker configuration: ${name}`);
   }
   return value;
 }
@@ -62,11 +66,35 @@ function databaseUrl(environment: NodeJS.ProcessEnv): string {
 
 export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
   return {
+    completedJobRetentionDays: positiveInteger(
+      environment,
+      "COMPLETED_JOB_RETENTION_DAYS",
+      14,
+      1,
+    ),
     databaseUrl: databaseUrl(environment),
+    heartbeatMilliseconds: positiveInteger(
+      environment,
+      "WORKER_HEARTBEAT_MILLISECONDS",
+      10_000,
+      1_000,
+    ),
     storageRoot: environment.STORAGE_ROOT?.trim() || "storage",
     workerId:
       environment.WORKER_ID?.trim() ||
       `${hostname()}:${process.pid.toString()}`,
+    maintenanceIntervalMinutes: positiveInteger(
+      environment,
+      "MAINTENANCE_INTERVAL_MINUTES",
+      60,
+      1,
+    ),
+    orphanFileGraceHours: positiveInteger(
+      environment,
+      "ORPHAN_FILE_GRACE_HOURS",
+      24,
+      1,
+    ),
     pollMilliseconds: positiveInteger(
       environment,
       "WORKER_POLL_MILLISECONDS",

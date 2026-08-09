@@ -320,4 +320,56 @@ describe("LocalFileStorage", () => {
       }
     }).rejects.toMatchObject({ code: "ENOENT" });
   });
+
+  it("removes bounded orphans from every formal storage namespace", async () => {
+    const known = await storage.storeSourceFile({
+      declaredMediaType: "application/pdf",
+      maxBytes: 1_024,
+      originalName: "known.pdf",
+      stream: Readable.from(pdf),
+    });
+    const generated = await storage.storeGeneratedFile({
+      batchId: "60000000-0000-4000-8000-000000000001",
+      buffer: Buffer.from("generated"),
+      extension: ".xlsx",
+    });
+    const comments = await storage.storeCommentImportFile(xlsx);
+    const image = await storage.storeStyleImage({
+      declaredMediaType: "image/png",
+      maxBytes: 1_024,
+      originalName: "style.png",
+      stream: Readable.from(
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64",
+        ),
+      ),
+    });
+
+    await expect(
+      storage.cleanupOrphanedFiles(
+        new Set([known.storageKey]),
+        new Date(Date.now() + 1_000),
+        2,
+      ),
+    ).resolves.toBe(2);
+    await expect(
+      storage.cleanupOrphanedFiles(
+        new Set([known.storageKey]),
+        new Date(Date.now() + 1_000),
+        10,
+      ),
+    ).resolves.toBe(1);
+    for (const storageKey of [
+      generated.storageKey,
+      comments.storageKey,
+      image.storageKey,
+    ]) {
+      await expect(async () => {
+        for await (const _chunk of storage.open(storageKey)) {
+          // Consume the stream so ENOENT reaches the promise.
+        }
+      }).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  });
 });

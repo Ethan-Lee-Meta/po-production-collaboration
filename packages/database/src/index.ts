@@ -12,6 +12,7 @@ export * from "./repositories/imported-style-image.js";
 export * from "./repositories/imported-style-image-repository.js";
 export * from "./repositories/job-repository.js";
 export * from "./repositories/login-throttle-repository.js";
+export * from "./repositories/maintenance-repository.js";
 export * from "./repositories/overview-repository.js";
 export * from "./repositories/progress-repository.js";
 export * from "./repositories/purchase-order-insights-repository.js";

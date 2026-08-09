@@ -42,6 +42,11 @@ export interface SourceFileStorage {
     knownStorageKeys: ReadonlySet<string>,
     olderThan: Date,
   ): Promise<number>;
+  cleanupOrphanedFiles(
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+    maxFiles?: number,
+  ): Promise<number>;
   storeGeneratedFile(
     input: StoreGeneratedFileInput,
   ): Promise<StoredGeneratedFile>;

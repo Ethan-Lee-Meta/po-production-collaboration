@@ -38,6 +38,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      clamav:
+        condition: service_healthy
     env_file:
       - ${API_ENV_FILE:-/etc/po-flow/api.env}
     environment:
@@ -79,14 +81,21 @@ services:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     restart: unless-stopped
     healthcheck:
-      disable: true
+      test: ["CMD", "node", "/opt/po-flow-worker/dist/healthcheck.js"]
+      interval: 15s
+      timeout: 10s
+      retries: 4
+      start_period: 30s
     depends_on:
       postgres:
+        condition: service_healthy
+      clamav:
         condition: service_healthy
     env_file:
       - ${API_ENV_FILE:-/etc/po-flow/api.env}
     environment:
       NODE_ENV: production
+      WORKER_ID: worker-primary
       STORAGE_ROOT: /opt/po-flow-api/storage
       DATABASE_HOST: postgres
       DATABASE_PORT: "5432"
@@ -114,6 +123,31 @@ services:
         max-file: "3"
     networks:
       - internal
+
+  clamav:
+    image: clamav/clamav:1.4.3
+    restart: unless-stopped
+    volumes:
+      - /srv/po-flow/clamav:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 1 --wait >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+    mem_limit: 1g
+    cpus: 1
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges=true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    networks:
+      - internal
+      - edge
 
 networks:
   internal:

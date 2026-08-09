@@ -85,6 +85,7 @@ export class DurableWorker {
       handlers: ReadonlyMap<string, JobHandler>;
       leaseSeconds: number;
       logger: WorkerLogger;
+      onJobChange?: ((job: ClaimedJob | null) => void) | undefined;
       pollMilliseconds: number;
       queue: JobQueue;
       workerId: string;
@@ -102,6 +103,7 @@ export class DurableWorker {
     if (!job) {
       return false;
     }
+    this.options.onJobChange?.(job);
     const handler = this.options.handlers.get(job.type);
     if (!handler) {
       throw new Error(`No handler registered for ${job.type}`);
@@ -204,6 +206,7 @@ export class DurableWorker {
     } finally {
       clearInterval(heartbeat);
       parentSignal?.removeEventListener("abort", abortFromParent);
+      this.options.onJobChange?.(null);
     }
     return true;
   }

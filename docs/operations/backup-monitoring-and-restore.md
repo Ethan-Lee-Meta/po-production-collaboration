@@ -7,7 +7,7 @@
 - `infra/scripts/backup.sh`：生成 PostgreSQL custom dump 和文件存储归档，写入 `SHA256SUMS`，校验成功后才执行保留期清理；配置异地远端后会继续同步。
 - verify-backup.sh：校验 SHA-256、gzip/tar 可读性，拒绝脱离 storage/、绝对或回退路径的归档条目，并运行 pg_restore --list。
 - `infra/scripts/offsite-backup.sh`：使用 root-only 的 rclone 配置同步到加密 `crypt` remote，并在上传后执行 `rclone cryptcheck`。
-- `infra/scripts/health-check.sh`：检查 API readiness、三个容器、重启计数、当前 release、磁盘使用率和备份时效。
+- `infra/scripts/health-check.sh`：检查 API readiness、PostgreSQL、API、Worker、ClamAV 容器、重启计数、Worker 心跳、队列积压、过期任务、死信、当前 release、磁盘使用率和备份时效。
 - restore-rehearsal.sh：启动无网络、有限资源的临时 PostgreSQL 容器恢复备份，检查 public schema，并在临时目录验证数据库引用的每个存储对象均存在；不会连接生产数据库，也不会挂载生产 PostgreSQL 数据目录。
 
 ## 2. 服务器配置文件
@@ -26,6 +26,8 @@ install -m 0600 \
 PO_FLOW_BACKUP_MAX_AGE_HOURS=36
 PO_FLOW_DISK_USAGE_LIMIT=85
 PO_FLOW_VERIFY_LATEST_BACKUP=0
+QUEUE_DEPTH_LIMIT=100
+DEAD_LETTER_LIMIT=0
 ```
 
 `PO_FLOW_VERIFY_LATEST_BACKUP=0` 避免每 15 分钟重复读取整个备份；每日 `backup.sh` 已执行完整校验。需要临时深度检查时可设置为 `1` 后手动运行 health service。
@@ -124,4 +126,6 @@ journalctl -p warning --since yesterday --no-pager
 - 恢复演练只使用临时容器，不得把生产 `/srv/po-flow/postgres` 挂载到演练容器。
 - 恢复演练会拒绝 storage 归档中的异常路径、符号链接和其他非普通文件，不能只以数据库恢复成功作为备份可用的结论。
 - 异地备份必须加密；远端配置文件权限必须为 `0600`。
+- Worker 每 10 秒写入独立运行心跳；容器健康检查在 45 秒内未看到新心跳即失败。死信默认不自动删除，必须先调查并人工处理。
+- 定期维护只分批删除已过期会话、幂等键和超过 14 天的 completed 任务；审计、正式业务记录和 dead-letter 任务不会自动删除。各存储命名空间的孤立文件保留至少 24 小时后才分批清理。
 - 部署和备份不得传入或输出管理员密码、数据库密码、AppSecret、微信代码上传私钥或 SSH 私钥。

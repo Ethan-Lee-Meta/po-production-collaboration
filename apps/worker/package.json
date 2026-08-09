@@ -7,6 +7,7 @@
     "build": "node clean.mjs && tsc -p tsconfig.build.json",
     "clean": "node clean.mjs",
     "dev": "NODE_OPTIONS=--conditions=development tsx watch src/index.ts",
+    "healthcheck": "node dist/healthcheck.js",
     "start": "node dist/index.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
