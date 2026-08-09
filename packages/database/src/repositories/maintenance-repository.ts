@@ -20,6 +20,13 @@ export interface MaintenanceResult {
   expiredSessionsRemoved: number;
 }
 
+export interface WorkerMaintenanceAcknowledgement {
+  currentJobId: string | null;
+  heartbeatAt: Date;
+  maintenanceObservedAt: Date | null;
+  workerId: string;
+}
+
 function boundedLimit(limit: number): number {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10_000) {
     throw new RangeError("Maintenance limit must be between 1 and 10000");
@@ -34,16 +41,29 @@ export class MaintenanceRepository {
     currentExecutionToken?: string | null;
     currentJobId?: string | null;
     heartbeatAt?: Date;
+    maintenanceObservedAt?: Date | null;
+    maintenanceOperationId?: string | null;
     processStartedAt: Date;
     workerId: string;
   }): Promise<void> {
     const heartbeatAt = input.heartbeatAt ?? new Date();
+    if (input.maintenanceObservedAt && !input.maintenanceOperationId) {
+      throw new Error(
+        "A Worker maintenance acknowledgement requires an operation ID.",
+      );
+    }
+    const maintenanceOperationId = input.maintenanceOperationId ?? null;
+    const maintenanceObservedAt = maintenanceOperationId
+      ? (input.maintenanceObservedAt ?? heartbeatAt)
+      : null;
     await this.database
       .insert(workerHeartbeats)
       .values({
         currentExecutionToken: input.currentExecutionToken ?? null,
         currentJobId: input.currentJobId ?? null,
         heartbeatAt,
+        maintenanceObservedAt,
+        maintenanceOperationId,
         processStartedAt: input.processStartedAt,
         workerId: input.workerId,
       })
@@ -53,9 +73,32 @@ export class MaintenanceRepository {
           currentExecutionToken: input.currentExecutionToken ?? null,
           currentJobId: input.currentJobId ?? null,
           heartbeatAt,
+          maintenanceObservedAt,
+          maintenanceOperationId,
           processStartedAt: input.processStartedAt,
         },
       });
+  }
+
+  async listWorkerMaintenanceAcknowledgements(
+    operationId: string,
+    freshAfter: Date,
+  ): Promise<readonly WorkerMaintenanceAcknowledgement[]> {
+    return this.database
+      .select({
+        currentJobId: workerHeartbeats.currentJobId,
+        heartbeatAt: workerHeartbeats.heartbeatAt,
+        maintenanceObservedAt: workerHeartbeats.maintenanceObservedAt,
+        workerId: workerHeartbeats.workerId,
+      })
+      .from(workerHeartbeats)
+      .where(
+        and(
+          eq(workerHeartbeats.maintenanceOperationId, operationId),
+          gt(workerHeartbeats.heartbeatAt, freshAfter),
+        ),
+      )
+      .orderBy(workerHeartbeats.workerId);
   }
 
   async isWorkerFresh(workerId: string, freshAfter: Date): Promise<boolean> {
