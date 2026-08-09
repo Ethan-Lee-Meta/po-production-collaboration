@@ -5,8 +5,8 @@
 ## 范围与状态
 
 - 仓库：`Ethan-Lee-Meta/po-production-collaboration`
-- 已合并 main 基线：`edd49e451368be52a0ee8f0d50d7347034817bd4`（PR #43）
-- 候选分支：`codex/production-strong-gates`
+- 开发起点：`edd49e451368be52a0ee8f0d50d7347034817bd4`（PR #43）
+- 验证分支：`codex/production-strong-gates`；已通过 PR #44 合并到 main，功能合并提交为 `4c19cedb64ac8724e6cf3a6d65caa86248c5043f`
 - 验证设备：Apple Silicon Mac、Node.js 22、pnpm 11.18.0、Docker Desktop、PostgreSQL 17
 - 本记录只证明本机和隔离容器；没有连接、修改或部署生产服务器。
 
@@ -79,7 +79,7 @@ referenced storage = verified
 
 ## 仍需外部完成
 
-- 候选 PR #44 已创建；仍需等待 GitHub 完整 CI、人工审查后再决定是否合并 main；
+- PR #44 的 GitHub 完整 CI 已通过，并已合并到 main（功能合并提交 `4c19cedb64ac8724e6cf3a6d65caa86248c5043f`）；
 - 正式服务器旧环境联合备份、身份采用、强门禁首次部署；
 - 域名/TLS、真实微信配置与真机验收；
 - age 私钥离线保管、加密异地远端与告警；

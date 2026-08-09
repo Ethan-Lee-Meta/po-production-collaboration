@@ -4,13 +4,13 @@
 
 ## 当前代码状态
 
-正式主线基线：
+正式主线功能基线：
 
 ```text
-main@edd49e451368be52a0ee8f0d50d7347034817bd4
+main@4c19cedb64ac8724e6cf3a6d65caa86248c5043f
 ```
 
-PR #43 已合并到该基线，合并后 CI 已通过全工作区检查、真实 PostgreSQL/API 集成测试、正式小程序发布包、生产 Docker 镜像构建、镜像资源检查和容器路由冒烟测试。当前候选分支为 `codex/production-strong-gates`，在 main 之上增加生产身份、迁移、维护、备份、恢复和回滚强门禁；候选 PR #44 已创建，尚未合并 main，也没有部署生产。PR 的实时 CI 状态以 GitHub 检查结果为准。
+PR #44 已于 2026-08-10 合并到 main，在 PR #43 综合安全加固之上增加生产身份、迁移、维护、备份、恢复和回滚强门禁。合并前 GitHub CI 的 `verify`、`production-image` 和 `recovery-evidence` 均通过。当前没有待合并的功能候选版本，也没有部署生产。
 
 **代码与 CI 已验证不等于已经部署。** 当前 main 没有对应的最新生产服务器部署证据，也不得据此推断线上状态。
 
