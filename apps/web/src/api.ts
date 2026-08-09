@@ -12,6 +12,7 @@ import type {
   AuthSession,
   BusinessDocumentTemplateKey,
   Customer,
+  CommentImportStatus,
   CustomerMasterWorkspace,
   CustomerProfileCandidate,
   CustomerProfileCandidateDecision,
@@ -381,9 +382,12 @@ export const api = {
     return request<{
       duplicate: boolean;
       id: string;
-      importedCount: number;
+      importedCount: number | null;
+      state: CommentImportStatus["state"];
     }>("/documents/comments/import", { body: form, method: "POST" });
   },
+  commentImportStatus: (id: string) =>
+    request<CommentImportStatus>(`/documents/comments/imports/${id}`),
   upload: async (file: File) => {
     const form = new FormData();
     form.append("file", file);

@@ -22,6 +22,7 @@
   "dependencies": {
     "@po-flow/contracts": "workspace:*",
     "@po-flow/domain": "workspace:*",
+    "@po-flow/file-security": "workspace:*",
     "archiver": "catalog:",
     "exceljs": "catalog:"
   },

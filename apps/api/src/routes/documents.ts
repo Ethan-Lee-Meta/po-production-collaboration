@@ -6,7 +6,6 @@ import {
   hasGlobalProgressScope,
 } from "@po-flow/contracts";
 import {
-  CommentImportValidationError,
   DocumentMixedCustomerError,
   DocumentPreflightError,
   DocumentPurchaseOrderNotFoundError,
@@ -15,7 +14,6 @@ import {
   type RecordListPaginationRepository,
   type WorkflowTaskPaginationRepository,
 } from "@po-flow/database";
-import { parseCustomerCommentsWorkbook } from "@po-flow/document-engine";
 import {
   FileSecurityScanUnavailableError,
   type SourceFileStorage,
@@ -256,7 +254,7 @@ export async function documentRoutes(
       preHandler: writeGuards,
       schema: { consumes: ["multipart/form-data"] },
     },
-    async (request) => {
+    async (request, reply) => {
       if (!request.isMultipart()) {
         throw applicationError(
           "VALIDATION_ERROR",
@@ -275,18 +273,6 @@ export async function documentRoutes(
         );
       }
       const buffer = await readUpload(part.file, options.maxBytes);
-      let parsedComments: Awaited<
-        ReturnType<typeof parseCustomerCommentsWorkbook>
-      >;
-      try {
-        parsedComments = await parseCustomerCommentsWorkbook(buffer);
-      } catch (error) {
-        throw applicationError(
-          "VALIDATION_ERROR",
-          error instanceof Error ? error.message : "无法读取客户进度工作簿。",
-          400,
-        );
-      }
       let stored: Awaited<
         ReturnType<SourceFileStorage["storeCommentImportFile"]>
       >;
@@ -310,9 +296,8 @@ export async function documentRoutes(
         throw error;
       }
       try {
-        return await options.repository.importComments(
+        const queued = await options.repository.queueCommentImport(
           {
-            comments: parsedComments,
             originalName: part.filename,
             sha256: stored.sha256,
             sizeBytes: stored.sizeBytes,
@@ -320,15 +305,48 @@ export async function documentRoutes(
           },
           actor(request),
         );
+        return reply.status(202).send({
+          duplicate: queued.duplicate,
+          id: queued.id,
+          importedCount:
+            typeof queued.result.importedCount === "number"
+              ? queued.result.importedCount
+              : null,
+          state: queued.state,
+        });
       } catch (error) {
         if (stored.created) {
           await options.storage.delete(stored.storageKey);
         }
-        if (error instanceof CommentImportValidationError) {
-          throw applicationError("VALIDATION_ERROR", error.message, 400);
-        }
         throw error;
       }
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    "/comments/imports/:id",
+    { preHandler: readGuards, schema: { params: idParamsSchema } },
+    async (request) => {
+      const record = await options.repository.findCommentImport(
+        request.params.id,
+      );
+      if (!record) {
+        throw applicationError("NOT_FOUND", "批注导入任务不存在。", 404);
+      }
+      return {
+        id: record.id,
+        state: record.state,
+        importedCount:
+          typeof record.result.importedCount === "number"
+            ? record.result.importedCount
+            : null,
+        failureMessage:
+          record.state === "failed"
+            ? "导入失败，请检查文件内容后重新上传。"
+            : null,
+        createdAt: record.createdAt.toISOString(),
+        completedAt: record.completedAt?.toISOString() ?? null,
+      };
     },
   );
 

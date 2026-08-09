@@ -1,6 +1,11 @@
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { readParserFile } from "../content-cache.js";
 import type { ParserFile } from "../contracts.js";
+import {
+  assertParserActive,
+  parserDeadline,
+  withinParserDeadline,
+} from "./parser-deadline.js";
 
 export const MAX_PDF_PAGES = 100;
 
@@ -79,13 +84,20 @@ function groupLines(fragments: readonly PdfTextFragment[], page: number) {
 }
 
 async function extract(file: ParserFile): Promise<PdfContent> {
+  const deadline = parserDeadline();
   const buffer = await readParserFile(file);
+  assertParserActive(file, deadline);
   const loadingTask = getDocument({
     data: new Uint8Array(buffer),
     disableFontFace: true,
     useWorkerFetch: false,
   });
-  const document = await loadingTask.promise;
+  const document = await withinParserDeadline(
+    loadingTask.promise,
+    file,
+    deadline,
+    () => void loadingTask.destroy(),
+  );
   try {
     if (document.numPages > MAX_PDF_PAGES) {
       throw new Error(`PDF exceeds the ${MAX_PDF_PAGES}-page limit.`);
@@ -93,8 +105,17 @@ async function extract(file: ParserFile): Promise<PdfContent> {
     const lines: PdfTextLine[] = [];
     const allFragments: PdfTextFragment[] = [];
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-      const page = await document.getPage(pageNumber);
-      const content = await page.getTextContent();
+      assertParserActive(file, deadline);
+      const page = await withinParserDeadline(
+        document.getPage(pageNumber),
+        file,
+        deadline,
+      );
+      const content = await withinParserDeadline(
+        page.getTextContent(),
+        file,
+        deadline,
+      );
       const fragments: PdfTextFragment[] = [];
       for (const item of content.items) {
         if (!isTextFragment(item) || item.str.trim().length === 0) {

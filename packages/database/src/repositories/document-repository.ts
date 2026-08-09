@@ -734,6 +734,7 @@ export class DocumentRepository {
       storageKey: string;
     },
     actor: DocumentActor,
+    queuedBatchId?: string,
   ) {
     if (input.comments.length === 0) {
       throw new CommentImportValidationError("没有填写 New Comments。");
@@ -752,14 +753,18 @@ export class DocumentRepository {
         .where(eq(commentImportBatches.sha256, input.sha256))
         .limit(1);
       if (duplicate) {
-        return {
-          duplicate: true,
-          id: duplicate.id,
-          importedCount:
-            typeof duplicate.result.importedCount === "number"
-              ? duplicate.result.importedCount
-              : 0,
-        };
+        if (queuedBatchId && duplicate.id === queuedBatchId) {
+          // The Worker is completing the batch created by the upload request.
+        } else {
+          return {
+            duplicate: true,
+            id: duplicate.id,
+            importedCount:
+              typeof duplicate.result.importedCount === "number"
+                ? duplicate.result.importedCount
+                : 0,
+          };
+        }
       }
 
       const generationBatchId = batchIds[0];
@@ -837,18 +842,32 @@ export class DocumentRepository {
           ),
         );
       }
-      const [importBatch] = await transaction
-        .insert(commentImportBatches)
-        .values({
-          generationBatchId,
-          importedBy: actor.id,
-          originalName: input.originalName,
-          result: { importedCount: input.comments.length },
-          sha256: input.sha256,
-          sizeBytes: input.sizeBytes,
-          storageKey: input.storageKey,
-        })
-        .returning({ id: commentImportBatches.id });
+      const [importBatch] = queuedBatchId
+        ? await transaction
+            .update(commentImportBatches)
+            .set({
+              completedAt: new Date(),
+              failureMessage: null,
+              generationBatchId,
+              result: { importedCount: input.comments.length },
+              state: "completed",
+            })
+            .where(eq(commentImportBatches.id, queuedBatchId))
+            .returning({ id: commentImportBatches.id })
+        : await transaction
+            .insert(commentImportBatches)
+            .values({
+              completedAt: new Date(),
+              generationBatchId,
+              importedBy: actor.id,
+              originalName: input.originalName,
+              result: { importedCount: input.comments.length },
+              sha256: input.sha256,
+              sizeBytes: input.sizeBytes,
+              state: "completed",
+              storageKey: input.storageKey,
+            })
+            .returning({ id: commentImportBatches.id });
       if (!importBatch) {
         throw new Error("Comment import insert returned no row");
       }
@@ -883,5 +902,107 @@ export class DocumentRepository {
         importedCount: input.comments.length,
       };
     });
+  }
+
+  async queueCommentImport(
+    input: {
+      originalName: string;
+      sha256: string;
+      sizeBytes: number;
+      storageKey: string;
+    },
+    actor: DocumentActor,
+  ) {
+    return this.database.transaction(async (transaction) => {
+      const [existing] = await transaction
+        .select({
+          id: commentImportBatches.id,
+          result: commentImportBatches.result,
+          state: commentImportBatches.state,
+        })
+        .from(commentImportBatches)
+        .where(eq(commentImportBatches.sha256, input.sha256))
+        .limit(1);
+      if (existing) {
+        return { ...existing, duplicate: true };
+      }
+      const [created] = await transaction
+        .insert(commentImportBatches)
+        .values({
+          importedBy: actor.id,
+          originalName: input.originalName,
+          sha256: input.sha256,
+          sizeBytes: input.sizeBytes,
+          state: "queued",
+          storageKey: input.storageKey,
+        })
+        .onConflictDoNothing({ target: commentImportBatches.sha256 })
+        .returning({ id: commentImportBatches.id });
+      if (!created) {
+        const [winner] = await transaction
+          .select({
+            id: commentImportBatches.id,
+            result: commentImportBatches.result,
+            state: commentImportBatches.state,
+          })
+          .from(commentImportBatches)
+          .where(eq(commentImportBatches.sha256, input.sha256))
+          .limit(1);
+        if (!winner) throw new Error("Comment import race has no winner");
+        return { ...winner, duplicate: true };
+      }
+      await transaction.insert(jobs).values({
+        maxAttempts: 3,
+        payload: { commentImportBatchId: created.id },
+        type: "import_customer_comments",
+      });
+      await transaction.insert(auditEvents).values({
+        action: "comments.import_queued",
+        actorId: actor.id,
+        entityId: created.id,
+        entityType: "comment_import_batch",
+        newValue: {
+          originalName: input.originalName,
+          sizeBytes: input.sizeBytes,
+        },
+        requestId: actor.requestId,
+        sourceClient: actor.sourceClient,
+      });
+      return { duplicate: false, id: created.id, result: {}, state: "queued" };
+    });
+  }
+
+  async findCommentImport(id: string) {
+    const [record] = await this.database
+      .select()
+      .from(commentImportBatches)
+      .where(eq(commentImportBatches.id, id))
+      .limit(1);
+    return record ?? null;
+  }
+
+  async markCommentImportProcessing(id: string): Promise<void> {
+    const [record] = await this.database
+      .update(commentImportBatches)
+      .set({ failureMessage: null, state: "processing" })
+      .where(
+        and(
+          eq(commentImportBatches.id, id),
+          inArray(commentImportBatches.state, ["queued", "processing"]),
+        ),
+      )
+      .returning({ id: commentImportBatches.id });
+    if (!record) throw new CommentImportValidationError("批注导入任务不可用。");
+  }
+
+  async markCommentImportFailed(id: string, message: string): Promise<void> {
+    await this.database
+      .update(commentImportBatches)
+      .set({
+        completedAt: new Date(),
+        failureMessage: message.slice(0, 4_000),
+        state: "failed",
+      })
+      .where(eq(commentImportBatches.id, id));
   }
 }

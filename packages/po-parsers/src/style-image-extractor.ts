@@ -9,8 +9,8 @@ import type {
   ParserValidationIssue,
 } from "./contracts.js";
 import {
-  readPdfEmbeddedImages,
   type PdfEmbeddedImage,
+  readPdfEmbeddedImages,
 } from "./readers/pdf-image-reader.js";
 import {
   readXlsxEmbeddedImages,

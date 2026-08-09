@@ -203,6 +203,9 @@ importers:
       '@po-flow/domain':
         specifier: workspace:*
         version: link:../domain
+      '@po-flow/file-security':
+        specifier: workspace:*
+        version: link:../file-security
       archiver:
         specifier: 'catalog:'
         version: 8.0.0
@@ -228,6 +231,9 @@ importers:
 
   packages/po-parsers:
     dependencies:
+      '@po-flow/file-security':
+        specifier: workspace:*
+        version: link:../file-security
       exceljs:
         specifier: 'catalog:'
         version: 4.4.0

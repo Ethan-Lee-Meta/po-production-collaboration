@@ -15,6 +15,7 @@ import {
 import {
   generateBusinessWorkbook,
   generateProgressWorkbook,
+  parseCustomerCommentsWorkbook,
 } from "@po-flow/document-engine";
 import { LocalFileStorage } from "@po-flow/file-storage";
 import { eq } from "drizzle-orm";
@@ -302,9 +303,8 @@ describeWithDatabase("document generation API", () => {
     const sheet = workbook.getWorksheet("客户进度");
     if (!sheet) throw new Error("Expected customer progress worksheet");
     sheet.getCell("P2").value = "客户要求更新交期";
-    const body = multipartWorkbook(
-      Buffer.from(await workbook.xlsx.writeBuffer()),
-    );
+    const commentWorkbook = Buffer.from(await workbook.xlsx.writeBuffer());
+    const body = multipartWorkbook(commentWorkbook);
 
     const first = await app.inject({
       method: "POST",
@@ -316,8 +316,45 @@ describeWithDatabase("document generation API", () => {
       },
       payload: body.payload,
     });
-    expect(first.statusCode).toBe(200);
-    expect(first.json()).toMatchObject({ duplicate: false, importedCount: 1 });
+    expect(first.statusCode).toBe(202);
+    expect(first.json()).toMatchObject({
+      duplicate: false,
+      importedCount: null,
+      state: "queued",
+    });
+    const commentImportId = first.json().id as string;
+    expect(await connection.db.select().from(schema.comments)).toEqual([]);
+
+    const record = await repository.findCommentImport(commentImportId);
+    if (!record) throw new Error("Expected queued comment import");
+    await repository.markCommentImportProcessing(commentImportId);
+    await repository.importComments(
+      {
+        comments: await parseCustomerCommentsWorkbook(commentWorkbook),
+        originalName: record.originalName,
+        sha256: record.sha256,
+        sizeBytes: record.sizeBytes,
+        storageKey: record.storageKey,
+      },
+      {
+        id: record.importedBy,
+        requestId: `test-comment-import:${commentImportId}`,
+        sourceClient: "worker",
+      },
+      commentImportId,
+    );
+
+    const completed = await app.inject({
+      method: "GET",
+      url: `/api/v1/documents/comments/imports/${commentImportId}`,
+      headers: { cookie: auth.cookie },
+    });
+    expect(completed.statusCode).toBe(200);
+    expect(completed.json()).toMatchObject({
+      id: commentImportId,
+      importedCount: 1,
+      state: "completed",
+    });
     const repeated = await app.inject({
       method: "POST",
       url: "/api/v1/documents/comments/import",
@@ -328,10 +365,11 @@ describeWithDatabase("document generation API", () => {
       },
       payload: body.payload,
     });
-    expect(repeated.statusCode).toBe(200);
+    expect(repeated.statusCode).toBe(202);
     expect(repeated.json()).toMatchObject({
       duplicate: true,
       importedCount: 1,
+      state: "completed",
     });
     const saved = await connection.db.select().from(schema.comments);
     expect(saved).toMatchObject([

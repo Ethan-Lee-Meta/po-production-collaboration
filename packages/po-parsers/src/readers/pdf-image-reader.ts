@@ -3,6 +3,11 @@ import { deflateSync } from "node:zlib";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { readParserFile } from "../content-cache.js";
 import type { ParserFile } from "../contracts.js";
+import {
+  assertParserActive,
+  parserDeadline,
+  withinParserDeadline,
+} from "./parser-deadline.js";
 import { MAX_PDF_PAGES } from "./pdf-reader.js";
 
 const MAX_IMAGE_PIXELS = 20_000_000;
@@ -137,21 +142,37 @@ function operatorArguments(value: unknown): readonly unknown[] {
 export async function readPdfEmbeddedImages(
   file: ParserFile,
 ): Promise<readonly PdfEmbeddedImage[]> {
+  const deadline = parserDeadline();
   const buffer = await readParserFile(file);
+  assertParserActive(file, deadline);
   const loadingTask = getDocument({
     data: new Uint8Array(buffer),
     disableFontFace: true,
     useWorkerFetch: false,
   });
-  const document = await loadingTask.promise;
+  const document = await withinParserDeadline(
+    loadingTask.promise,
+    file,
+    deadline,
+    () => void loadingTask.destroy(),
+  );
   try {
     if (document.numPages > MAX_PDF_PAGES) {
       throw new Error(`PDF exceeds the ${MAX_PDF_PAGES}-page limit.`);
     }
     const images: PdfEmbeddedImage[] = [];
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
-      const page = await document.getPage(pageNumber);
-      const operatorList = await page.getOperatorList();
+      assertParserActive(file, deadline);
+      const page = await withinParserDeadline(
+        document.getPage(pageNumber),
+        file,
+        deadline,
+      );
+      const operatorList = await withinParserDeadline(
+        page.getOperatorList(),
+        file,
+        deadline,
+      );
       const seen = new Set<string>();
       for (let index = 0; index < operatorList.fnArray.length; index += 1) {
         const operation = operatorList.fnArray[index];
@@ -161,10 +182,15 @@ export async function readPdfEmbeddedImages(
         if (operation === OPS.paintInlineImageXObject) {
           value = args[0];
         } else if (operation === OPS.paintImageXObject) {
+          assertParserActive(file, deadline);
           if (typeof args[0] !== "string") continue;
           objectId = args[0];
           if (seen.has(objectId)) continue;
-          value = await resolvePdfObject(page, objectId);
+          value = await withinParserDeadline(
+            resolvePdfObject(page, objectId),
+            file,
+            deadline,
+          );
         } else {
           continue;
         }

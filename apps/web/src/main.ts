@@ -188,6 +188,18 @@ async function loadCustomers(): Promise<void> {
   state.customers = response.items;
 }
 
+async function waitForCommentImport(id: string): Promise<number> {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const status = await api.commentImportStatus(id);
+    if (status.state === "completed") return status.importedCount ?? 0;
+    if (status.state === "failed") {
+      throw new Error(status.failureMessage ?? "批注导入失败。");
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 1_000));
+  }
+  throw new Error("批注仍在后台处理中，请稍后刷新查看。");
+}
+
 function renderShell(): void {
   if (!state.session) {
     renderLogin();
@@ -1867,10 +1879,15 @@ async function renderDocuments(): Promise<void> {
       }
       try {
         const result = await api.importComments(file);
+        if (button) button.textContent = "后台处理中...";
+        const importedCount =
+          result.state === "completed"
+            ? (result.importedCount ?? 0)
+            : await waitForCommentImport(result.id);
         toast(
           result.duplicate
-            ? "该文件已经导入过，本次未重复写入。"
-            : `已为 ${result.importedCount} 张 PO 追加 Comments。`,
+            ? "该文件已经处理过，本次未重复写入。"
+            : `已为 ${importedCount} 张 PO 追加 Comments。`,
         );
         form.reset();
       } catch (error) {

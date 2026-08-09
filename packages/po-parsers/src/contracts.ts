@@ -6,6 +6,7 @@ export interface ParserFile {
   mediaType: string;
   sizeBytes: number;
   submittedAt?: Date | undefined;
+  signal?: AbortSignal | undefined;
   open(): Readable;
 }
 

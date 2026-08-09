@@ -21,6 +21,7 @@ import {
 
 import { loadWorkerConfig } from "./config.js";
 import { GenerateDocumentHandler } from "./handlers/generate-document.js";
+import { ImportCustomerCommentsHandler } from "./handlers/import-customer-comments.js";
 import { ParseSourceFileHandler } from "./handlers/parse-source-file.js";
 import {
   DurableWorker,
@@ -78,6 +79,10 @@ if (process.env.NODE_ENV !== "test") {
     [
       "generate_document",
       new GenerateDocumentHandler(documents, storage, styleImages),
+    ],
+    [
+      "import_customer_comments",
+      new ImportCustomerCommentsHandler(documents, storage),
     ],
   ]);
   const logger: WorkerLogger = {

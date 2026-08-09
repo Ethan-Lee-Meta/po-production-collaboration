@@ -31,6 +31,15 @@ export interface AccountUser {
   activeSessionCount: number;
 }
 
+export interface CommentImportStatus {
+  id: string;
+  state: "queued" | "processing" | "completed" | "failed";
+  importedCount: number | null;
+  failureMessage: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
 export interface Customer {
   id: string;
   code: string;
