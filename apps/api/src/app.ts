@@ -4,6 +4,7 @@ import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import {
+  AuditLogRepository,
   CustomerMasterDataRepository,
   CustomerRepository,
   type DatabaseConnection,
@@ -51,6 +52,7 @@ import { registerErrorHandlers } from "./plugins/error-handler.js";
 import { registerRequestContext } from "./plugins/request-context.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { accountRoutes } from "./routes/account.js";
+import { auditLogRoutes } from "./routes/audit-logs.js";
 import { authCookieNames, authRoutes } from "./routes/auth.js";
 import { customerMasterDataRoutes } from "./routes/customer-master-data.js";
 import { customerRoutes } from "./routes/customers.js";
@@ -157,6 +159,9 @@ export async function buildApp(
     );
     const workflowTaskPaginationRepository =
       new WorkflowTaskPaginationRepository(options.databaseConnection.db);
+    const auditLogRepository = new AuditLogRepository(
+      options.databaseConnection.db,
+    );
     const authService = new AuthService(
       identityRepository,
       options.config.sessionTtlHours,
@@ -225,6 +230,11 @@ export async function buildApp(
       guards: authGuards,
       repository: wechatIdentityRepository,
     });
+    await app.register(auditLogRoutes, {
+      prefix: "/api/v1/admin/audit-events",
+      guards: authGuards,
+      repository: auditLogRepository,
+    });
     await app.register(customerRoutes, {
       prefix: "/api/v1/customers",
       guards: authGuards,
@@ -260,6 +270,7 @@ export async function buildApp(
     });
     await app.register(progressRoutes, {
       prefix: "/api/v1",
+      auditLogRepository,
       guards: authGuards,
       identityRepository,
       progressRepository: new ProgressRepository(options.databaseConnection.db),

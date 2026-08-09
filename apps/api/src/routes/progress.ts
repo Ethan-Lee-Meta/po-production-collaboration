@@ -9,6 +9,7 @@ import {
   workflowTaskBucketSchema,
 } from "@po-flow/contracts";
 import {
+  type AuditLogRepository,
   ProgressFieldNotFoundError,
   ProgressInvalidUpdateError,
   ProgressOverproductionConfirmationError,
@@ -35,6 +36,7 @@ import type { AuthGuards } from "../auth/guards.js";
 import { ApplicationError } from "../plugins/error-handler.js";
 
 interface ProgressRoutesOptions {
+  auditLogRepository: AuditLogRepository;
   guards: AuthGuards;
   identityRepository: IdentityRepository;
   progressRepository: ProgressRepository;
@@ -343,6 +345,35 @@ export async function progressRoutes(
         canDecideSpecialProcess:
           actor.isAdmin ||
           (await options.progressRepository.canDecideSpecialProcess(actor.id)),
+      };
+    },
+  );
+
+  app.get<{ Params: unknown }>(
+    "/purchase-orders/:id/timeline",
+    { preHandler: readGuards },
+    async (request) => {
+      const params = parse(idParamsSchema, request.params);
+      const actor = progressActor(request);
+      if (
+        !actor.canViewAll &&
+        !(await options.workflowRepository.isUserAssignedToPurchaseOrder(
+          params.id,
+          actor.id,
+        ))
+      ) {
+        throw forbidden();
+      }
+      const page = await options.auditLogRepository.listPurchaseOrderTimeline(
+        params.id,
+        100,
+      );
+      if (page.total === 0) {
+        return mapProgressError(new ProgressTaskNotFoundError());
+      }
+      return {
+        items: page.items,
+        total: page.total,
       };
     },
   );

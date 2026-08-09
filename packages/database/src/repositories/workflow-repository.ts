@@ -485,6 +485,23 @@ export class WorkflowRepository {
     return this.listTasks(filters);
   }
 
+  async isUserAssignedToPurchaseOrder(
+    purchaseOrderId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const [record] = await this.database
+      .select({ id: purchaseOrderStageTasks.id })
+      .from(purchaseOrderStageTasks)
+      .where(
+        and(
+          eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId),
+          eq(purchaseOrderStageTasks.assigneeUserId, userId),
+        ),
+      )
+      .limit(1);
+    return Boolean(record);
+  }
+
   async findPurchaseOrderProgress(purchaseOrderId: string) {
     const tasks = await this.database
       .select(taskSelection)
