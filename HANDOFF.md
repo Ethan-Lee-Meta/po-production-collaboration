@@ -30,9 +30,9 @@
 | --- | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 私有主仓库 |
 | 默认分支 | `main` | 新工作必须从最新 `main` 建独立分支 |
-| 当前 main 基线 | `edd49e451368be52a0ee8f0d50d7347034817bd4` | PR #43 合并提交 |
-| 当前候选分支 | `codex/production-strong-gates` | 生产级强门禁，候选 PR #44 |
-| 最近 main CI | PR #43 合并后通过 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
+| 生产强门禁功能基线 | `4c19cedb64ac8724e6cf3a6d65caa86248c5043f` | PR #44 合并提交 |
+| 当前功能候选分支 | 无 | PR #44 已合并 |
+| 最近功能 PR CI | PR #44 合并前通过 | `verify`、`production-image`、`recovery-evidence` 全部通过 |
 | 线上部署状态 | 当前 main 没有最新生产服务器部署证据 | 不得把 CI 成功视为线上状态 |
 | 最后一次有部署证据的提交 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 2026-08-04 部署记录 |
 | 最后一次有部署证据的 Release | `/srv/po-flow/releases/f5f23f4adcc4` | 服务器发布目录 |
@@ -40,7 +40,7 @@
 | 最后一次有记录的生产备份 | `/srv/po-flow/backups/20260804T065749Z` | 数据库与存储校验记录 |
 | Mac 项目目录 | `/Users/lee/Documents/New project/po-production-collaboration` | 当前本地工作目录 |
 
-PR #43 已把综合安全加固合并进 main。当前开发工作位于 `codex/production-strong-gates`：增加迁移 `0020_production_operations`、环境身份、不可变迁移策略、显式参考同步、维护排空、备份 manifest/门禁报告/恢复凭证、`age` 加密可携导出、空环境导入、兼容回滚和管理员脱敏状态页。候选 PR #44 已创建；其实时 CI 状态以 GitHub 为准，尚未合并 main、未部署生产。
+PR #44 已把生产级强门禁合并进 main：增加迁移 `0020_production_operations`、环境身份、不可变迁移策略、显式参考同步、维护排空、备份 manifest/门禁报告/恢复凭证、`age` 加密可携导出、空环境导入、兼容回滚和管理员脱敏状态页。合并不等于生产部署；当前仍没有该版本的生产服务器部署证据。
 
 当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。当前生产门禁见 docs/operations/production-readiness.md。
 
@@ -57,7 +57,7 @@ git rev-parse HEAD
 
 ```bash
 git merge-base --is-ancestor \
-  edd49e451368be52a0ee8f0d50d7347034817bd4 \
+  4c19cedb64ac8724e6cf3a6d65caa86248c5043f \
   HEAD && echo "已包含当前交接基线"
 ```
 
