@@ -31,7 +31,7 @@
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 私有主仓库 |
 | 默认分支 | `main` | 新工作必须从最新 `main` 建独立分支 |
 | 当前 main 基线 | `edd49e451368be52a0ee8f0d50d7347034817bd4` | PR #43 合并提交 |
-| 当前候选分支 | `codex/production-strong-gates` | 生产级强门禁，尚未创建 PR |
+| 当前候选分支 | `codex/production-strong-gates` | 生产级强门禁，候选 PR #44 |
 | 最近 main CI | PR #43 合并后通过 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
 | 线上部署状态 | 当前 main 没有最新生产服务器部署证据 | 不得把 CI 成功视为线上状态 |
 | 最后一次有部署证据的提交 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 2026-08-04 部署记录 |
@@ -40,7 +40,7 @@
 | 最后一次有记录的生产备份 | `/srv/po-flow/backups/20260804T065749Z` | 数据库与存储校验记录 |
 | Mac 项目目录 | `/Users/lee/Documents/New project/po-production-collaboration` | 当前本地工作目录 |
 
-PR #43 已把综合安全加固合并进 main。当前开发工作位于 `codex/production-strong-gates`：增加迁移 `0020_production_operations`、环境身份、不可变迁移策略、显式参考同步、维护排空、备份 manifest/门禁报告/恢复凭证、`age` 加密可携导出、空环境导入、兼容回滚和管理员脱敏状态页。该候选分支尚未创建 PR、未合并 main、未部署生产。
+PR #43 已把综合安全加固合并进 main。当前开发工作位于 `codex/production-strong-gates`：增加迁移 `0020_production_operations`、环境身份、不可变迁移策略、显式参考同步、维护排空、备份 manifest/门禁报告/恢复凭证、`age` 加密可携导出、空环境导入、兼容回滚和管理员脱敏状态页。候选 PR #44 已创建；其实时 CI 状态以 GitHub 为准，尚未合并 main、未部署生产。
 
 当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。当前生产门禁见 docs/operations/production-readiness.md。
 

@@ -8,7 +8,7 @@
 ## 当前事实
 
 - GitHub main 为 `edd49e451368be52a0ee8f0d50d7347034817bd4`，即 PR #43 合并提交；合并后 CI 已通过。
-- 当前候选分支为 `codex/production-strong-gates`，尚未创建 PR、未合并 main、未部署生产。
+- 当前候选分支为 `codex/production-strong-gates`，候选 PR #44 已创建；其实时 CI 状态以 GitHub 为准，尚未合并 main、未部署生产。
 - 候选分支的本机证据包括全仓检查、迁移策略、Drizzle 元数据、安全审计、生产镜像、真实 PostgreSQL 备份恢复往返和 7 个 Playwright 流程。详见 [本地验证记录](2026-08-10-production-strong-gates-local-verification.md)。
 - CI/本机通过只证明提交可构建、可测试；不代表生产服务器、DNS、TLS、微信后台、异地备份或告警已经配置。
 - 本轮操作没有连接或修改生产服务器。
@@ -86,7 +86,7 @@ bash /srv/po-flow/releases/<sha>/infra/scripts/prepare-environment.sh \
 
 ## 明确未完成
 
-- 当前候选分支的 PR、GitHub 完整 CI 与 main 合并；
+- 候选 PR #44 的 GitHub 完整 CI、人工审查与 main 合并；
 - 正式服务器发布及强门禁首次采用；
 - 域名/TLS 证书签发与续期；
 - 真实微信凭据、人员绑定和真机验收；
