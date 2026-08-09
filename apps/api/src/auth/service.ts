@@ -33,7 +33,8 @@ function publicUser(record: SessionIdentityRecord): AuthenticatedUser {
     id: record.userId,
     username: record.username,
     displayName: record.displayName,
-    mustChangePassword: record.mustChangePassword,
+    mustChangePassword:
+      record.kind === "role_preview" ? false : record.mustChangePassword,
     roles: record.roleKeys.flatMap((role) => {
       const parsed = roleKeySchema.safeParse(role);
       return parsed.success ? [parsed.data] : [];
@@ -59,7 +60,7 @@ export class AuthService {
     userId: string,
     metadata: RequestMetadata,
     unavailableMessage: string,
-    kind: "standard" | "remembered" = "standard",
+    kind: "standard" | "remembered" | "role_preview" = "standard",
   ): Promise<AuthenticatedSession> {
     const account = await this.repository.findUserById(userId);
     if (account?.state !== "active") {
@@ -155,7 +156,12 @@ export class AuthService {
     userId: string,
     metadata: RequestMetadata,
   ): Promise<AuthenticatedSession> {
-    return this.issueSession(userId, metadata, "测试账号不可用。");
+    return this.issueSession(
+      userId,
+      metadata,
+      "测试账号不可用。",
+      "role_preview",
+    );
   }
 
   startMappedMiniappSession(

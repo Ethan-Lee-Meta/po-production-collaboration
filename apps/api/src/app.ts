@@ -175,6 +175,7 @@ export async function buildApp(
     const authGuards = createAuthGuards({
       csrfCookieName: cookieNames.csrf,
       repository: identityRepository,
+      rolePreviewEnabled: options.config.rolePreviewEnabled,
       sessionCookieName: cookieNames.session,
       toPublicUser: (record) => authService.toPublicUser(record),
     });

@@ -155,8 +155,10 @@ function renderLogin(message = "", showRetry = false): void {
           <p>使用管理员或已分配角色的账号登录。</p>
           <label><span>账号</span><input name="username" autocomplete="username" required maxlength="100" autofocus /></label>
           <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
-          <label class="login-remember"><input name="rememberMe" type="checkbox" /><span>记住此设备 30 天</span></label>
-          <small class="login-remember-note">仅建议在本人使用的 Mac 上勾选；公共或共用电脑请保持关闭。</small>
+          <div class="login-remember-group">
+            <label class="login-remember"><input name="rememberMe" type="checkbox" aria-describedby="login-remember-note" /><span>记住此设备 30 天</span></label>
+            <small id="login-remember-note" class="login-remember-note">仅建议本人使用的电脑上勾选。</small>
+          </div>
           <p class="form-error" role="alert">${escapeHtml(message)}</p>
           <button class="button button-primary login-button" type="submit">登录系统 <span>→</span></button>
           ${showRetry ? '<button class="button button-secondary" data-action="retry-start" type="button">重试连接</button>' : ""}

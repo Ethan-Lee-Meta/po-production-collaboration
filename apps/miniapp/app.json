@@ -1,5 +1,6 @@
 {
   "pages": [
+    "pages/role-preview-login/index",
     "pages/login/index",
     "pages/role-preview/index",
     "pages/workflow-settings/index",

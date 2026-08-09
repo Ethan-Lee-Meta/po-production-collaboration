@@ -48,11 +48,17 @@ if (appJson) {
     if (appJson.pages.includes("pages/role-preview/index")) {
       errors.push("正式发布包不能注册测试角色切换页。");
     }
+    if (appJson.pages.includes("pages/role-preview-login/index")) {
+      errors.push("正式发布包不能注册本地测试登录页。");
+    }
   }
 }
 
 if (await exists(path.join(projectDirectory, "pages", "role-preview"))) {
   errors.push("正式发布包不能包含 pages/role-preview 源码目录。");
+}
+if (await exists(path.join(projectDirectory, "pages", "role-preview-login"))) {
+  errors.push("正式发布包不能包含 pages/role-preview-login 源码目录。");
 }
 if (
   await exists(path.join(projectDirectory, "services", "role-preview-api.js"))

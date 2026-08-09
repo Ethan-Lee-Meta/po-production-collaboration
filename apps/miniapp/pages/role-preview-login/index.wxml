@@ -1,0 +1,23 @@
+<view class="login-page">
+  <view class="login-brand">
+    <text class="eyebrow">LOCAL DEVELOPMENT ONLY</text>
+    <text class="brand-mark">建</text>
+    <text class="brand-name">建意</text>
+    <text class="brand-copy">本地角色测试入口</text>
+  </view>
+
+  <view class="login-panel">
+    <text class="panel-index">01 / 管理员测试登录</text>
+    <label class="login-field">
+      <text>管理员账号</text>
+      <input value="{{username}}" placeholder="请输入管理员账号" bindinput="bindUsername" confirm-type="next" />
+    </label>
+    <label class="login-field">
+      <text>密码</text>
+      <input value="{{password}}" password placeholder="请输入密码" bindinput="bindPassword" bindconfirm="submit" confirm-type="done" />
+    </label>
+    <text wx:if="{{error}}" class="error-line">{{error}}</text>
+    <button class="login-submit" loading="{{submitting}}" disabled="{{!username || !password || submitting}}" bindtap="submit">进入角色预览</button>
+    <text class="login-note">该入口仅存在于开发源码，正式体验版和发布版会物理剔除。</text>
+  </view>
+</view>

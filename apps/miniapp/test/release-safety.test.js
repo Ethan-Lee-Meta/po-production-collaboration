@@ -83,7 +83,17 @@ test("formal release package excludes development-only identity switching", asyn
     assert.equal(appJson.pages.includes("pages/login/index"), true);
     assert.equal(appJson.pages.includes("pages/role-preview/index"), false);
     assert.equal(
+      appJson.pages.includes("pages/role-preview-login/index"),
+      false,
+    );
+    assert.equal(
       await pathExists(path.join(releaseDirectory, "pages", "role-preview")),
+      false,
+    );
+    assert.equal(
+      await pathExists(
+        path.join(releaseDirectory, "pages", "role-preview-login"),
+      ),
       false,
     );
     assert.equal(

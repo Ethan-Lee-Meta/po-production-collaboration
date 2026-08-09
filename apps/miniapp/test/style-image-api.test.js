@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { API_BASE_URL } = require("../config");
 
 function loadApi(wxOverrides = {}) {
   global.wx = {
@@ -52,10 +53,7 @@ test("downloads protected image content to a local preview path", async () => {
     "/api/v1/style-images/image-1/content",
   );
   assert.equal(result, "wxfile://tmp/image.png");
-  assert.equal(
-    captured.url,
-    "http://47.120.61.170/api/v1/style-images/image-1/content",
-  );
+  assert.equal(captured.url, `${API_BASE_URL}/style-images/image-1/content`);
   assert.equal(captured.header.Authorization, "Bearer miniapp-token");
 });
 
@@ -78,4 +76,28 @@ test("parses optimistic image conflicts from upload responses", async () => {
       error.statusCode === 409 &&
       /刷新/.test(error.message),
   );
+});
+
+test("keeps the current session when a development login attempt is rejected", async () => {
+  let relaunches = 0;
+  const api = loadApi({
+    reLaunch() {
+      relaunches += 1;
+    },
+    request(options) {
+      options.success({
+        statusCode: 401,
+        data: { code: "INVALID_CREDENTIALS", detail: "登录失败" },
+      });
+    },
+  });
+
+  await assert.rejects(
+    api.request("/development-login", {
+      method: "POST",
+      preserveSessionOnUnauthorized: true,
+    }),
+    (error) => error.code === "INVALID_CREDENTIALS",
+  );
+  assert.equal(relaunches, 0);
 });

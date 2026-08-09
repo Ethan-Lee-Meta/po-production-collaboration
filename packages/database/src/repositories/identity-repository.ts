@@ -31,6 +31,7 @@ export interface IdentityUserRecord {
 
 export interface SessionIdentityRecord {
   sessionId: string;
+  kind: "standard" | "remembered" | "role_preview";
   userId: string;
   username: string;
   displayName: string;
@@ -190,7 +191,7 @@ export class IdentityRepository {
     tokenHash: string;
     csrfTokenHash: string;
     expiresAt: Date;
-    kind?: "standard" | "remembered";
+    kind?: "standard" | "remembered" | "role_preview";
   }): Promise<{ id: string; expiresAt: Date }> {
     const [session] = await this.database
       .insert(sessions)
@@ -211,6 +212,7 @@ export class IdentityRepository {
     const [session] = await this.database
       .select({
         sessionId: sessions.id,
+        kind: sql<SessionIdentityRecord["kind"]>`${sessions.kind}`,
         userId: users.id,
         username: users.username,
         displayName: users.displayName,

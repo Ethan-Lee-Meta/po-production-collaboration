@@ -103,7 +103,7 @@ export const sessions = pgTable(
     index("sessions_user_expires_index").on(table.userId, table.expiresAt),
     check(
       "sessions_kind_valid",
-      sql`${table.kind} in ('standard', 'remembered')`,
+      sql`${table.kind} in ('standard', 'remembered', 'role_preview')`,
     ),
   ],
 );

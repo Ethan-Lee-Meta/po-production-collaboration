@@ -37,6 +37,7 @@ const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
 export function createAuthGuards(options: {
   csrfCookieName: string;
   repository: IdentityRepository;
+  rolePreviewEnabled: boolean;
   sessionCookieName: string;
   toPublicUser: (record: SessionIdentityRecord) => AuthenticatedUser;
 }) {
@@ -57,6 +58,9 @@ export function createAuthGuards(options: {
     if (!record) {
       throw unauthorized();
     }
+    if (record.kind === "role_preview" && !options.rolePreviewEnabled) {
+      throw unauthorized();
+    }
 
     request.authContext = {
       authenticationMethod: bearerToken ? "bearer" : "cookie",
@@ -67,6 +71,7 @@ export function createAuthGuards(options: {
     const requestPath = request.url.split("?", 1)[0];
     if (
       record.mustChangePassword &&
+      record.kind !== "role_preview" &&
       requestPath &&
       !PASSWORD_CHANGE_ALLOWED_PATHS.has(requestPath)
     ) {

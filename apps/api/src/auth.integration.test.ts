@@ -72,6 +72,7 @@ describeWithDatabase("authentication API", () => {
   });
 
   async function createUser(options?: {
+    mustChangePassword?: boolean;
     role?: (typeof ROLE_MATRIX)[number]["key"];
     state?: "active" | "disabled";
     username?: string;
@@ -83,6 +84,7 @@ describeWithDatabase("authentication API", () => {
         username,
         displayName: "测试用户",
         passwordHash: await hashPassword("correct-password"),
+        mustChangePassword: options?.mustChangePassword ?? false,
         state: options?.state ?? "active",
       })
       .returning({ id: schema.users.id });
@@ -296,6 +298,63 @@ describeWithDatabase("authentication API", () => {
         headers: { authorization },
       });
       expect(logoutResponse.statusCode).toBe(204);
+    } finally {
+      await previewApp.close();
+    }
+  });
+
+  it("lets an administrator preview a forced-change workflow identity", async () => {
+    await createUser();
+    const targetUserId = await createUser({
+      mustChangePassword: true,
+      role: "front_finishing",
+      username: "preview-target",
+    });
+    const previewConnection = createDatabase(testDatabaseUrl as string, 4);
+    const previewApp = await buildApp({
+      config: { ...config, rolePreviewEnabled: true },
+      databaseConnection: previewConnection,
+    });
+
+    try {
+      const loginResponse = await previewApp.inject({
+        method: "POST",
+        url: "/api/v1/auth/miniapp/login",
+        payload: { username: "admin", password: "correct-password" },
+      });
+      expect(loginResponse.statusCode).toBe(200);
+
+      const previewResponse = await previewApp.inject({
+        method: "POST",
+        url: "/api/v1/auth/miniapp/test-session",
+        headers: {
+          authorization: `Bearer ${loginResponse.json().accessToken}`,
+        },
+        payload: { userId: targetUserId },
+      });
+      expect(previewResponse.statusCode).toBe(200);
+      expect(previewResponse.json().user).toMatchObject({
+        mustChangePassword: false,
+        roles: ["front_finishing"],
+      });
+
+      const tasksResponse = await previewApp.inject({
+        method: "GET",
+        url: "/api/v1/workflow-tasks?scope=mine&bucket=ready",
+        headers: {
+          authorization: `Bearer ${previewResponse.json().accessToken}`,
+        },
+      });
+      expect(tasksResponse.statusCode).toBe(200);
+
+      const disabledPreviewResponse = await app.inject({
+        method: "GET",
+        url: "/api/v1/auth/session",
+        headers: {
+          authorization: `Bearer ${previewResponse.json().accessToken}`,
+        },
+      });
+      expect(disabledPreviewResponse.statusCode).toBe(401);
     } finally {
       await previewApp.close();
     }
