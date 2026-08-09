@@ -2528,6 +2528,8 @@ async function renderRoute(): Promise<void> {
       case "admin":
         await renderAdminPage({
           customers: state.customers,
+          openPurchaseOrder: (purchaseOrderId) =>
+            void showPurchaseOrder(purchaseOrderId),
           root: workspace(),
           session: activeSession,
           toast,

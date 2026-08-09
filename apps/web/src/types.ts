@@ -569,3 +569,36 @@ export interface DocumentPreflightResult {
   issues: DocumentPreflightIssue[];
   ready: boolean;
 }
+
+export interface AuditLogItem {
+  action: string;
+  actorId: string | null;
+  actorName: string | null;
+  actorUsername: string | null;
+  createdAt: string;
+  customerCode: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  cumulativeQuantity: number | null;
+  entityId: string | null;
+  entityType: string;
+  eventSource: "audit" | "status";
+  fieldKey: string | null;
+  fieldLabel: string | null;
+  id: string;
+  poNumber: string | null;
+  purchaseOrderId: string | null;
+  quantityDelta: number | null;
+  reason: string | null;
+  releasedQuantity: number | null;
+  requestId: string | null;
+  sourceClient: string;
+  stageKey: string | null;
+  stageLabel: string | null;
+}
+
+export interface AuditLogPage {
+  items: AuditLogItem[];
+  nextCursor: string | null;
+  total: number;
+}

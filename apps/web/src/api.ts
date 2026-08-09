@@ -9,6 +9,7 @@ import type { PurchaseOrderInsights } from "./purchase-order-insights.js";
 import { installPurchaseOrderInsights } from "./purchase-order-insights-ui.js";
 import type {
   AccountUser,
+  AuditLogPage,
   AuthSession,
   BusinessDocumentTemplateKey,
   Customer,
@@ -141,6 +142,8 @@ export const api = {
       json("PUT", { currentPassword, newPassword }),
     ),
   accountUsers: () => request<ListResponse<AccountUser>>("/admin/users"),
+  auditEvents: (query = "") =>
+    request<AuditLogPage>(`/admin/audit-events${query}`),
   resetAccountPassword: (
     userId: string,
     currentPassword: string,
@@ -275,6 +278,10 @@ export const api = {
   task: (id: string) => request<WorkflowTaskDetail>(`/workflow-tasks/${id}`),
   purchaseOrderProgress: (id: string) =>
     request<PurchaseOrderProgress>(`/purchase-orders/${id}/progress`),
+  purchaseOrderTimeline: (id: string) =>
+    request<Pick<AuditLogPage, "items" | "total">>(
+      `/purchase-orders/${id}/timeline`,
+    ),
   imports: registeredImports,
   import: registeredImport,
   acceptImport: async (id: string, body: Record<string, unknown>) => {

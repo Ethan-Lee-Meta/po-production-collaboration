@@ -2,6 +2,7 @@ import {
   customerRowClassName,
   isCustomerRowActivationKey,
 } from "./admin-customer-row.js";
+import { mountAuditLogAdmin } from "./audit-log-admin.js";
 import { mountCustomerWorkspace } from "./admin-customer-workspace.js";
 import { ApiError, api } from "./api.js";
 import {
@@ -29,12 +30,14 @@ type AdminTab =
   | "special-process"
   | "profiles"
   | "customers"
-  | "accounts";
+  | "accounts"
+  | "audit-log";
 
 type Toast = (message: string, type?: "success" | "error") => void;
 
 interface AdminPageContext {
   customers: Customer[];
+  openPurchaseOrder: (purchaseOrderId: string) => void;
   root: HTMLElement;
   session: AuthSession;
   toast: Toast;
@@ -162,6 +165,7 @@ function overviewMarkup(data: AdminData, customers: Customer[]): string {
       <button type="button" data-admin-tab="profiles"><span>04</span><div><b>我方主体资料</b><small>维护出口方公司、税号、银行账户与开票资料。</small></div></button>
       <button type="button" data-admin-tab="customers"><span>05</span><div><b>客户资料工作台</b><small>维护开票主体、收货方、通知方、贸易默认值和来源候选。</small></div></button>
       <button type="button" data-admin-tab="accounts"><span>06</span><div><b>账号与会话</b><small>重置密码、停用账号并撤销已登录设备。</small></div></button>
+      <button type="button" data-admin-tab="audit-log"><span>07</span><div><b>统一操作日志</b><small>查询网页、小程序、Worker 与系统操作及节点更新时间。</small></div></button>
     </section>`;
 }
 
@@ -268,6 +272,7 @@ function customersMarkup(
 
 export async function renderAdminPage({
   customers,
+  openPurchaseOrder,
   root,
   session,
   toast,
@@ -306,9 +311,11 @@ export async function renderAdminPage({
       content = customersMarkup(customers, editingCustomerId);
     } else if (activeTab === "accounts") {
       content = accountsMarkup(data.accounts);
+    } else if (activeTab === "audit-log") {
+      content = '<div id="admin-audit-log"></div>';
     }
     root.innerHTML = `
-      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、特殊工序权限、我方主体与完整客户资料。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
+      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、特殊工序权限、主体客户资料与操作日志。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
       <nav class="admin-tabs" aria-label="后台管理模块">
         ${tabButton("overview", activeTab, "管理首页")}
         ${tabButton("translations", activeTab, "中英文对照")}
@@ -317,6 +324,7 @@ export async function renderAdminPage({
         ${tabButton("profiles", activeTab, "主体资料")}
         ${tabButton("customers", activeTab, "客户资料")}
         ${tabButton("accounts", activeTab, "账号安全")}
+        ${tabButton("audit-log", activeTab, "操作日志")}
       </nav>
       <div class="admin-content">${content}</div>`;
     bind();
@@ -354,6 +362,15 @@ export async function renderAdminPage({
         render();
       });
     });
+
+    const auditLogRoot = root.querySelector<HTMLElement>("#admin-audit-log");
+    if (auditLogRoot) {
+      mountAuditLogAdmin({
+        accounts: data.accounts,
+        onOpenPurchaseOrder: openPurchaseOrder,
+        root: auditLogRoot,
+      });
+    }
 
     root
       .querySelectorAll<HTMLButtonElement>("[data-delete-test-po]")
