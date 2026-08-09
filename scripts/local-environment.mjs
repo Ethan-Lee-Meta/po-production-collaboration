@@ -64,15 +64,68 @@ export async function ensureLocalAdminPassword({
   return { created: true, password, source: "file" };
 }
 
+export async function readExistingLocalAdminPassword({ filePath, override }) {
+  if (override) {
+    if (override.length < 12) {
+      throw new Error("ADMIN_PASSWORD must contain at least 12 characters.");
+    }
+    return { created: false, password: override, source: "environment" };
+  }
+  try {
+    const password = (await readFile(filePath, "utf8")).trim();
+    if (password.length < 12) {
+      throw new Error(`Stored local administrator password is invalid: ${filePath}`);
+    }
+    return { created: false, password, source: "file" };
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function chooseLocalPreparation({ initialize, verify }) {
+  try {
+    await verify();
+    return "reuse";
+  } catch (verificationError) {
+    try {
+      await initialize();
+      return "initialized";
+    } catch (initializationError) {
+      throw new Error(
+        `Local environment is neither verified nor empty. Run pnpm local:migrate and then pnpm local:adopt with an operator and reason. Verification: ${
+          verificationError instanceof Error
+            ? verificationError.message
+            : "failed"
+        }. Initialization: ${
+          initializationError instanceof Error
+            ? initializationError.message
+            : "failed"
+        }.`,
+      );
+    }
+  }
+}
+
 export function createLocalEnvironment(root = repositoryRoot) {
   return {
     ...process.env,
     DATABASE_URL: "postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow",
+    CONTROL_ROOT: path.join(root, ".data", "control"),
     FILE_SCAN_MODE: "structure-only",
     HOST: "127.0.0.1",
     LOG_LEVEL: "debug",
+    MIGRATION_MODE: "verify",
     NODE_ENV: "development",
     PORT: "8080",
+    PO_FLOW_ENVIRONMENT: "local",
     PUBLIC_ORIGIN: "http://127.0.0.1:4173",
     ROLE_PREVIEW_ENABLED: "true",
     SESSION_COOKIE_SECURE: "false",
@@ -283,33 +336,78 @@ async function localUp() {
   ]);
 
   const localEnvironment = createLocalEnvironment();
+  await mkdir(localEnvironment.CONTROL_ROOT, { mode: 0o750, recursive: true });
+  const preparation = await chooseLocalPreparation({
+    initialize: () =>
+      run(
+        executable("corepack"),
+        [
+          "pnpm",
+          "--filter",
+          "@po-flow/api",
+          "environment:initialize",
+          "--confirm-empty",
+          "--operator",
+          "local-init",
+          "--reason",
+          "Initialize a genuinely empty local development environment.",
+        ],
+        { capture: true, env: localEnvironment },
+      ),
+    verify: () =>
+      run(
+        executable("corepack"),
+        ["pnpm", "--filter", "@po-flow/api", "environment:verify"],
+        { capture: true, env: localEnvironment },
+      ),
+  });
   const passwordFile = path.join(
     repositoryRoot,
     ".data",
     "local",
     "admin-password",
   );
-  const admin = await ensureLocalAdminPassword({
-    filePath: passwordFile,
-    override: process.env.ADMIN_PASSWORD,
-  });
-  const adminEnvironment = {
-    ...localEnvironment,
-    ADMIN_DISPLAY_NAME: process.env.ADMIN_DISPLAY_NAME ?? "本地管理员",
-    ADMIN_PASSWORD: admin.password,
-    ADMIN_USERNAME: process.env.ADMIN_USERNAME ?? "admin",
-  };
-
-  await run(
-    executable("corepack"),
-    ["pnpm", "--filter", "@po-flow/api", "reference-data:sync"],
-    { env: localEnvironment },
-  );
-  await run(
-    executable("corepack"),
-    ["pnpm", "--filter", "@po-flow/api", "admin:create"],
-    { env: adminEnvironment },
-  );
+  const admin =
+    preparation === "initialized"
+      ? await ensureLocalAdminPassword({
+          filePath: passwordFile,
+          override: process.env.ADMIN_PASSWORD,
+        })
+      : await readExistingLocalAdminPassword({
+          filePath: passwordFile,
+          override: process.env.ADMIN_PASSWORD,
+        });
+  const adminUsername = process.env.ADMIN_USERNAME ?? "admin";
+  if (preparation === "initialized") {
+    if (!admin) throw new Error("Local administrator password is unavailable.");
+    await run(
+      executable("corepack"),
+      [
+        "pnpm",
+        "--filter",
+        "@po-flow/api",
+        "reference-data:sync",
+        "--apply",
+        "--operator",
+        "local-init",
+        "--reason",
+        "Initialize reference data for a new local development environment.",
+      ],
+      { env: localEnvironment },
+    );
+    await run(
+      executable("corepack"),
+      ["pnpm", "--filter", "@po-flow/api", "admin:create"],
+      {
+        env: {
+          ...localEnvironment,
+          ADMIN_DISPLAY_NAME: process.env.ADMIN_DISPLAY_NAME ?? "本地管理员",
+          ADMIN_PASSWORD: admin.password,
+          ADMIN_USERNAME: adminUsername,
+        },
+      },
+    );
+  }
   await run(executable("corepack"), [
     "pnpm",
     "--filter",
@@ -343,12 +441,16 @@ async function localUp() {
     process.stdout.write("\nLocal PO Flow is ready:\n");
     process.stdout.write("  Web:      http://127.0.0.1:4173\n");
     process.stdout.write("  API:      http://127.0.0.1:8080/api/v1\n");
-    process.stdout.write(`  Username: ${adminEnvironment.ADMIN_USERNAME}\n`);
+    process.stdout.write(`  Username: ${adminUsername}\n`);
     process.stdout.write("  Uploads:  local structure inspection enabled\n");
-    if (admin.created || admin.source === "environment") {
+    if (admin && (admin.created || admin.source === "environment")) {
       process.stdout.write(`  Password: ${admin.password}\n`);
-    } else {
+    } else if (admin) {
       process.stdout.write(`  Password: stored in ${passwordFile}\n`);
+    } else {
+      process.stdout.write(
+        "  Password: not stored locally; rotate it with the explicit admin:create command.\n",
+      );
     }
     process.stdout.write("Press Ctrl+C to stop API, Worker, and Web.\n\n");
     await stopOnSignalOrExit(children);
@@ -366,6 +468,39 @@ async function localDown() {
   );
 }
 
+async function localDatabaseCommand(command, extraArguments) {
+  assertNode22();
+  await ensureDependencies();
+  await run(executable("docker"), [
+    ...composeArguments,
+    "up",
+    "-d",
+    "--wait",
+  ]);
+  const environment = createLocalEnvironment();
+  await mkdir(environment.CONTROL_ROOT, { mode: 0o750, recursive: true });
+  if (command === "migrate") {
+    await run(
+      executable("corepack"),
+      ["pnpm", "--filter", "@po-flow/database", "db:migrate"],
+      { env: environment },
+    );
+    return;
+  }
+  await run(
+    executable("corepack"),
+    [
+      "pnpm",
+      "--filter",
+      "@po-flow/api",
+      command === "adopt" ? "environment:adopt" : "environment:initialize",
+      command === "adopt" ? "--confirm-adopt" : "--confirm-empty",
+      ...extraArguments,
+    ],
+    { env: environment },
+  );
+}
+
 async function main() {
   const command = process.argv[2];
   if (command === "up") {
@@ -376,7 +511,13 @@ async function main() {
     await localDown();
     return;
   }
-  throw new Error("Usage: node scripts/local-environment.mjs <up|down>");
+  if (command === "migrate" || command === "adopt" || command === "init") {
+    await localDatabaseCommand(command, process.argv.slice(3));
+    return;
+  }
+  throw new Error(
+    "Usage: node scripts/local-environment.mjs <up|down|migrate|adopt|init>",
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

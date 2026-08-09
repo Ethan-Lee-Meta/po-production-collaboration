@@ -31,10 +31,21 @@ if [[ ! "$release_sha" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
 fi
 release_sha=${release_sha,,}
 
-if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$api_environment_file" || ! -f "$nginx_config_source" || ! -f "$nginx_config_renderer" || ! -f "$web_verifier" ]]; then
+if [[ ! -f "$compose_file" || ! -f "$environment_file" || ! -f "$api_environment_file" || ! -f "$nginx_config_source" || ! -f "$nginx_config_renderer" || ! -f "$web_verifier" || ! -f "$release_directory/infra/release-schema.json" || ! -f "$release_directory/infra/scripts/lib/production-operations.sh" ]]; then
   echo "Release, Compose/API environment, or verification configuration is missing." >&2
   exit 66
 fi
+
+source "$release_directory/infra/scripts/lib/production-operations.sh"
+target_schema=$(sed -n 's/.*"currentSchema"[[:space:]]*:[[:space:]]*"\([0-9a-z_]*\)".*/\1/p' "$release_directory/infra/release-schema.json" | head -n 1)
+[[ "$target_schema" =~ ^[0-9]{4}_[a-z0-9_]+$ ]] || po_fail "target release schema is invalid"
+PO_FLOW_BACKUP_ROOT=${PO_FLOW_BACKUP_ROOT:-/srv/po-flow/backups}
+PO_FLOW_CONTROL_ROOT=${PO_FLOW_CONTROL_ROOT:-/srv/po-flow/control}
+PO_FLOW_STORAGE_ROOT=${PO_FLOW_STORAGE_ROOT:-/srv/po-flow/storage}
+PO_FLOW_POSTGRES_CONTAINER=${PO_FLOW_POSTGRES_CONTAINER:-po-flow-postgres-1}
+PO_FLOW_ENVIRONMENT=${PO_FLOW_ENVIRONMENT:-production}
+po_initialize_directories
+po_acquire_lock
 
 public_origin=
 public_host=
@@ -177,11 +188,47 @@ install_nginx_config() {
 
 deployment_committed=false
 rollback_started=false
+activation_started=false
+migration_started=false
+maintenance_operation_id=
+preflight_root=$(mktemp -d /tmp/po-flow-deploy-preflight.XXXXXX)
+
+describe_applied_migrations() {
+  local destination=$1
+  APP_IMAGE="$image_tag" RELEASE_SHA="$release_sha" \
+    docker compose --env-file "$environment_file" -f "$compose_file" \
+      run --rm --no-deps -T api node dist/cli/describe-migrations.js >"$destination"
+}
+
+run_release_preflight() {
+  local current_manifest=$1
+  local target_manifest=$2
+  local applied_file=$3
+  cp "$current_manifest" "$preflight_root/current-release.json"
+  cp "$target_manifest" "$preflight_root/target-release.json"
+  cp "$applied_file" "$preflight_root/applied.json"
+  docker run --rm --network none --read-only --user 0:0 \
+    --security-opt no-new-privileges=true --cap-drop ALL \
+    --volume "$release_directory:/release:ro" \
+    --volume "$preflight_root:/preflight:ro" \
+    "$image_tag" node /release/scripts/migration-policy.mjs --preflight \
+    --root /release --applied /preflight/applied.json \
+    --current-release /preflight/current-release.json \
+    --target-release /preflight/target-release.json
+}
+
+cleanup_preflight() {
+  if [[ "$preflight_root" == /tmp/po-flow-deploy-preflight.* ]]; then
+    rm -rf -- "$preflight_root"
+  fi
+}
+trap cleanup_preflight EXIT
 
 rollback_deployment() {
   local failure_status=$1
   local previous_compose
   local previous_revision
+  local rollback_applied="$preflight_root/rollback-applied.json"
 
   if [[ "$deployment_committed" == true || "$rollback_started" == true ]]; then
     return
@@ -190,27 +237,89 @@ rollback_deployment() {
   trap - ERR
   set +e
 
-  echo "Deployment failed before commit; attempting rollback." >&2
+  echo "Deployment gate failed; evaluating safe rollback." >&2
+  if [[ "$migration_started" != true && "$activation_started" != true ]]; then
+    if [[ -n "$maintenance_operation_id" ]]; then
+      po_remove_maintenance_marker "$maintenance_operation_id" || true
+    fi
+    cleanup_preflight
+    echo "No schema or release activation occurred; the previous release remains active." >&2
+    exit "$failure_status"
+  fi
   previous_compose="$current_release/infra/docker/compose.prod.yml"
-  if [[ -n "$current_image" && -f "$previous_compose" ]]; then
+  if [[ -n "$current_image" && -f "$previous_compose" && -f "$current_release/infra/release-schema.json" ]]; then
+    if ! describe_applied_migrations "$rollback_applied" || \
+      ! run_release_preflight "$release_directory/infra/release-schema.json" \
+        "$current_release/infra/release-schema.json" "$rollback_applied"; then
+      docker compose --env-file "$environment_file" -f "$compose_file" stop api worker
+      cleanup_preflight
+      echo "Rollback refused because the previous release is not compatible with the current schema. Maintenance remains enabled." >&2
+      exit "$failure_status"
+    fi
     export APP_IMAGE="$current_image"
     previous_revision=$(image_revision "$current_image" 2>/dev/null || true)
+    previous_revision=${previous_revision,,}
     if [[ -n "$previous_revision" && "$previous_revision" != "<no value>" ]]; then
       export RELEASE_SHA="$previous_revision"
     fi
-    docker compose --env-file "$environment_file" -f "$previous_compose" up -d api worker
+    if ! docker compose --env-file "$environment_file" -f "$previous_compose" up -d --wait api worker; then
+      cleanup_preflight
+      echo "Compatible rollback failed health startup. Maintenance remains enabled." >&2
+      exit "$failure_status"
+    fi
   else
     docker compose --env-file "$environment_file" -f "$compose_file" stop api worker
+    cleanup_preflight
+    echo "Rollback metadata is unavailable; services stopped and maintenance remains enabled." >&2
+    exit "$failure_status"
   fi
 
   if [[ -n "$current_release" && -d "$current_release" ]]; then
     ln -sfn "$current_release" /srv/po-flow/current
   fi
   restore_previous_nginx_config
-  nginx -t && systemctl reload nginx
+  if ! nginx -t || ! systemctl reload nginx || \
+    ! curl --fail --silent --show-error --max-time 10 \
+      http://127.0.0.1:8080/api/v1/health/ready >/dev/null; then
+    cleanup_preflight
+    echo "Rollback health verification failed. Maintenance remains enabled." >&2
+    exit "$failure_status"
+  fi
+  if ! APP_IMAGE="$image_tag" RELEASE_SHA="$release_sha" \
+    docker compose --env-file "$environment_file" -f "$compose_file" \
+      run --rm --no-deps -T api node dist/cli/record-production-operation.js \
+      --operation rollback --operation-id "$maintenance_operation_id" \
+      --operator "${PO_FLOW_DEPLOY_OPERATOR:-release-operator}" \
+      --reason "verified compatible rollback after deployment failure" \
+      --release "$previous_revision"; then
+    cleanup_preflight
+    echo "Rollback audit recording failed. Maintenance remains enabled." >&2
+    exit "$failure_status"
+  fi
+  if [[ -n "${latest_backup:-}" ]]; then
+    if ! po_record_control_operation "$image_tag" "$latest_backup" record-deployment \
+      --manifest /backup/manifest.json --operation-id "$maintenance_operation_id" \
+      --operation rollback --target-release "$previous_revision" \
+      --schema-head "$target_schema" \
+      --started-at "$deployment_started_at"; then
+      cleanup_preflight
+      echo "Rollback gate report failed. Maintenance remains enabled." >&2
+      exit "$failure_status"
+    fi
+  fi
+  if ! po_remove_maintenance_marker "$maintenance_operation_id"; then
+    cleanup_preflight
+    echo "Rollback could not clear its maintenance marker." >&2
+    exit "$failure_status"
+  fi
+  if [[ -n "${latest_backup:-}" ]]; then
+    po_record_control_operation "$image_tag" "$latest_backup" refresh-maintenance \
+      --manifest /backup/manifest.json || true
+  fi
   cleanup_nginx_backup
+  cleanup_preflight
 
-  echo "Rollback attempt completed. Database migrations are not reverted automatically." >&2
+  echo "Compatible rollback verified. Database migrations were retained and maintenance was cleared." >&2
   exit "$failure_status"
 }
 
@@ -279,20 +388,43 @@ extract_web_client
 
 trap 'rollback_deployment "$?"' ERR
 docker compose --env-file "$environment_file" -f "$compose_file" up -d --wait postgres clamav
-case "${PO_FLOW_INITIALIZE_REFERENCE_DATA:-false}" in
-  true)
-    docker compose --env-file "$environment_file" -f "$compose_file" run --rm -e CONFIRM_REFERENCE_DATA_SYNC=true api node dist/cli/sync-reference-data.js
-    ;;
-  false|"") ;;
-  *)
-    echo "PO_FLOW_INITIALIZE_REFERENCE_DATA must be true or false." >&2
-    false
-    ;;
-esac
-if [[ -n "${ADMIN_PASSWORD:-}" ]]; then
-  docker compose --env-file "$environment_file" -f "$compose_file" run --rm \
-    -e ADMIN_PASSWORD api node dist/cli/create-admin.js
+applied_file="$preflight_root/applied-before.json"
+describe_applied_migrations "$applied_file"
+current_manifest="$release_directory/infra/release-schema.json"
+if [[ -n "$current_release" && -f "$current_release/infra/release-schema.json" ]]; then
+  current_manifest="$current_release/infra/release-schema.json"
 fi
+run_release_preflight "$current_manifest" \
+  "$release_directory/infra/release-schema.json" "$applied_file"
+
+maintenance_operation_id=$(po_new_uuid)
+instance_id=$(po_read_instance_id)
+deployment_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+deploy_operator=${PO_FLOW_DEPLOY_OPERATOR:-release-operator}
+deploy_reason=${PO_FLOW_DEPLOY_REASON:-verified gated production deployment}
+po_create_maintenance_marker "$maintenance_operation_id" "$instance_id" \
+  "$deploy_operator" "$deploy_reason" \
+  "$release_sha" "$deployment_started_at"
+po_wait_for_drain "$maintenance_operation_id"
+
+PO_FLOW_LOCK_HELD=1 \
+PO_FLOW_MAINTENANCE_OPERATION_ID="$maintenance_operation_id" \
+PO_FLOW_RELEASE_DIRECTORY="$release_directory" \
+APP_IMAGE="$image_tag" RELEASE_SHA="$release_sha" \
+  bash "$release_directory/infra/scripts/backup.sh"
+latest_backup=$(po_resolve_backup_directory "")
+PO_FLOW_LOCK_HELD=1 PO_FLOW_RELEASE_DIRECTORY="$release_directory" \
+APP_IMAGE="$image_tag" \
+  bash "$release_directory/infra/scripts/restore-rehearsal.sh" "$latest_backup"
+po_verify_restore_receipt "$image_tag" "$latest_backup"
+
+migration_started=true
+APP_IMAGE="$image_tag" RELEASE_SHA="$release_sha" \
+  docker compose --env-file "$environment_file" -f "$compose_file" \
+    run --rm --no-deps -T api \
+    node node_modules/@po-flow/database/dist/migrate.js
+
+activation_started=true
 docker compose --env-file "$environment_file" -f "$compose_file" up -d api
 
 for attempt in $(seq 1 30); do
@@ -319,8 +451,25 @@ for attempt in $(seq 1 30); do
     install_nginx_config
     ln -sfn "$release_directory" /srv/po-flow/current
     verify_public_web
+    PO_FLOW_RELEASE_DIRECTORY="$release_directory" \
+      bash "$release_directory/infra/scripts/health-check.sh"
+    APP_IMAGE="$image_tag" RELEASE_SHA="$release_sha" \
+      docker compose --env-file "$environment_file" -f "$compose_file" \
+        run --rm --no-deps -T api node dist/cli/record-production-operation.js \
+        --operation deploy --operation-id "$maintenance_operation_id" \
+        --operator "$deploy_operator" --reason "$deploy_reason" \
+        --release "$release_sha"
+    po_record_control_operation "$image_tag" "$latest_backup" record-deployment \
+      --manifest /backup/manifest.json --operation-id "$maintenance_operation_id" \
+      --operation deploy --target-release "$release_sha" \
+      --schema-head "$target_schema" \
+      --started-at "$deployment_started_at"
+    po_remove_maintenance_marker "$maintenance_operation_id"
+    po_record_control_operation "$image_tag" "$latest_backup" refresh-maintenance \
+      --manifest /backup/manifest.json
     deployment_committed=true
     cleanup_nginx_backup
+    cleanup_preflight
     echo "Deployment healthy"
     echo "  release:  $release_directory"
     echo "  revision: $(image_revision "$image_tag")"

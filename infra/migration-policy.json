@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "migrations": [
+    {
+      "index": 0,
+      "tag": "0000_little_kid_colt",
+      "classification": "additive",
+      "sqlSha256": "3814000b81536831cd9f6f4f52d1d2a4c6e41356989129270d4c1a8e9261b74c",
+      "snapshotSha256": "4566d7529dfbe428ec94d5f31152c6a84b8a5abd414e32ca89af82449656314b"
+    },
+    {
+      "index": 1,
+      "tag": "0001_ancient_gwen_stacy",
+      "classification": "additive",
+      "sqlSha256": "d8ed8d10080460d42ac9130c24a550f25652f40892faf21a780c1d78ea9a0c8a",
+      "snapshotSha256": "a2ddf403768e5c2764b1b9cc31c9c6b1ab68aa14dcfdeb407663e19a84ee6be2"
+    },
+    {
+      "index": 2,
+      "tag": "0002_majestic_genesis",
+      "classification": "destructive",
+      "sqlSha256": "86fc2f7106f06d84327989aacc34f5f44c32ee3ca8236a2db7e818e524c344ee",
+      "snapshotSha256": "f77477014ea2e9735b56af46117acc6343aafca4a91cc5a9fefb4056739f0f87",
+      "approval": {
+        "approvedAt": "2026-08-09T00:00:00.000Z",
+        "reviewer": "production-hardening-review",
+        "reason": "Legacy migration intentionally invalidated all pre-hardening sessions before production use."
+      }
+    },
+    {
+      "index": 3,
+      "tag": "0003_late_sentinel",
+      "classification": "additive",
+      "sqlSha256": "904e11e14b8298d853f413aece4ff9fb18d5d826cc9893cf6267660f698306eb",
+      "snapshotSha256": "1566375c0e3b7af6ce347fffce30e3b0fa9a8f2ad2b2d2dfbb363aae221f4c84"
+    },
+    {
+      "index": 4,
+      "tag": "0004_complex_pyro",
+      "classification": "additive",
+      "sqlSha256": "0294a1e72ac5d9ca4072bcd5af24a736980c9ec82bd607806e252eec8293ae83",
+      "snapshotSha256": "8ba5d68548d8c4173f192820ff5b8be9abb41c07d99ff3ea6007a234f8db0305"
+    },
+    {
+      "index": 5,
+      "tag": "0005_charming_hitman",
+      "classification": "additive",
+      "sqlSha256": "c263fc290a6ee1e380ef6bc912b09e7beae955082e58054324c310d28d97b0d8",
+      "snapshotSha256": "1cb93132d3e3b671fd1dad9d1bf5940369aa625a3277fdb7df96dc5e235795ca"
+    },
+    {
+      "index": 6,
+      "tag": "0006_sparkling_lorna_dane",
+      "classification": "review-required",
+      "sqlSha256": "94db1a54e9f561dabad562406fb02dc39a8b5b69cc599429eced2a77434953bf",
+      "snapshotSha256": "4b872737440781386fc27a56a1cf65fdebdbe8f39192d3386b5da55244964ee6",
+      "approval": {
+        "approvedAt": "2026-08-09T00:00:00.000Z",
+        "reviewer": "production-hardening-review",
+        "reason": "Legacy duplicate-prevention index was deliberately replaced by the following schema design."
+      }
+    },
+    {
+      "index": 7,
+      "tag": "0007_stormy_sabretooth",
+      "classification": "additive",
+      "sqlSha256": "64a35244610528fe95cd6d4fb24abd042740cd47bbfa4f0d731a3d33a3004733",
+      "snapshotSha256": "5adc67e0f52db7a6ae6dbeb3af181f3c77183a9a63e8716a340dbcced9137ae5"
+    },
+    {
+      "index": 8,
+      "tag": "0008_volatile_pride",
+      "classification": "additive",
+      "sqlSha256": "42afa249c79e39a28d1b9652318600b2735fd48cddee281b3ac54eaf99c9014c",
+      "snapshotSha256": "e82758df23319d9c01fdb71ad3ea75df508092b6b3cb9064f70313245ade4552"
+    },
+    {
+      "index": 9,
+      "tag": "0009_business_documents",
+      "classification": "additive",
+      "sqlSha256": "e60f8514418b83f1a08df0a8e7decf639583d8f0d130aa614a1daab2187d1580",
+      "snapshotSha256": "e8bd794d7543deee36b2d8fe8f2fffe2f3fc3bfdab5dee282c0b7baa5ee7344b"
+    },
+    {
+      "index": 10,
+      "tag": "0010_outstanding_king_cobra",
+      "classification": "review-required",
+      "sqlSha256": "3f9e9c4df4b5de7ed889c38bcf9b2f9895951f4a6b17cc8b2e1b3e52bc7e5b29",
+      "snapshotSha256": "7e5a22b3d5b7240844150f3018995bc07e53c65ace8e5e81401b00f82f03c724",
+      "approval": {
+        "approvedAt": "2026-08-09T00:00:00.000Z",
+        "reviewer": "production-hardening-review",
+        "reason": "Optional PO dates were a reviewed compatibility relaxation that did not remove stored values."
+      }
+    },
+    {
+      "index": 11,
+      "tag": "0011_special_process_delegate",
+      "classification": "additive",
+      "sqlSha256": "8ef29d6aa7732c23516f7e13cf0da78b8a3575aa4e8fa4bb0f82a2bae8cc1ab1",
+      "snapshotSha256": "189c9a4fb305bcc7ef270a3a92b16032ce95db53f16b37f3fa221045ec02514f"
+    },
+    {
+      "index": 12,
+      "tag": "0012_translation_dictionary",
+      "classification": "additive",
+      "sqlSha256": "e44c2101d00c57d35af250d8bb40e5c6c303c6a5f0d0987798f421a6afa89f20",
+      "snapshotSha256": "dc3f93f0bb100bd33ff2b0bb635691d1383f193fbf18421b005d654866ea479b"
+    },
+    {
+      "index": 13,
+      "tag": "0013_watery_wolfpack",
+      "classification": "additive",
+      "sqlSha256": "4b6fd17048c62b9608abd184270b4c22d2f9185d65351c5dc5cecde869479fac",
+      "snapshotSha256": "196f6fb08677be55e90c5da2effe054c5102dbe5afa0c1d93b2a647a6a69bdac"
+    },
+    {
+      "index": 14,
+      "tag": "0014_common_red_shift",
+      "classification": "additive",
+      "sqlSha256": "254608e66d0689a97421142365bfe621d58c82ad806b93128f060b06c41a3015",
+      "snapshotSha256": "2fc869ce2455802332dfb983fed01d14b5e6e93bacd10a2be3fa18660e87f060"
+    },
+    {
+      "index": 15,
+      "tag": "0015_wechat_miniapp_identity",
+      "classification": "additive",
+      "sqlSha256": "e42bc6eca13eb7edf9b49d4dea43821f67b2560fc2c7513bc872fe90e49c4466",
+      "snapshotSha256": "c581253089f10b1796229ce2694117bc0a1c20f6118d0d48ce82a4f9ad0abd0a"
+    },
+    {
+      "index": 16,
+      "tag": "0016_customer_master_data",
+      "classification": "review-required",
+      "sqlSha256": "7f9408817af858f84fa10aa14fc268869de4421c56f34cf680b0d5e42a238e88",
+      "snapshotSha256": "9e68434240d13f5c40403078bb7f50a3af68d4a69f90cf2bf8cd4d2bcbe78187",
+      "approval": {
+        "approvedAt": "2026-08-09T00:00:00.000Z",
+        "reviewer": "production-hardening-review",
+        "reason": "Customer master-data migration replaced one constraint and backfilled structured profile data."
+      }
+    },
+    {
+      "index": 17,
+      "tag": "0017_security_runtime",
+      "classification": "review-required",
+      "sqlSha256": "7664a86c61241866543f86dbd419ce7fd66f2e9f96df3c008fd2c766399e2943",
+      "snapshotSha256": "2089d052961fe5100625d52c93c755ce8ff312c59834b16104851506bf0e79b0",
+      "approval": {
+        "approvedAt": "2026-08-09T00:00:00.000Z",
+        "reviewer": "production-hardening-review",
+        "reason": "Security runtime migration relaxed import linkage and backfilled completion timestamps without deletion."
+      }
+    },
+    {
+      "index": 18,
+      "tag": "0018_needy_sunset_bain",
+      "classification": "review-required",
+      "sqlSha256": "c4468bf96096839ed1229f6dc6307167702b3d584944aaa52cd53723c72fcd08",
+      "snapshotSha256": "e7245dde948f0797da93a07c109f0a1348c1615f9a1563b572716e3ea767b211",
+      "approval": {
+        "approvedAt": "2026-08-09T00:00:00.000Z",
+        "reviewer": "production-hardening-review",
+        "reason": "Session-kind constraint replacement was reviewed and retained all existing session records."
+      }
+    },
+    {
+      "index": 19,
+      "tag": "0019_overrated_the_renegades",
+      "classification": "additive",
+      "sqlSha256": "e2568f95b796ad0174a0aaa9cccc6d0dd8a0d2602e660526ac6ec57847d661e4",
+      "snapshotSha256": "e30d559faf9a0d04474bce8b75c4b8ff90a30f56b8ff5973c6a772fe4b1c837d"
+    },
+    {
+      "index": 20,
+      "tag": "0020_production_operations",
+      "classification": "additive",
+      "sqlSha256": "0013571e24298759a0757a64321da7c1e875692d701f2f3602f9eab20c5e9add",
+      "snapshotSha256": "3513d0d7f88e59035d71a110cbab19e1053db7e70b6751250cf1272b98e50b33"
+    }
+  ]
+}

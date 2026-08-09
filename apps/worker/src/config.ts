@@ -1,15 +1,20 @@
 import { hostname } from "node:os";
+import path from "node:path";
 import { createPostgresConnectionString } from "@po-flow/database";
 
 export interface WorkerConfig {
   completedJobRetentionDays: number;
+  controlRoot: string;
   databaseUrl: string;
   heartbeatMilliseconds: number;
   storageRoot: string;
   workerId: string;
   maintenanceIntervalMinutes: number;
+  migrationMode: "verify";
+  nodeEnv: "development" | "production" | "test";
   orphanFileGraceHours: number;
   pollMilliseconds: number;
+  poFlowEnvironment: string;
   leaseSeconds: number;
 }
 
@@ -65,6 +70,50 @@ function databaseUrl(environment: NodeJS.ProcessEnv): string {
 }
 
 export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
+  const nodeEnv = environment.NODE_ENV?.trim() || "development";
+  if (
+    nodeEnv !== "development" &&
+    nodeEnv !== "production" &&
+    nodeEnv !== "test"
+  ) {
+    throw new Error("Invalid worker configuration: NODE_ENV");
+  }
+  const migrationMode = environment.MIGRATION_MODE?.trim() || "verify";
+  if (migrationMode !== "verify") {
+    throw new Error("Invalid worker configuration: MIGRATION_MODE");
+  }
+  const storageRoot = environment.STORAGE_ROOT?.trim() || "storage";
+  const controlRoot = environment.CONTROL_ROOT?.trim() || ".data/control";
+  const poFlowEnvironment = environment.PO_FLOW_ENVIRONMENT?.trim() || "local";
+  if (!/^[a-z][a-z0-9-]{0,63}$/.test(poFlowEnvironment)) {
+    throw new Error("Invalid worker configuration: PO_FLOW_ENVIRONMENT");
+  }
+  if (nodeEnv === "production") {
+    for (const field of [
+      "CONTROL_ROOT",
+      "PO_FLOW_ENVIRONMENT",
+      "MIGRATION_MODE",
+    ]) {
+      required(environment, field);
+    }
+    if (!path.isAbsolute(storageRoot) || !path.isAbsolute(controlRoot)) {
+      throw new Error(
+        "Invalid worker configuration: STORAGE_ROOT, CONTROL_ROOT",
+      );
+    }
+    const storageToControl = path.relative(storageRoot, controlRoot);
+    const controlToStorage = path.relative(controlRoot, storageRoot);
+    if (
+      storageToControl === "" ||
+      (!storageToControl.startsWith("..") &&
+        !path.isAbsolute(storageToControl)) ||
+      (!controlToStorage.startsWith("..") && !path.isAbsolute(controlToStorage))
+    ) {
+      throw new Error(
+        "Invalid worker configuration: STORAGE_ROOT, CONTROL_ROOT",
+      );
+    }
+  }
   return {
     completedJobRetentionDays: positiveInteger(
       environment,
@@ -72,6 +121,7 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
       90,
       1,
     ),
+    controlRoot,
     databaseUrl: databaseUrl(environment),
     heartbeatMilliseconds: positiveInteger(
       environment,
@@ -79,7 +129,7 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
       10_000,
       1_000,
     ),
-    storageRoot: environment.STORAGE_ROOT?.trim() || "storage",
+    storageRoot,
     workerId:
       environment.WORKER_ID?.trim() ||
       `${hostname()}:${process.pid.toString()}`,
@@ -89,6 +139,8 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
       60,
       1,
     ),
+    migrationMode: "verify",
+    nodeEnv,
     orphanFileGraceHours: positiveInteger(
       environment,
       "ORPHAN_FILE_GRACE_HOURS",
@@ -101,6 +153,7 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
       1_000,
       100,
     ),
+    poFlowEnvironment,
     leaseSeconds: positiveInteger(environment, "WORKER_LEASE_SECONDS", 60, 10),
   };
 }

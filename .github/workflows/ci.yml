@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
 
@@ -130,6 +130,9 @@ jobs:
       - name: Report full workspace dependency audit
         run: pnpm security:audit:all
 
+      - name: Validate immutable migration policy
+        run: pnpm migration:check
+
       - name: Validate Drizzle migration metadata
         run: |
           set -Eeuo pipefail
@@ -151,7 +154,7 @@ jobs:
 
       - name: Validate operations shell scripts
         run: |
-          bash -n infra/scripts/*.sh
+          bash -n infra/scripts/*.sh infra/scripts/lib/*.sh
           bash infra/scripts/render-nginx-config.test.sh
           if command -v systemd-analyze >/dev/null 2>&1; then
             systemd-analyze calendar '*-*-* 03:15:00 UTC' >/dev/null
@@ -221,6 +224,9 @@ jobs:
 
       - name: Verify workspace
         run: pnpm check
+
+      - name: Run production gate failure fixtures
+        run: pnpm test:operations
 
       - name: Install pinned Playwright Chromium
         run: pnpm exec playwright install chromium
@@ -312,7 +318,7 @@ jobs:
               po-flow-api-smoke \
               po-flow-postgres-smoke >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
-            rm -rf .ci-nginx
+            rm -rf .ci-nginx .ci-runtime
           }
           trap cleanup EXIT
           cleanup
@@ -430,7 +436,10 @@ jobs:
             --env HOST=0.0.0.0
             --env PORT=8080
             --env DATABASE_URL=postgresql://po_flow:po_flow@po-flow-postgres-smoke:5432/po_flow
-            --env STORAGE_ROOT=/tmp/storage
+            --env STORAGE_ROOT=/srv/po-flow/storage
+            --env CONTROL_ROOT=/srv/po-flow/control
+            --env PO_FLOW_ENVIRONMENT=ci-smoke
+            --env MIGRATION_MODE=verify
             --env PUBLIC_ORIGIN=https://po-flow.example.invalid
             --env SESSION_COOKIE_SECURE=true
             --env FILE_SCAN_MODE=clamav
@@ -440,6 +449,21 @@ jobs:
             --env WORKER_HEARTBEAT_MILLISECONDS=2000
             --env WORKER_HEALTH_MAX_AGE_SECONDS=15
           )
+          mkdir -p .ci-runtime/storage .ci-runtime/control
+          chmod 0755 .ci-runtime .ci-runtime/control
+          chmod 0777 .ci-runtime/storage
+          docker run --rm --network "$network" \
+            --env DATABASE_URL=postgresql://po_flow:po_flow@po-flow-postgres-smoke:5432/po_flow \
+            "$image" node node_modules/@po-flow/database/dist/migrate.js
+          docker run --rm --network "$network" \
+            --read-only --tmpfs /tmp:size=32m,mode=1777 \
+            "${common_env[@]}" \
+            --volume "$PWD/.ci-runtime/storage:/srv/po-flow/storage" \
+            --volume "$PWD/.ci-runtime/control:/srv/po-flow/control" \
+            "$image" node dist/cli/adopt-environment.js \
+            --confirm-adopt --operator ci-smoke \
+            --reason "Adopt isolated production image smoke environment."
+          chmod 0755 .ci-runtime/storage
           docker run --detach \
             --name po-flow-api-smoke \
             --network "$network" \
@@ -447,6 +471,8 @@ jobs:
             --read-only \
             --tmpfs /tmp:size=64m,mode=1777 \
             "${common_env[@]}" \
+            --volume "$PWD/.ci-runtime/storage:/srv/po-flow/storage" \
+            --volume "$PWD/.ci-runtime/control:/srv/po-flow/control:ro" \
             "$image" >/dev/null
 
           for attempt in $(seq 1 60); do
@@ -469,6 +495,8 @@ jobs:
             --read-only \
             --tmpfs /tmp:size=64m,mode=1777 \
             "${common_env[@]}" \
+            --volume "$PWD/.ci-runtime/storage:/srv/po-flow/storage" \
+            --volume "$PWD/.ci-runtime/control:/srv/po-flow/control:ro" \
             "$image" \
             node /opt/po-flow-worker/dist/index.js >/dev/null
           worker_healthy=false
@@ -488,3 +516,36 @@ jobs:
             echo "Production Worker did not produce a fresh durable heartbeat" >&2
             exit 1
           fi
+
+  recovery-evidence:
+    needs: production-image
+    # Recovery exercises trusted local Docker and must never run untrusted fork code.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, macOS, ARM64, po-flow-mac]
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Add Mac toolchain paths
+        run: |
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          echo "/usr/local/bin" >> "$GITHUB_PATH"
+          echo "/sbin" >> "$GITHUB_PATH"
+
+      - name: Validate recovery toolchain
+        run: |
+          set -Eeuo pipefail
+          test "$RUNNER_OS" = "macOS"
+          test "$RUNNER_ARCH" = "ARM64"
+          age --version
+          age-keygen --version
+          docker --version
+          sha256sum --version | head -n 1
+
+      - name: Run clean-target durable recovery evidence
+        env:
+          RECOVERY_APP_IMAGE: po-flow-ci:${{ github.sha }}
+        run: pnpm test:recovery

@@ -18,6 +18,7 @@
     "@po-flow/database": "workspace:*",
     "@po-flow/document-engine": "workspace:*",
     "@po-flow/file-storage": "workspace:*",
+    "@po-flow/operations": "workspace:*",
     "@po-flow/po-parsers": "workspace:*"
   }
 }

@@ -10,8 +10,10 @@ import {
 } from "../apps/web/build.mjs";
 import {
   assertNode22,
+  chooseLocalPreparation,
   createLocalEnvironment,
   ensureLocalAdminPassword,
+  readExistingLocalAdminPassword,
   terminateChildren,
 } from "./local-environment.mjs";
 import {
@@ -58,11 +60,61 @@ test("uses an explicit administrator password without persisting it", async () =
   });
 });
 
+test("does not invent a password for an already initialized environment", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "po-flow-local-existing-"));
+  assert.equal(
+    await readExistingLocalAdminPassword({
+      filePath: path.join(root, "missing-password"),
+    }),
+    null,
+  );
+});
+
+test("reuses a verified environment and initializes only after verification fails", async () => {
+  let initialized = 0;
+  assert.equal(
+    await chooseLocalPreparation({
+      initialize: async () => {
+        initialized += 1;
+      },
+      verify: async () => undefined,
+    }),
+    "reuse",
+  );
+  assert.equal(initialized, 0);
+  assert.equal(
+    await chooseLocalPreparation({
+      initialize: async () => {
+        initialized += 1;
+      },
+      verify: async () => {
+        throw new Error("identity missing");
+      },
+    }),
+    "initialized",
+  );
+  assert.equal(initialized, 1);
+  await assert.rejects(
+    chooseLocalPreparation({
+      initialize: async () => {
+        throw new Error("database is not empty");
+      },
+      verify: async () => {
+        throw new Error("schema is behind");
+      },
+    }),
+    /local:migrate.*local:adopt/u,
+  );
+});
+
 test("builds loopback-only local application defaults", () => {
   const environment = createLocalEnvironment("/workspace/po-flow");
   assert.equal(environment.HOST, "127.0.0.1");
   assert.equal(environment.PUBLIC_ORIGIN, "http://127.0.0.1:4173");
   assert.equal(environment.FILE_SCAN_MODE, "structure-only");
+  assert.equal(environment.CONTROL_ROOT, "/workspace/po-flow/.data/control");
+  assert.equal(environment.MIGRATION_MODE, "verify");
+  assert.equal(environment.PO_FLOW_ENVIRONMENT, "local");
   assert.equal(environment.ROLE_PREVIEW_ENABLED, "true");
   assert.equal(environment.STORAGE_ROOT, "/workspace/po-flow/.data/storage");
   assert.equal(environment.TRUST_PROXY_CIDRS, "loopback");

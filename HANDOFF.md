@@ -1,6 +1,6 @@
 # 建意 PO 生产协同项目交接说明
 
-更新日期：2026-08-09（UTC+8）
+更新日期：2026-08-10（UTC+8）
 
 本文是新电脑、新维护人员、新 Codex 会话或后续开发人员接手项目的首要入口。
 
@@ -18,7 +18,7 @@
 始终区分以下状态：
 
 - **代码与 CI 已验证**：代码已经进入 GitHub，并通过自动测试和镜像验证。
-- **本地已验证**：在指定 Windows/WSL2 环境运行过。
+- **本地已验证**：在指定 Mac/Docker 环境按记录运行过。
 - **已部署验证**：有服务器发布、实际运行提交、数据库迁移和健康检查证据。
 - **待外部条件**：依赖域名、AppID、微信权限、模板、密钥或生产账号。
 
@@ -30,17 +30,17 @@
 | --- | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 私有主仓库 |
 | 默认分支 | `main` | 新工作必须从最新 `main` 建独立分支 |
-| 当前代码基线 | `3767eba9151e1c79e57803574e9384b948cc1a87` | PR #42 squash merge 后的基线 |
-| 最近完整 CI | Run #1154 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
+| 当前 main 基线 | `edd49e451368be52a0ee8f0d50d7347034817bd4` | PR #43 合并提交 |
+| 当前候选分支 | `codex/production-strong-gates` | 生产级强门禁，候选 PR #44 |
+| 最近 main CI | PR #43 合并后通过 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
 | 线上部署状态 | 当前 main 没有最新生产服务器部署证据 | 不得把 CI 成功视为线上状态 |
 | 最后一次有部署证据的提交 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 2026-08-04 部署记录 |
 | 最后一次有部署证据的 Release | `/srv/po-flow/releases/f5f23f4adcc4` | 服务器发布目录 |
 | 最后一次有部署证据的镜像 | `po-flow:f5f23f4adcc4` | API 与 Worker 镜像 |
 | 最后一次有记录的生产备份 | `/srv/po-flow/backups/20260804T065749Z` | 数据库与存储校验记录 |
-| Windows 项目目录 | `E:\Jianyi\po-flow-local` | 历史本地工作目录 |
-| WSL 项目目录 | `/mnt/e/Jianyi/po-flow-local` | WSL2 访问路径 |
+| Mac 项目目录 | `/Users/lee/Documents/New project/po-production-collaboration` | 当前本地工作目录 |
 
-当前开发工作位于 Mac 的 `codex/production-hardening` 分支。该分支加入迁移 `0017_security_runtime`、登录/账号生命周期、上传隔离与扫描、Worker fencing/心跳、保留期清理、安全响应头、依赖审计和隔离 Playwright E2E；尚未创建 PR、未合并 `main`、未部署生产。
+PR #43 已把综合安全加固合并进 main。当前开发工作位于 `codex/production-strong-gates`：增加迁移 `0020_production_operations`、环境身份、不可变迁移策略、显式参考同步、维护排空、备份 manifest/门禁报告/恢复凭证、`age` 加密可携导出、空环境导入、兼容回滚和管理员脱敏状态页。候选 PR #44 已创建；其实时 CI 状态以 GitHub 为准，尚未合并 main、未部署生产。
 
 当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。当前生产门禁见 docs/operations/production-readiness.md。
 
@@ -57,7 +57,7 @@ git rev-parse HEAD
 
 ```bash
 git merge-base --is-ancestor \
-  3767eba9151e1c79e57803574e9384b948cc1a87 \
+  edd49e451368be52a0ee8f0d50d7347034817bd4 \
   HEAD && echo "已包含当前交接基线"
 ```
 

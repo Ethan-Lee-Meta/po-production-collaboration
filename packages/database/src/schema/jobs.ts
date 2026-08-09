@@ -68,12 +68,24 @@ export const workerHeartbeats = pgTable(
       onDelete: "cascade",
     }),
     currentExecutionToken: uuid("current_execution_token"),
+    maintenanceOperationId: uuid("maintenance_operation_id"),
+    maintenanceObservedAt: timestamp("maintenance_observed_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     index("worker_heartbeats_heartbeat_index").on(table.heartbeatAt),
+    index("worker_heartbeats_maintenance_index").on(
+      table.maintenanceOperationId,
+      table.maintenanceObservedAt,
+    ),
     check(
       "worker_heartbeats_current_job_token_pair",
       sql`(${table.currentJobId} is null and ${table.currentExecutionToken} is null) or (${table.currentJobId} is not null and ${table.currentExecutionToken} is not null)`,
+    ),
+    check(
+      "worker_heartbeats_maintenance_pair",
+      sql`(${table.maintenanceOperationId} is null and ${table.maintenanceObservedAt} is null) or (${table.maintenanceOperationId} is not null and ${table.maintenanceObservedAt} is not null)`,
     ),
   ],
 );

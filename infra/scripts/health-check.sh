@@ -72,7 +72,9 @@ elif (( disk_usage >= disk_usage_limit )); then
 fi
 
 latest_backup=$(find "$backup_root" -mindepth 1 -maxdepth 1 -type d \
-  -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n 1 | cut -d' ' -f2- || true)
+  -name '????????T??????Z-????????' -exec test -f '{}/manifest.json' \; \
+  -exec test -f '{}/gate-report.json' \; -printf '%T@ %p\n' 2>/dev/null \
+  | sort -n | tail -n 1 | cut -d' ' -f2- || true)
 if [[ -z "$latest_backup" ]]; then
   record_failure "no backup directory exists in $backup_root"
 else

@@ -7,10 +7,10 @@
 正式主线基线：
 
 ```text
-main@3767eba9151e1c79e57803574e9384b948cc1a87
+main@edd49e451368be52a0ee8f0d50d7347034817bd4
 ```
 
-该基线的合并后 CI Run #1154 已通过全工作区检查、真实 PostgreSQL/API 集成测试、正式小程序发布包、生产 Docker 镜像构建、镜像资源检查和容器路由冒烟测试。当前工作分支为 `codex/production-hardening`，包含尚未合并的综合安全加固；尚未创建 PR，也没有部署生产。
+PR #43 已合并到该基线，合并后 CI 已通过全工作区检查、真实 PostgreSQL/API 集成测试、正式小程序发布包、生产 Docker 镜像构建、镜像资源检查和容器路由冒烟测试。当前候选分支为 `codex/production-strong-gates`，在 main 之上增加生产身份、迁移、维护、备份、恢复和回滚强门禁；候选 PR #44 已创建，尚未合并 main，也没有部署生产。PR 的实时 CI 状态以 GitHub 检查结果为准。
 
 **代码与 CI 已验证不等于已经部署。** 当前 main 没有对应的最新生产服务器部署证据，也不得据此推断线上状态。
 
@@ -76,6 +76,10 @@ main@3767eba9151e1c79e57803574e9384b948cc1a87
 - 生产镜像包含完整提交号和 `release.json`。
 - CI 验证主网页、翻译页面、静态资源 404、API、Worker、PostgreSQL 和容器路由。
 - 提供备份、部署、监控和恢复演练脚本。
+- 生产 API/Worker 只允许在数据库、存储身份和迁移链一致时启动；普通启动不会迁移数据库或同步参考资料。
+- 部署前强制进入只读维护、等待 API/Worker/数据库排空、创建新备份、完成隔离恢复并验证七天内凭证；不兼容版本不会自动回滚。
+- 手工可携备份使用离线 `age` 公钥加密，只能导入完全空白的隔离数据库和存储目标；会话、限流、队列、Worker 心跳和幂等运行态不会迁移。
+- 管理员网页只显示脱敏的备份/恢复门禁摘要，不提供服务器路径、密钥、dump 或下载入口。
 
 ### 安全与可靠性
 
@@ -95,7 +99,9 @@ main@3767eba9151e1c79e57803574e9384b948cc1a87
 corepack pnpm local:up
 ```
 
-该命令会检查 Docker、启动 PostgreSQL、执行迁移和本地参考数据同步、创建管理员、构建网页，同时运行 API、Worker 和本地网页代理；只有 API readiness 与 Worker 数据库心跳都通过后才显示就绪。首次运行会生成强管理员密码并显示一次；后续可在 Git 忽略的 `.data/local/admin-password` 查看。也可在启动前设置 `ADMIN_PASSWORD`、`ADMIN_USERNAME` 和 `ADMIN_DISPLAY_NAME` 覆盖本地管理员配置。
+该命令会检查 Docker、启动 PostgreSQL、验证环境身份和迁移状态、构建网页，同时运行 API、Worker 和本地网页代理；只有 API readiness 与 Worker 数据库心跳都通过后才显示就绪。仅当数据库与存储都真正为空时，它才执行首次初始化、显式参考数据同步并创建管理员。已有旧数据但尚无环境身份时，先完成备份，再运行 `pnpm local:migrate` 和带操作人/原因的 `pnpm local:adopt --operator ... --reason ...`。普通重启不会迁移数据库、重置管理员或同步参考资料。
+
+首次运行生成的强管理员密码只显示一次；后续可在 Git 忽略的 `.data/local/admin-password` 查看。也可在首次初始化前设置 `ADMIN_PASSWORD`、`ADMIN_USERNAME` 和 `ADMIN_DISPLAY_NAME`。
 
 本地上传显式使用结构安全检查，不要求安装 ClamAV；这适合受控开发文件，不等同于生产病毒扫描。生产配置强制使用 ClamAV，扫描器不可用时上传失败。
 
@@ -135,9 +141,11 @@ python3 -m http.server 4173 --directory apps/web/dist
 ```bash
 TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow \
   pnpm check
+pnpm migration:check
+pnpm test:operations
 ```
 
-隔离浏览器流程使用单独的 `E2E_DATABASE_URL`，数据库名必须包含独立的 `e2e` 段；生产镜像与容器冒烟测试由 `.github/workflows/ci.yml` 自动执行。
+隔离浏览器流程使用单独的 `E2E_DATABASE_URL`，数据库名必须包含独立的 `e2e` 段。CI 还会构建生产镜像并在两个一次性 PostgreSQL 之间执行真实备份恢复往返，证明持久数据/日志/文件保留且会话和队列运行态清除。
 
 ## 主要未完成项
 
@@ -153,6 +161,8 @@ TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow \
 
 - docs/operations/production-readiness.md：当前生产门禁、外部依赖和未完成事项。
 - docs/operations/customer-master-data.md：客户资料、候选审核、文件快照和 Mac 本地操作说明。
+- docs/operations/backup-monitoring-and-restore.md：备份、恢复演练、加密导出和空环境导入。
+- docs/operations/2026-08-10-production-strong-gates-local-verification.md：本次 Mac 升级与恢复证据。
 
 - `HANDOFF.md`：接手项目、环境、运维和安全边界。
 - docs/po-status-update-2026-08-06.md：历史整体审查快照，不代表当前部署状态。

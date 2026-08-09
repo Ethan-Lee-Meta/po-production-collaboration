@@ -68,6 +68,45 @@ describeWithDatabase("MaintenanceRepository", () => {
     });
   });
 
+  it("records fresh maintenance acknowledgements without weakening heartbeat checks", async () => {
+    const operationId = "90000000-0000-4000-8000-000000000001";
+    const observedAt = new Date("2026-08-09T08:00:00.000Z");
+    await repository.heartbeatWorker({
+      heartbeatAt: observedAt,
+      maintenanceObservedAt: observedAt,
+      maintenanceOperationId: operationId,
+      processStartedAt: new Date(observedAt.getTime() - 60_000),
+      workerId: "worker-primary",
+    });
+    await repository.heartbeatWorker({
+      heartbeatAt: new Date(observedAt.getTime() - 60_000),
+      maintenanceOperationId: operationId,
+      processStartedAt: new Date(observedAt.getTime() - 120_000),
+      workerId: "worker-stale",
+    });
+
+    await expect(
+      repository.listWorkerMaintenanceAcknowledgements(
+        operationId,
+        new Date(observedAt.getTime() - 30_000),
+      ),
+    ).resolves.toEqual([
+      {
+        currentJobId: null,
+        heartbeatAt: observedAt,
+        maintenanceObservedAt: observedAt,
+        workerId: "worker-primary",
+      },
+    ]);
+    await expect(
+      repository.heartbeatWorker({
+        maintenanceObservedAt: observedAt,
+        processStartedAt: observedAt,
+        workerId: "invalid-worker",
+      }),
+    ).rejects.toThrow("requires an operation ID");
+  });
+
   it("deletes only expired ephemeral state and old completed jobs", async () => {
     const now = new Date("2026-08-09T08:00:00.000Z");
     const [user] = await connection.db

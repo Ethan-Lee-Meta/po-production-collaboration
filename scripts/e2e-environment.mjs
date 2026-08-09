@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -22,6 +22,64 @@ export function validateE2eDatabaseUrl(value) {
     throw new Error("E2E database name must contain an isolated e2e segment.");
   }
   return value;
+}
+
+export function createE2eBackupCatalog(instanceId, now = new Date()) {
+  const verifiedAt = now.toISOString();
+  const compactTimestamp = verifiedAt
+    .replaceAll("-", "")
+    .replaceAll(":", "")
+    .replace(/\.\d{3}Z$/u, "Z");
+  const backupId = `${compactTimestamp}-e2e00001`;
+  const expiresAt = new Date(
+    now.getTime() + 7 * 24 * 60 * 60 * 1_000,
+  ).toISOString();
+  return {
+    environment: "e2e",
+    lastGate: {
+      completedAt: verifiedAt,
+      operation: "restore-rehearsal",
+      operationId: "30000000-0000-4000-8000-000000000001",
+      status: "succeeded",
+    },
+    latestBackup: {
+      archivedFileCount: 3,
+      backupId,
+      consistent: true,
+      createdAt: verifiedAt,
+      durableAuditCount: 12,
+      instanceId,
+      publicTableCount: 37,
+      referencedFileCount: 3,
+      release: "e2e0000000000000000000000000000000000000",
+      schemaHead: "0020_production_operations",
+      userCount: 8,
+      verifiedAt,
+    },
+    latestRehearsal: {
+      backupId,
+      completedAt: verifiedAt,
+      expiresAt,
+      reportHash: "a".repeat(64),
+      status: "passed",
+    },
+    maintenance: { active: false, operationId: null, startedAt: null },
+    updatedAt: verifiedAt,
+    version: 1,
+  };
+}
+
+export async function writeE2eBackupCatalog(controlRoot, storageRoot, now) {
+  const identity = JSON.parse(
+    await readFile(path.join(storageRoot, ".po-flow-identity.json"), "utf8"),
+  );
+  const catalog = createE2eBackupCatalog(identity.instanceId, now);
+  await writeFile(
+    path.join(controlRoot, "backup-catalog.json"),
+    `${JSON.stringify(catalog, null, 2)}\n`,
+    { encoding: "utf8", mode: 0o640 },
+  );
+  return catalog;
 }
 
 function run(args, env, capture = false) {
@@ -70,6 +128,7 @@ async function waitForReady(children, url) {
 async function main() {
   const databaseUrl = validateE2eDatabaseUrl(process.env.E2E_DATABASE_URL);
   const storageRoot = await mkdtemp(path.join(tmpdir(), "po-flow-e2e-storage-"));
+  const controlRoot = await mkdtemp(path.join(tmpdir(), "po-flow-e2e-control-"));
   const apiPort = process.env.E2E_API_PORT ?? "18080";
   const webPort = process.env.E2E_WEB_PORT ?? "14173";
   const env = {
@@ -79,13 +138,16 @@ async function main() {
     ADMIN_USERNAME: "admin",
     API_PORT: apiPort,
     CONFIRM_E2E_DATABASE_RESET: "true",
+    CONTROL_ROOT: controlRoot,
     DATABASE_URL: databaseUrl,
     E2E_DATABASE_URL: databaseUrl,
     FILE_SCAN_MODE: "structure-only",
     HOST: "127.0.0.1",
     LOG_LEVEL: "warn",
+    MIGRATION_MODE: "verify",
     NODE_ENV: "development",
     PORT: apiPort,
+    PO_FLOW_ENVIRONMENT: "e2e",
     PUBLIC_ORIGIN: `http://127.0.0.1:${webPort}`,
     ROLE_PREVIEW_ENABLED: "false",
     SESSION_COOKIE_SECURE: "false",
@@ -98,7 +160,33 @@ async function main() {
   const children = [];
   try {
     await run(["--filter", "@po-flow/api", "e2e:reset"], env);
-    await run(["--filter", "@po-flow/api", "reference-data:sync"], env);
+    await run(
+      [
+        "--filter",
+        "@po-flow/api",
+        "environment:adopt",
+        "--confirm-adopt",
+        "--operator",
+        "e2e-reset",
+        "--reason",
+        "Adopt the explicitly reset isolated E2E database and storage.",
+      ],
+      env,
+    );
+    await run(
+      [
+        "--filter",
+        "@po-flow/api",
+        "reference-data:sync",
+        "--apply",
+        "--operator",
+        "e2e-reset",
+        "--reason",
+        "Initialize deterministic reference data for isolated E2E tests.",
+      ],
+      env,
+    );
+    await writeE2eBackupCatalog(controlRoot, storageRoot);
     await run(["--filter", "@po-flow/api", "admin:create"], env);
     await run(
       ["--filter", "@po-flow/api", "exec", "tsx", "src/cli/create-workflow-users.ts"],
@@ -124,7 +212,10 @@ async function main() {
     });
   } finally {
     await terminateChildren(children);
-    await rm(storageRoot, { force: true, recursive: true });
+    await Promise.all([
+      rm(storageRoot, { force: true, recursive: true }),
+      rm(controlRoot, { force: true, recursive: true }),
+    ]);
   }
 }
 

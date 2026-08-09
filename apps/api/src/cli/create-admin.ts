@@ -1,9 +1,9 @@
-import { createDatabase, migrateDatabase, schema } from "@po-flow/database";
+import { createDatabase, schema } from "@po-flow/database";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { hashPassword } from "../auth/password.js";
-import { seedRoleMatrix } from "../auth/role-matrix.js";
+import { prepareApplicationDatabase } from "../bootstrap.js";
 import { loadConfig } from "../config.js";
 
 const adminInputSchema = z.object({
@@ -44,8 +44,10 @@ const input = adminInputSchema.parse({
 const connection = createDatabase(config.databaseUrl, 2);
 
 try {
-  await migrateDatabase(connection.db);
-  await seedRoleMatrix(connection.db);
+  await prepareApplicationDatabase(connection.db, {
+    environment: config.poFlowEnvironment,
+    storageRoot: config.storageRoot,
+  });
   const passwordHash = await hashPassword(input.password);
   await connection.db.transaction(async (transaction) => {
     const [user] = await transaction

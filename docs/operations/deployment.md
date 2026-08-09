@@ -1,108 +1,97 @@
-# Deployment
+# 生产部署
 
-> Current status (2026-08-07): this page contains historical staging evidence and a deployment procedure. It does not prove that current main is deployed.
+> 当前状态（2026-08-10）：历史服务器记录只证明当时的 staging release；当前 main 和 `codex/production-strong-gates` 均没有最新生产部署证据。
 
-Before any production deployment, complete the explicit external gate in [production-readiness.md](production-readiness.md): public HTTPS domain, certificate and renewal, root-only environment files, backup restore rehearsal, off-site backup/alerting, and real WeChat configuration.
+上线前先完成 [生产就绪门禁](production-readiness.md) 和 [备份恢复手册](backup-monitoring-and-restore.md)。
 
-## Historical Staging Shape
+## 目录与权限边界
 
-- Host Nginx serves the production web build extracted from the application image and proxies `/api/`.
-- Docker Compose runs PostgreSQL 17, ClamAV, the Fastify API and a single durable Worker on internal networks.
-- API port 8080 is bound only to `127.0.0.1`; PostgreSQL has no host port.
-- The Worker and ClamAV have no host ports. API/Worker wait for a healthy scanner; Nginx cutover waits for API readiness and a fresh durable Worker heartbeat.
-- Persistent data lives under `/srv/po-flow/postgres`, `/srv/po-flow/storage` and `/srv/po-flow/clamav`.
-- Runtime configuration lives in root-only files under `/etc/po-flow`.
-- Releases are immutable commit directories under `/srv/po-flow/releases`.
+| 路径 | 内容 | 建议所有者/权限 |
+| --- | --- | --- |
+| `/srv/po-flow/releases/<sha>` | 不可变代码与 Web 资源 | root，内容只读 |
+| `/srv/po-flow/current` | 当前 release 符号链接 | root |
+| `/srv/po-flow/postgres` | PostgreSQL 数据目录 | PostgreSQL 容器用户 |
+| `/srv/po-flow/storage` | PO、图片、生成文件和环境身份 | runtime UID/GID，`0750` |
+| `/srv/po-flow/control` | 维护标记、锁、脱敏目录、报告和恢复凭证 | root:runtime，`0750` |
+| `/srv/po-flow/backups` | 不可变联合备份 | root，`0700` |
+| `/srv/po-flow/exports` | age 加密可携备份 | root，`0700` |
+| `/srv/po-flow/import-targets` | 干净恢复目标 | root，`0700` |
+| `/srv/po-flow/clamav` | 病毒库 | ClamAV 容器用户 |
+| `/etc/po-flow` | 环境、TLS、离线恢复密钥临时挂载点 | root，敏感文件 `0600` |
 
-The IP-only staging endpoint uses HTTP and development-mode cookies. It must not carry real customer documents or production credentials. A domain and TLS certificate are required before switching to production-mode secure cookies.
+代码、数据库、业务文件、控制状态和备份必须物理分离。不得把数据库或存储放进 release 目录，也不得在发布时递归覆盖 `/srv/po-flow`。
 
-## Deploy after the production gate
+## 首次初始化或旧环境采用
 
-The deploy script fails before cutover unless `/etc/po-flow/api.env`,
-`/etc/po-flow/compose.env`, a matching TLS certificate/key, and a valid HTTPS
-`PUBLIC_ORIGIN` are present. Set `PO_FLOW_INITIALIZE_REFERENCE_DATA=true` on
-the first deployment and on a later release only when that release explicitly
-requires a system-owned role, permission, or workflow synchronization.
+先安装 release、拉取带相同 OCI revision 的镜像，并创建 `/etc/po-flow/api.env`、`compose.env`。全新空环境执行：
 
 ```bash
-PO_FLOW_INITIALIZE_REFERENCE_DATA=true ADMIN_PASSWORD=<bootstrap-secret> /srv/po-flow/releases/<commit-sha>/infra/scripts/deploy.sh /srv/po-flow/releases/<commit-sha> po-flow:<commit-sha>
+bash /srv/po-flow/releases/<sha>/infra/scripts/prepare-environment.sh \
+  initialize /srv/po-flow/releases/<sha> po-flow:<sha> \
+  release-operator "Initialize empty verified production environment"
 ```
 
-The administrator password is read only from the process environment by the one-time provisioning command. It is not stored in Compose files or Git.
-
-Normal web sessions expire after eight hours. “Remember this device” is opt-in and creates a 30-day absolute session; password change, account disable, administrator revocation and logout invalidate remembered sessions. Production does not use SMS verification.
-
-The database password remains only in `/etc/po-flow/compose.env` as
-`POSTGRES_PASSWORD`. Compose passes it as a raw credential component and the
-API/Worker safely construct the PostgreSQL URI at runtime, so production
-passwords may contain URI-reserved characters such as `@`, `:`, `/`, `?`, `#`
-and `%` without manual encoding.
-
-The deploy script extracts `/opt/po-flow-web` from the exact application image
-into the release, keeps the release directory traversable by Nginx, and renders
-the committed site template with the validated `PUBLIC_ORIGIN` hostname.
-Unknown HTTP hosts and TLS server names are rejected, and HTTP redirects only
-to the fixed configured hostname. HSTS applies to the configured host without
-claiming unverified subdomains. The rendered configuration is validated with
-`nginx -t`, and Nginx reloads only after the API and Worker checks pass. A
-missing web build, unsafe hostname, or failed Nginx syntax check aborts the
-deployment and restores the previously installed site configuration.
-
-Reference-data synchronization has two ownership boundaries. Customer,
-document-template, and supported translation values are administrator-owned
-and insert-only; existing edits are preserved. Required roles, permissions,
-and workflow definitions are system-owned and may advance when a release
-explicitly requests synchronization. In production, synchronization still
-requires `CONFIRM_REFERENCE_DATA_SYNC=true` inside the guarded deployment
-command and must follow a verified backup.
-
-Production uploads are quarantined, structure-checked and scanned through the local ClamAV service before promotion. `FILE_SCAN_MODE=clamav` is mandatory in production. Scanner startup may take several minutes on its first signature download; deployment fails before application cutover if ClamAV does not become healthy. Allocate the scanner up to 1 GiB memory and persist `/srv/po-flow/clamav`.
-
-## Verify
+已有数据的旧环境必须先用原有可用方法联合备份数据库和存储、校验引用文件，然后执行：
 
 ```bash
-curl --fail http://127.0.0.1:8080/api/v1/health/ready
+CONFIRM_EXISTING_ENVIRONMENT_BACKUP=true \
+bash /srv/po-flow/releases/<sha>/infra/scripts/prepare-environment.sh \
+  adopt /srv/po-flow/releases/<sha> po-flow:<sha> \
+  release-operator "Adopt backed up existing production environment"
+```
+
+缺文件、已有身份、环境不符或未知迁移都会失败关闭。环境身份创建后，API/Worker 的生产启动只执行身份与迁移验证。
+
+## 显式参考数据与管理员
+
+先 dry-run：
+
+```bash
+APP_IMAGE=po-flow:<sha> RELEASE_SHA=<sha> \
+docker compose --env-file /etc/po-flow/compose.env \
+  -f /srv/po-flow/releases/<sha>/infra/docker/compose.prod.yml \
+  run --rm --no-deps -T api node dist/cli/sync-reference-data.js \
+  --operator release-operator --reason "Review reference release changes"
+```
+
+审查输出后，只有确实需要本 release 的角色、权限或工作流更新时才增加 `--apply`。管理员维护的客户、模板和翻译现有值不会被覆盖；普通启动永不执行该同步。
+
+首次管理员使用一次性 root 命令创建，并通过进程环境传入强密码。命令结束后清除 shell 历史中的敏感内容；密码不进入 Compose、Git 或日志。生产不使用短信验证码，普通会话 8 小时，“记住此设备”最长 30 天。
+
+## 强门禁部署
+
+```bash
+PO_FLOW_DEPLOY_OPERATOR=release-operator \
+PO_FLOW_DEPLOY_REASON="Approved production release with verified recovery" \
+bash /srv/po-flow/releases/<sha>/infra/scripts/deploy.sh \
+  /srv/po-flow/releases/<sha> po-flow:<sha>
+```
+
+脚本依次执行兼容性预检、维护排空、新备份、隔离恢复/凭证、显式迁移、API/Worker/Nginx/TLS/Web 健康和审计。不得用手工 `docker compose up` 代替。
+
+生产数据库密码只存在 `/etc/po-flow/compose.env` 的 `POSTGRES_PASSWORD`，API/Worker 使用原始组件安全构造连接串，支持 `@ : / ? # %`。上传在晋升前必须通过结构检查和 ClamAV；扫描器不可用时失败关闭。
+
+## 部署后验证
+
+```bash
+curl --fail https://<production-host>/api/v1/health/ready
 docker compose --env-file /etc/po-flow/compose.env \
   -f /srv/po-flow/current/infra/docker/compose.prod.yml ps
 docker compose --env-file /etc/po-flow/compose.env \
   -f /srv/po-flow/current/infra/docker/compose.prod.yml exec -T worker \
   node /opt/po-flow-worker/dist/healthcheck.js --operations
+bash /srv/po-flow/current/infra/scripts/health-check.sh
+nginx -t
 ss -lntp
 ufw status verbose
 ```
 
-## Backup
+确认管理员“备份与恢复”显示就绪，`/srv/po-flow/control/maintenance.json` 不存在，最近 deployment gate 为 succeeded。该页面仅是状态摘要，原始备份仍由 root 管理。
 
-`infra/scripts/backup.sh` writes a PostgreSQL custom-format dump, storage archive and SHA-256 manifest under `/srv/po-flow/backups`. Backups remain local until off-host encrypted storage is configured.
+## 回滚
 
-## Verified Deployment
+脚本仅在旧 release 声明兼容当前数据库迁移链时尝试回滚应用/Web；迁移不会反向删除。若不兼容，API/Worker 停止且维护状态保留。此时应部署兼容修复版，或按恢复手册导入新环境，不得删除迁移记录、直接恢复旧 volume 或强行清除维护标记。
 
-The staging deployment on `47.120.61.170` was verified on 2026-08-01 against application commit `53dcaae9dad3`:
+## 历史证据边界
 
-- Nginx, Docker, the API and PostgreSQL recovered automatically after a full server reboot.
-- The API and PostgreSQL containers reported healthy; the public readiness endpoint reported both database and storage ready.
-- Port 8080 listened only on `127.0.0.1`, PostgreSQL exposed no host port, and UFW allowed only SSH, HTTP and HTTPS.
-- The previous `jianyi` service and its application data were removed after rollback verification was complete.
-- Backup `20260801T125757Z` completed with verified SHA-256 checksums for the database dump and storage archive.
-- GitHub CI completed successfully for the deployed commit.
-
-The production web client now reads the API and database. Customer-specific PO extraction, complete spreadsheet/PDF/ZIP generators, HTTPS and off-host encrypted backups remain required before all planned business workflows are complete.
-
-## Verified Import Pipeline
-
-The import-pipeline release on `47.120.61.170` was verified on 2026-08-01 against release commit `1e5e7abf5489` and image `po-flow-api:1e5e7abf5489`:
-
-- The full local quality gate passed with 79 tests; both GitHub CI checks passed for the deployed commit.
-- An authenticated Wallis PDF upload returned `202`, persisted its source record and job, and reached `review` through parser `manual_review` version `1.0.0`.
-- Uploading identical bytes under different filenames returned `409 DUPLICATE_FILE`; customer identity remained explicit on the import record.
-- Historical behavior: built-in roles were synchronized on startup. Current code synchronizes reference data only through the explicit CLI, preserving manually edited reference data during normal startup.
-- During a controlled PostgreSQL outage, the Worker logged exponential queue retries, kept the same container ID with restart count zero, and processed a new import after the database recovered.
-- PostgreSQL, API, Worker and Nginx recovered after a full server reboot. The public UI and readiness endpoint returned `200`, while API port 8080 remained bound to loopback and PostgreSQL exposed no host port.
-- Nginx loaded the committed 26 MB request limit and could read the immutable release through the minimum directory traversal permission.
-- Backup `20260801T140357Z` contains the post-import database dump and storage archive; both entries passed their SHA-256 checks.
-
-Customer-specific PDF/XLSX extraction still requires redacted real PO fixtures before it can be implemented and trusted. Until then, imported files intentionally enter manual review instead of producing guessed PO data. Workflow status persistence, spreadsheet/PDF/ZIP generation, frontend/API integration, HTTPS and off-host encrypted backups remain incomplete.
-
-## Current Verified Release
-
-Release `581b517d6313` was deployed on 2026-08-03 with editable batch PO previews, optional order/ex-factory dates, automatic workflow activation, the full production-node table, PO image placeholders and corrected customer-progress workbooks. The detailed evidence and remaining external prerequisites are recorded in [the PO import and progress UI deployment verification](./2026-08-03-po-import-progress-ui-deployment-verification.md).
+2026-08-01 至 2026-08-04 的服务器部署记录保留在本目录的日期化验证文档，例如 [PO 导入与进度 UI 验证](2026-08-03-po-import-progress-ui-deployment-verification.md)。这些记录可用于理解旧服务器形态，但不能证明当前代码已上线，也不能替代本版身份、备份、恢复凭证和兼容回滚门禁。

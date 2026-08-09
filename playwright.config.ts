@@ -5,6 +5,8 @@ const webPort = process.env.E2E_WEB_PORT ?? "14173";
 export default defineConfig({
   expect: { timeout: 10_000 },
   fullyParallel: false,
+  outputDir: "test-results/playwright",
+  reporter: process.env.CI ? [["line"]] : [["list"]],
   retries: process.env.CI ? 1 : 0,
   testDir: "./e2e",
   timeout: 45_000,

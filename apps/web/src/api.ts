@@ -11,9 +11,10 @@ import type {
   AccountUser,
   AuditLogPage,
   AuthSession,
+  BackupStatus,
   BusinessDocumentTemplateKey,
-  Customer,
   CommentImportStatus,
+  Customer,
   CustomerMasterWorkspace,
   CustomerProfileCandidate,
   CustomerProfileCandidateDecision,
@@ -144,6 +145,7 @@ export const api = {
   accountUsers: () => request<ListResponse<AccountUser>>("/admin/users"),
   auditEvents: (query = "") =>
     request<AuditLogPage>(`/admin/audit-events${query}`),
+  backupStatus: () => request<BackupStatus>("/admin/backup-status"),
   resetAccountPassword: (
     userId: string,
     currentPassword: string,

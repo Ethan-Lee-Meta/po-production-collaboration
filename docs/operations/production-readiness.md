@@ -1,76 +1,94 @@
 # 生产就绪与上线门禁
 
-更新日期：2026-08-09（UTC+8）
+更新日期：2026-08-10（UTC+8）
 
 本文是当前生产上线的唯一状态口径。历史服务器验证记录保留在
-docs/operations/deployment.md，但不能据此推断当前 main 已上线。
+[deployment.md](deployment.md)，但不能据此推断当前 main 或候选分支已上线。
 
 ## 当前事实
 
-- 正式主线是 main@3767eba9151e1c79e57803574e9384b948cc1a87。
-- 合并后的 CI Run #1154 已通过代码质量、真实 PostgreSQL 集成、正式小程序发布包、生产镜像和容器冒烟验证。
-- CI 通过只证明仓库提交可构建、可测试；它不代表生产服务器、DNS、TLS、微信后台或异地备份已经配置。
-- 本仓库的部署脚本现在要求 HTTPS 公网域名、匹配且七天内不过期的证书、/etc/po-flow/api.env 和 /etc/po-flow/compose.env。缺少任一项会在切流前失败。
-- 本次代码审查和加固没有执行生产部署，也没有修改生产服务器数据。
-- `codex/production-hardening` 分支已新增客户资料工作台、导入候选审核和文件生成资料快照；截至本文更新仍未创建 PR、未合并 main、未部署生产。
-- 同一分支现已加入迁移 `0017_security_runtime`、持久登录限流、8 小时/30 天会话、密码和账号生命周期、上传隔离与 ClamAV、异步批注导入、Worker fencing/心跳、保留期维护、依赖审计及隔离浏览器 E2E。它们仍需 PR 完整 CI 和生产副本演练，不能按本地测试推断已上线。
+- GitHub main 为 `edd49e451368be52a0ee8f0d50d7347034817bd4`，即 PR #43 合并提交；合并后 CI 已通过。
+- 当前候选分支为 `codex/production-strong-gates`，候选 PR #44 已创建；其实时 CI 状态以 GitHub 为准，尚未合并 main、未部署生产。
+- 候选分支的本机证据包括全仓检查、迁移策略、Drizzle 元数据、安全审计、生产镜像、真实 PostgreSQL 备份恢复往返和 7 个 Playwright 流程。详见 [本地验证记录](2026-08-10-production-strong-gates-local-verification.md)。
+- CI/本机通过只证明提交可构建、可测试；不代表生产服务器、DNS、TLS、微信后台、异地备份或告警已经配置。
+- 本轮操作没有连接或修改生产服务器。
 
-## 上线前必须完成的外部条件
+## 强制门禁顺序
 
-1. 为正式域名配置 DNS、备案和防火墙；仅开放 SSH、HTTP 与 HTTPS，API 8080 和 PostgreSQL 不对公网暴露。
-2. 将完整链证书和私钥以 root 可读权限放到：
+生产部署只能由 `infra/scripts/deploy.sh` 执行，顺序固定为：
 
-       /etc/po-flow/tls/fullchain.pem
-       /etc/po-flow/tls/privkey.pem
+1. 校验 release 目录、镜像 OCI revision、HTTPS 域名、TLS 证书/私钥和 Nginx 模板。
+2. 校验数据库已应用迁移与目标 release 的不可变迁移策略和兼容范围。
+3. 写入只读维护标记；API 拒绝新写入，Worker 完成当前任务后不再领取任务。
+4. 等待 API 活跃写入、Worker 当前任务和数据库事务全部排空。
+5. 创建新的数据库/存储联合备份，校验 manifest、门禁报告、SHA-256、dump、归档路径和数据库引用文件。
+6. 在隔离 PostgreSQL 和临时存储中恢复该备份，核对持久表、用户、审计、文件引用并签发七天恢复凭证。
+7. 显式执行向前迁移；生产 API/Worker 本身只验证迁移，不自动迁移。
+8. 验证 API、Worker、PostgreSQL、存储、Web、Nginx、TLS 和 release 版本。
+9. 写入数据库审计与脱敏门禁状态，最后才清除维护标记。
 
-   证书 SAN 必须覆盖 PUBLIC_ORIGIN 的主机名，并建立续期与续期后 reload 的运维流程。
-3. 从 infra/docker/api.env.production.example 创建 /etc/po-flow/api.env，并设置为 0600。真实数据库密码仅写入 /etc/po-flow/compose.env 的 POSTGRES_PASSWORD，同样为 0600；密码可使用 URI 保留字符（例如 at 符号、冒号、斜杠、井号和百分号），无需手工 URL 编码。
-4. 在目标服务器确认 CPU 架构为 Linux X64，并确认 Docker Engine、Docker Compose v2（docker compose）、Nginx、OpenSSL、curl 和 systemd 可用；生产镜像、固定摘要的 ClamAV 镜像和部署脚本依赖这些条件。
-   同时确认至少可为 ClamAV 分配 1 GiB 内存，并允许其获取和更新病毒库；`/srv/po-flow/clamav` 必须可持久写入。
-5. 在目标服务器先执行备份完整性校验和隔离恢复演练；恢复演练必须同时验证数据库引用的文件存储对象。
-6. 配置加密异地备份、定时 health check 和实际告警渠道。仓库不能替代 webhook、邮箱或短信接收方的选择。
-7. 为正式小程序配置真实 AppID、合法 HTTPS 域名、服务器端 AppSecret 和微信后台验收；这些秘密不得进入 Git。
-8. 在与生产同版本的副本环境演练迁移、登录、上传、Worker、文件下载和回滚。
-9. 对 `0016_customer_master_data.sql` 和 `0017_security_runtime.sql` 演练向前迁移，并验收客户资料、旧文件快照、原有账号/会话、任务和审计历史不丢失。
-10. 验收普通会话 8 小时、记住设备 30 天、首次改密、停用/启用、重置密码、撤销会话和最后管理员保护；本方案不使用短信验证码。
+任一步失败即停止。若旧 release 与迁移后的数据库仍兼容，脚本尝试恢复旧 API/Worker/Web，数据库迁移保留；若不兼容、元数据缺失或回滚健康检查失败，服务停止且维护标记保留，等待人工恢复。
 
-## 首次部署与常规部署
+仓库没有“跳过备份”“跳过恢复演练”或“强制清除维护”的紧急绕过开关。紧急处理仍必须保留数据，选择兼容 release 或从已验证备份恢复到干净环境。
 
-发布目录必须是不可变的提交目录，镜像必须包含相同的 OCI revision 标签。部署脚本会比对镜像、release SHA、证书、Nginx、API、Worker 和网页资源。
+## 上线前外部条件
 
-首次部署需要显式同步参考数据并按需创建管理员：
+1. 正式域名已配置 DNS、备案和防火墙；公网只开放 SSH、HTTP、HTTPS，API 8080 与 PostgreSQL 不暴露。
+2. `/etc/po-flow/tls/fullchain.pem` 和 `privkey.pem` 匹配正式域名、剩余有效期超过七天，并建立续期/reload 流程。
+3. `/etc/po-flow/api.env` 与 `/etc/po-flow/compose.env` 均为 root 所有、`0600`。数据库密码只放 `POSTGRES_PASSWORD`，可包含 `@ : / ? # %`。
+4. Linux X64 服务器已安装 Docker Engine、Compose v2、Nginx、OpenSSL、curl、GNU coreutils、`flock`、`age`、systemd；ClamAV 至少可用 1 GiB 内存。
+5. `/srv/po-flow/postgres`、`storage`、`control`、`backups`、`exports`、`clamav` 与 `releases` 已按 [部署文档](deployment.md) 分开并限制权限。
+6. 已配置离线保管的 age 私钥、加密异地备份、定时健康检查和实际告警接收渠道。
+7. 正式小程序 AppID、合法 HTTPS 域名、服务端 AppSecret、人员绑定流程和真机验收完成；秘密不进入 Git。
+8. 在生产副本上演练迁移、登录、上传、Worker、文件下载、兼容回滚和干净环境导入。
+9. GitHub main 启用禁止直接推送、审查、必须 CI 成功等保护；若当前计划不支持，保留书面人工合并控制。
 
-    PO_FLOW_INITIALIZE_REFERENCE_DATA=true ADMIN_PASSWORD=replace-with-a-strong-secret /srv/po-flow/releases/commit-sha/infra/scripts/deploy.sh /srv/po-flow/releases/commit-sha po-flow:commit-sha
+## 首次环境与旧环境采用
 
-API 正常启动始终只执行迁移。后续发布只有在发布说明明确包含系统管理的角色、权限或工作流定义更新时，才应在完成备份后设置 `PO_FLOW_INITIALIZE_REFERENCE_DATA=true`。客户、文档模板和受支持的翻译词条属于管理员管理数据，同步只补缺失记录，不覆盖现有编辑；角色权限和工作流结构属于系统管理数据，可在显式同步时按版本推进。
+首次全新安装必须确认 PostgreSQL 和存储都为空，再执行：
 
-部署脚本会先等待 PostgreSQL 和 ClamAV 健康，再启动 API；只有 API readiness 和 Worker 数据库心跳都通过后才切换 Nginx 与 current 链接。它会把已经验证的 `PUBLIC_ORIGIN` 主机名渲染进 Nginx 配置。未知 HTTP Host 和 TLS SNI 会被拒绝，HTTP 只重定向到固定正式域名。HSTS 当前不包含 `includeSubDomains`；只有完成全部子域名 HTTPS 清点后才能另行启用。
+```bash
+bash /srv/po-flow/releases/<sha>/infra/scripts/prepare-environment.sh \
+  initialize /srv/po-flow/releases/<sha> po-flow:<sha> \
+  release-operator "Initialize empty verified production environment"
+```
 
-部署后至少核对：
+旧生产环境升级到身份门禁前，先用旧流程分别备份数据库和文件存储并校验。确认数据库引用文件无缺失后执行：
 
-    curl --fail https://<production-host>/api/v1/health/ready
-    docker compose --env-file /etc/po-flow/compose.env -f /srv/po-flow/current/infra/docker/compose.prod.yml ps
-    docker compose --env-file /etc/po-flow/compose.env -f /srv/po-flow/current/infra/docker/compose.prod.yml exec -T worker node /opt/po-flow-worker/dist/healthcheck.js --operations
-    systemctl --failed
+```bash
+CONFIRM_EXISTING_ENVIRONMENT_BACKUP=true \
+bash /srv/po-flow/releases/<sha>/infra/scripts/prepare-environment.sh \
+  adopt /srv/po-flow/releases/<sha> po-flow:<sha> \
+  release-operator "Adopt backed up existing production environment"
+```
 
-## 回滚边界
+`initialize` 只接受完全空白目标；`adopt` 会显式迁移旧数据库并拒绝缺失存储文件、已有身份或环境不一致。两者都不会同步参考数据或创建管理员。
 
-部署失败时脚本会尝试恢复上一版 API、Worker、Nginx 配置和 /srv/po-flow/current 链接。数据库迁移不会自动反向执行，因此所有迁移必须保持向前兼容；需要数据库回退时，按恢复演练流程从已验证备份恢复，而不是直接删除迁移或数据目录。
+环境准备完成后，先执行参考数据 dry-run；确认差异后再 `--apply`。管理员只通过一次性 root 命令创建，密码不得写入环境示例、Compose、日志或 Git。详见 [部署文档](deployment.md)。
 
-客户资料的业务回滚采用停用错误资料、恢复正确默认项并记录原因，不删除审计历史。已经排队的发票、装箱单和清关文件使用冻结快照，不受后续客户资料变更影响。详细流程见 [customer-master-data.md](customer-master-data.md)。
+## 发布、回滚与灾难恢复判断
 
-## GitHub 变更治理
+- 正常发布：运行完整 `deploy.sh`，不得手工 `docker compose up api worker` 代替。
+- 发布前失败：若尚未迁移/激活，旧 release 保持运行，脚本清除本次维护标记。
+- 迁移后失败且旧版兼容：尝试兼容回滚，保留向前迁移与审计。
+- 迁移后失败且旧版不兼容：停止 API/Worker、保留维护状态；部署修复版，或把加密备份导入全新隔离环境后切换。
+- 数据损坏/服务器重建：不要覆盖原目录；在 `/srv/po-flow/import-targets/<environment>` 和全新 PostgreSQL 容器中执行干净导入，验收后再安排切换。
 
-- 日常开发分支创建 PR 后只执行一次完整 CI；codex/** 分支 push 不再重复占用唯一 Runner。
-- 自托管 Runner 仅执行仓库内 PR 或受信任 push，fork PR 会被跳过，避免未受信任代码进入持久 Runner。
-- 当前 GitHub 计划不允许为该私有仓库通过 API 启用 branch protection（返回升级计划或公开仓库的限制）。仓库管理员需要在可用计划下人工启用：禁止直接推送 main、至少一名审查者、要求 CI 成功和线性历史；在此之前以人工合并政策作为临时控制。
+## 管理员页面解释
 
-## 明确未完成事项
+“后台管理 → 备份与恢复”只显示脱敏摘要：
 
-下列事项需要真实外部权限或操作，不能因仓库代码完成而标记为已完成：
+- `就绪`：最近备份未超过配置时效，文件数量一致，恢复凭证匹配最近备份且未过期。
+- `需要留意`：恢复证据有效，但系统处于维护等非阻断状态。
+- `已阻止/不可用`：备份缺失/过期/不一致、恢复凭证无效、环境身份不符或最近门禁失败。
 
-- 正式服务器部署与运行验收；
-- 域名、TLS 证书签发及续期；
-- 生产微信凭据、合法域名和真机验收；
-- 加密异地备份的远端账户与告警接收渠道；
-- GitHub 计划升级或等效的主分支保护措施。
+页面不会显示服务器路径、dump、密钥、原始门禁报告，也不提供下载/导入/导出按钮。真正的备份操作只允许 root 在服务器执行。
+
+## 明确未完成
+
+- 候选 PR #44 的 GitHub 完整 CI、人工审查与 main 合并；
+- 正式服务器发布及强门禁首次采用；
+- 域名/TLS 证书签发与续期；
+- 真实微信凭据、人员绑定和真机验收；
+- 加密异地备份远端与实际告警渠道；
+- main 分支保护或等效治理。

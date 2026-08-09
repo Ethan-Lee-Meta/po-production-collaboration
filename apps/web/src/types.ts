@@ -602,3 +602,50 @@ export interface AuditLogPage {
   nextCursor: string | null;
   total: number;
 }
+
+export interface BackupStatus {
+  checkedAt: string;
+  environment: string;
+  issues: Array<{
+    code: string;
+    message: string;
+    severity: "warning" | "blocked";
+  }>;
+  lastGate: {
+    completedAt: string | null;
+    operation:
+      | "backup"
+      | "deploy"
+      | "export"
+      | "import"
+      | "restore-rehearsal"
+      | "rollback";
+    status: "in-progress" | "succeeded" | "failed" | "blocked";
+  } | null;
+  latestBackup: {
+    archivedFileCount: number;
+    backupId: string;
+    consistent: boolean;
+    createdAt: string;
+    durableAuditCount: number;
+    publicTableCount: number;
+    referencedFileCount: number;
+    release: string;
+    schemaHead: string;
+    userCount: number;
+    verifiedAt: string;
+  } | null;
+  latestRehearsal: {
+    backupId: string;
+    completedAt: string;
+    current: boolean;
+    expiresAt: string;
+    status: "passed";
+  } | null;
+  maintenance: {
+    active: boolean;
+    state: "inactive" | "invalid" | "read-only";
+  };
+  status: "ready" | "warning" | "blocked" | "unavailable";
+  version: 1;
+}

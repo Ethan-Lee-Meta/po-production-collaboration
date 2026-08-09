@@ -37,12 +37,15 @@ async function expectPostgresError(
     await operation;
     throw new Error(`Expected PostgreSQL error ${expectedCode}`);
   } catch (error) {
-    const cause =
-      typeof error === "object" && error !== null && "cause" in error
-        ? (error as { cause?: unknown }).cause
-        : undefined;
+    function postgresCode(candidate: unknown): string | undefined {
+      if (typeof candidate !== "object" || candidate === null) return undefined;
+      if ("code" in candidate && typeof candidate.code === "string") {
+        return candidate.code;
+      }
+      return "cause" in candidate ? postgresCode(candidate.cause) : undefined;
+    }
 
-    expect(cause).toMatchObject({ code: expectedCode });
+    expect(postgresCode(error)).toBe(expectedCode);
   }
 }
 
@@ -56,7 +59,7 @@ describeWithDatabase("PostgreSQL schema", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "customers", "users", "workflow_templates", "document_templates", "jobs", "idempotency_records" CASCADE',
+      'TRUNCATE TABLE "customers", "users", "workflow_templates", "document_templates", "jobs", "idempotency_records", "environment_instances", "reference_field_ownership" CASCADE',
     );
   });
 
@@ -120,10 +123,43 @@ describeWithDatabase("PostgreSQL schema", () => {
         "comments",
         "jobs",
         "worker_heartbeats",
+        "environment_instances",
+        "reference_field_ownership",
         "login_throttle_buckets",
         "audit_events",
         "trade_profiles",
       ]),
+    );
+  });
+
+  it("enforces production environment and maintenance control metadata", async () => {
+    await connection.client.unsafe(
+      `insert into environment_instances (key, instance_id, environment)
+       values ('primary', '90000000-0000-4000-8000-000000000001', 'production')`,
+    );
+    await expectPostgresError(
+      connection.client.unsafe(
+        `insert into environment_instances (key, instance_id, environment)
+         values ('secondary', '90000000-0000-4000-8000-000000000002', 'production')`,
+      ),
+      "23514",
+    );
+    await expectPostgresError(
+      connection.client.unsafe(
+        `insert into reference_field_ownership
+           (record_type, record_key, field_name, owner, seed_value_hash)
+         values ('customer', 'BURTON', 'name', 'unknown', '${"a".repeat(64)}')`,
+      ),
+      "23514",
+    );
+    await expectPostgresError(
+      connection.client.unsafe(
+        `insert into worker_heartbeats
+           (worker_id, process_started_at, maintenance_operation_id)
+         values
+           ('invalid-maintenance-worker', now(), '90000000-0000-4000-8000-000000000003')`,
+      ),
+      "23514",
     );
   });
 
