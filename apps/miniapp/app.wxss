@@ -51,3 +51,128 @@ button::after {
   color: #9b3b31;
   font-size: 24rpx;
 }
+
+.audit-timeline {
+  margin: 34rpx 28rpx 0;
+  border: 2rpx solid var(--line);
+  background: var(--card);
+}
+
+.audit-timeline-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding: 24rpx;
+  border-bottom: 2rpx solid var(--line);
+}
+
+.audit-timeline-head > view text,
+.audit-timeline-content > text {
+  display: block;
+}
+
+.audit-timeline-head > view text:first-child {
+  font-size: 27rpx;
+  font-weight: 700;
+}
+
+.audit-timeline-head > view text:last-child {
+  margin-top: 7rpx;
+  color: var(--muted);
+  font-size: 18rpx;
+}
+
+.audit-timeline-head > text,
+.audit-timeline-title text:last-child {
+  flex: none;
+  padding: 5rpx 9rpx;
+  color: #315455;
+  background: #e6efe9;
+  font-size: 17rpx;
+}
+
+.audit-timeline-list {
+  padding: 10rpx 24rpx 22rpx;
+}
+
+.audit-timeline-item {
+  display: grid;
+  padding: 20rpx 0;
+  border-bottom: 2rpx solid #ebe8df;
+  grid-template-columns: 18rpx 1fr;
+  gap: 16rpx;
+}
+
+.audit-timeline-marker {
+  width: 12rpx;
+  height: 12rpx;
+  margin-top: 10rpx;
+  border: 3rpx solid #fffdf8;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 2rpx var(--amber);
+}
+
+.audit-timeline-content {
+  min-width: 0;
+}
+
+.audit-timeline-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.audit-timeline-title text:first-child {
+  font-size: 23rpx;
+  font-weight: 700;
+}
+
+.audit-timeline-context {
+  margin-top: 7rpx;
+  color: #315455;
+  font-size: 20rpx;
+}
+
+.audit-timeline-detail {
+  margin-top: 7rpx;
+  color: #536360;
+  font-size: 19rpx;
+  line-height: 1.5;
+}
+
+.audit-timeline-meta {
+  margin-top: 8rpx;
+  color: var(--muted);
+  font-size: 17rpx;
+}
+
+.audit-timeline-state {
+  display: flex;
+  min-height: 120rpx;
+  padding: 24rpx;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  flex-direction: column;
+  font-size: 20rpx;
+}
+
+.audit-timeline-state.error {
+  color: #9b3b31;
+}
+
+.audit-timeline-state button,
+.audit-timeline-toggle {
+  margin-top: 14rpx;
+  color: var(--green);
+  background: #ebe8df;
+  font-size: 20rpx;
+}
+
+.audit-timeline-toggle {
+  width: 100%;
+}

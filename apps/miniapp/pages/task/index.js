@@ -1,5 +1,8 @@
 const api = require("../../services/api");
 const {
+  presentAuditTimeline,
+} = require("../../services/audit-timeline-domain");
+const {
   currentStyleImage,
   filenameFromPath,
   formatStyleImageBytes,
@@ -55,6 +58,10 @@ Page({
     styleImageUploading: false,
     styleImageHistoryExpanded: false,
     styleImagePreviewingIndex: -1,
+    timeline: [],
+    timelineLoading: false,
+    timelineError: "",
+    timelineExpanded: false,
   },
 
   onLoad(options) {
@@ -119,12 +126,44 @@ Page({
         fieldSummary,
         selectedFieldIndex,
       });
-      await this.loadStyleImages(decoratedTask, fields);
+      await Promise.all([
+        this.loadStyleImages(decoratedTask, fields),
+        this.loadTimeline(decoratedTask.purchaseOrderId),
+      ]);
     } catch (error) {
       this.setData({ error: error.message });
     } finally {
       this.setData({ loading: false });
     }
+  },
+
+  async loadTimeline(purchaseOrderId = this.data.task?.purchaseOrderId) {
+    if (!purchaseOrderId) return;
+    this.timelineLoadId = (this.timelineLoadId || 0) + 1;
+    const loadId = this.timelineLoadId;
+    this.setData({ timelineLoading: true, timelineError: "" });
+    try {
+      const page = await api.get(`/purchase-orders/${purchaseOrderId}/timeline`);
+      if (loadId !== this.timelineLoadId) return;
+      this.setData({
+        timeline: presentAuditTimeline(page.items),
+        timelineLoading: false,
+      });
+    } catch (error) {
+      if (loadId !== this.timelineLoadId) return;
+      this.setData({
+        timelineLoading: false,
+        timelineError: error.message || "操作时间线读取失败",
+      });
+    }
+  },
+
+  retryTimeline() {
+    this.loadTimeline();
+  },
+
+  toggleTimeline() {
+    this.setData({ timelineExpanded: !this.data.timelineExpanded });
   },
 
   async loadStyleImages(task = this.data.task, fields = this.data.fields) {
