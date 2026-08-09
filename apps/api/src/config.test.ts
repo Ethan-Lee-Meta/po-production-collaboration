@@ -31,6 +31,7 @@ describe("loadConfig", () => {
       clamavHost: "clamav",
       clamavPort: 3310,
       clamavTimeoutMilliseconds: 30_000,
+      backupMaxAgeHours: 36,
     });
   });
 

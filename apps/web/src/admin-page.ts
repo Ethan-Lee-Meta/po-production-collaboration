@@ -2,9 +2,10 @@ import {
   customerRowClassName,
   isCustomerRowActivationKey,
 } from "./admin-customer-row.js";
-import { mountAuditLogAdmin } from "./audit-log-admin.js";
 import { mountCustomerWorkspace } from "./admin-customer-workspace.js";
 import { ApiError, api } from "./api.js";
+import { mountAuditLogAdmin } from "./audit-log-admin.js";
+import { mountBackupStatusAdmin } from "./backup-status-admin.js";
 import {
   buildQuery,
   escapeHtml,
@@ -31,7 +32,8 @@ type AdminTab =
   | "profiles"
   | "customers"
   | "accounts"
-  | "audit-log";
+  | "audit-log"
+  | "backup-status";
 
 type Toast = (message: string, type?: "success" | "error") => void;
 
@@ -166,6 +168,7 @@ function overviewMarkup(data: AdminData, customers: Customer[]): string {
       <button type="button" data-admin-tab="customers"><span>05</span><div><b>客户资料工作台</b><small>维护开票主体、收货方、通知方、贸易默认值和来源候选。</small></div></button>
       <button type="button" data-admin-tab="accounts"><span>06</span><div><b>账号与会话</b><small>重置密码、停用账号并撤销已登录设备。</small></div></button>
       <button type="button" data-admin-tab="audit-log"><span>07</span><div><b>统一操作日志</b><small>查询网页、小程序、Worker 与系统操作及节点更新时间。</small></div></button>
+      <button type="button" data-admin-tab="backup-status"><span>08</span><div><b>备份与恢复门禁</b><small>查看最近备份、隔离恢复凭证与生产上线阻断状态。</small></div></button>
     </section>`;
 }
 
@@ -313,9 +316,11 @@ export async function renderAdminPage({
       content = accountsMarkup(data.accounts);
     } else if (activeTab === "audit-log") {
       content = '<div id="admin-audit-log"></div>';
+    } else if (activeTab === "backup-status") {
+      content = '<div id="admin-backup-status"></div>';
     }
     root.innerHTML = `
-      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、特殊工序权限、主体客户资料与操作日志。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
+      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、权限、主体客户资料、操作日志与恢复门禁。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
       <nav class="admin-tabs" aria-label="后台管理模块">
         ${tabButton("overview", activeTab, "管理首页")}
         ${tabButton("translations", activeTab, "中英文对照")}
@@ -325,6 +330,7 @@ export async function renderAdminPage({
         ${tabButton("customers", activeTab, "客户资料")}
         ${tabButton("accounts", activeTab, "账号安全")}
         ${tabButton("audit-log", activeTab, "操作日志")}
+        ${tabButton("backup-status", activeTab, "备份与恢复")}
       </nav>
       <div class="admin-content">${content}</div>`;
     bind();
@@ -370,6 +376,13 @@ export async function renderAdminPage({
         onOpenPurchaseOrder: openPurchaseOrder,
         root: auditLogRoot,
       });
+    }
+
+    const backupStatusRoot = root.querySelector<HTMLElement>(
+      "#admin-backup-status",
+    );
+    if (backupStatusRoot) {
+      void mountBackupStatusAdmin(backupStatusRoot);
     }
 
     root

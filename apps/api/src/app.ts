@@ -58,6 +58,7 @@ import type { ReadinessCheck } from "./readiness.js";
 import { accountRoutes } from "./routes/account.js";
 import { auditLogRoutes } from "./routes/audit-logs.js";
 import { authCookieNames, authRoutes } from "./routes/auth.js";
+import { backupStatusRoutes } from "./routes/backup-status.js";
 import { customerMasterDataRoutes } from "./routes/customer-master-data.js";
 import { customerRoutes } from "./routes/customers.js";
 import { documentDataRoutes } from "./routes/document-data.js";
@@ -242,6 +243,16 @@ export async function buildApp(
       prefix: "/api/v1/admin/audit-events",
       guards: authGuards,
       repository: auditLogRepository,
+    });
+    await app.register(backupStatusRoutes, {
+      prefix: "/api/v1/admin/backup-status",
+      backupMaxAgeHours: options.config.backupMaxAgeHours ?? 36,
+      controlRoot: options.config.controlRoot ?? ".data/control",
+      environment: options.config.poFlowEnvironment ?? "local",
+      guards: authGuards,
+      ...(options.maintenance
+        ? { instanceId: options.maintenance.instanceId }
+        : {}),
     });
     await app.register(customerRoutes, {
       prefix: "/api/v1/customers",

@@ -54,6 +54,7 @@ const configSchema = z.object({
     .min(100)
     .max(120_000)
     .default(30_000),
+  BACKUP_MAX_AGE_HOURS: z.coerce.number().int().min(1).max(168).default(36),
 });
 
 export interface AppConfig {
@@ -79,9 +80,11 @@ export interface AppConfig {
   clamavHost?: string;
   clamavPort?: number;
   clamavTimeoutMilliseconds?: number;
+  backupMaxAgeHours?: number;
 }
 
 export interface ResolvedAppConfig extends AppConfig {
+  backupMaxAgeHours: number;
   controlRoot: string;
   poFlowEnvironment: string;
   migrationMode: "verify";
@@ -236,5 +239,6 @@ export function loadConfig(environment: NodeJS.ProcessEnv): ResolvedAppConfig {
     clamavHost: parsed.data.CLAMAV_HOST,
     clamavPort: parsed.data.CLAMAV_PORT,
     clamavTimeoutMilliseconds: parsed.data.CLAMAV_TIMEOUT_MILLISECONDS,
+    backupMaxAgeHours: parsed.data.BACKUP_MAX_AGE_HOURS,
   };
 }
