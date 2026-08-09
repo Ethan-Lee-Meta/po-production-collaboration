@@ -20,6 +20,17 @@ export interface AuthSession {
   expiresAt: string;
 }
 
+export interface AccountUser {
+  id: string;
+  username: string;
+  displayName: string;
+  state: "active" | "disabled";
+  mustChangePassword: boolean;
+  passwordChangedAt: string | null;
+  roles: string[];
+  activeSessionCount: number;
+}
+
 export interface Customer {
   id: string;
   code: string;

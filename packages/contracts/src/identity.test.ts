@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { loginRequestSchema } from "./identity.js";
+import { loginRequestSchema, passwordSchema } from "./identity.js";
 
 describe("loginRequestSchema", () => {
   it("defaults omitted remembered-device consent to false", () => {
@@ -17,5 +17,13 @@ describe("loginRequestSchema", () => {
         rememberMe: true,
       }).rememberMe,
     ).toBe(true);
+  });
+});
+
+describe("passwordSchema", () => {
+  it("requires a bounded password containing letters and numbers", () => {
+    expect(passwordSchema.safeParse("only-letters-here").success).toBe(false);
+    expect(passwordSchema.safeParse("123456789012").success).toBe(false);
+    expect(passwordSchema.safeParse("secure-password9").success).toBe(true);
   });
 });

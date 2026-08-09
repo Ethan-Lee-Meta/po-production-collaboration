@@ -7,6 +7,7 @@ export const errorCodeSchema = z.enum([
   "UNAUTHORIZED",
   "FORBIDDEN",
   "INVALID_CREDENTIALS",
+  "PASSWORD_CHANGE_REQUIRED",
   "CSRF_INVALID",
   "RATE_LIMITED",
   "INTERNAL_ERROR",

@@ -1,3 +1,4 @@
+import { mountPasswordChange } from "./account-security.js";
 import { renderAdminPage } from "./admin-page.js";
 import { ApiError, api } from "./api.js";
 import {
@@ -149,6 +150,7 @@ function renderLogin(message = ""): void {
           <p>使用管理员或已分配角色的账号登录。</p>
           <label><span>账号</span><input name="username" autocomplete="username" required maxlength="100" autofocus /></label>
           <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
+          <label class="login-remember"><input name="rememberMe" type="checkbox" /><span>记住此设备 30 天</span></label>
           <p class="form-error" role="alert">${escapeHtml(message)}</p>
           <button class="button button-primary login-button" type="submit">登录系统 <span>→</span></button>
           <small>账号权限决定可见客户、PO 与可更新节点。</small>
@@ -172,10 +174,9 @@ function renderLogin(message = ""): void {
         state.session = await api.login(
           String(data.get("username") ?? ""),
           String(data.get("password") ?? ""),
+          data.get("rememberMe") === "on",
         );
-        await loadCustomers();
-        renderShell();
-        await renderRoute();
+        await continueAfterAuthentication();
       } catch (error) {
         renderLogin(errorMessage(error));
       }
@@ -214,7 +215,7 @@ function renderShell(): void {
         <header class="topbar">
           <button class="mobile-menu" data-action="toggle-menu" aria-label="打开导航">菜单</button>
           <div><span class="live-dot"></span>生产数据实时连接</div>
-          <p>${formatDate(new Date().toISOString())}</p>
+          <p><button type="button" data-action="change-password">修改密码</button><span>${formatDate(new Date().toISOString())}</span></p>
         </header>
         <main id="workspace" class="workspace" tabindex="-1"></main>
       </div>
@@ -249,6 +250,21 @@ function bindGlobalActions(): void {
           state.session = null;
           renderLogin();
         }
+      });
+    });
+  document
+    .querySelectorAll<HTMLElement>("[data-action=change-password]")
+    .forEach((button) => {
+      button.addEventListener("click", () => {
+        mountPasswordChange({
+          forced: false,
+          onCancel: () => void renderRoute(),
+          onSuccess: () => {
+            state.session = null;
+            renderLogin("密码修改成功，请使用新密码重新登录。");
+          },
+          root: workspace(),
+        });
       });
     });
   document
@@ -2442,6 +2458,17 @@ async function renderRoute(): Promise<void> {
     renderLogin();
     return;
   }
+  if (state.session.user.mustChangePassword) {
+    mountPasswordChange({
+      forced: true,
+      onSuccess: () => {
+        state.session = null;
+        renderLogin("密码修改成功，请使用新密码重新登录。");
+      },
+      root: workspace(),
+    });
+    return;
+  }
   const requestedRoute = routeFromHash(window.location.hash);
   state.route = canAccessRoute(requestedRoute, state.session.user.permissions)
     ? requestedRoute
@@ -2481,12 +2508,20 @@ async function renderRoute(): Promise<void> {
   }
 }
 
+async function continueAfterAuthentication(): Promise<void> {
+  renderShell();
+  if (state.session?.user.mustChangePassword) {
+    await renderRoute();
+    return;
+  }
+  await loadCustomers();
+  await renderRoute();
+}
+
 async function start(): Promise<void> {
   try {
     state.session = await api.session();
-    await loadCustomers();
-    renderShell();
-    await renderRoute();
+    await continueAfterAuthentication();
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) renderLogin();
     else renderLogin(errorMessage(error));

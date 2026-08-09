@@ -13,6 +13,7 @@ import {
   poStateLabel,
 } from "./domain.js";
 import type {
+  AccountUser,
   AuthSession,
   Customer,
   PurchaseOrder,
@@ -27,7 +28,8 @@ type AdminTab =
   | "test-pos"
   | "special-process"
   | "profiles"
-  | "customers";
+  | "customers"
+  | "accounts";
 
 type Toast = (message: string, type?: "success" | "error") => void;
 
@@ -39,6 +41,7 @@ interface AdminPageContext {
 }
 
 interface AdminData {
+  accounts: AccountUser[];
   missingTranslations: number;
   purchaseOrders: PurchaseOrder[];
   specialProcess: SpecialProcessDelegateResponse;
@@ -115,14 +118,16 @@ function profileFields(profile: TradeProfile | null): string {
 }
 
 async function loadData(): Promise<AdminData> {
-  const [purchaseOrders, missing, tradeProfiles, specialProcess] =
+  const [purchaseOrders, missing, tradeProfiles, specialProcess, accounts] =
     await Promise.all([
       api.purchaseOrders(buildQuery({ limit: 100 })),
       api.missingTranslations("?limit=1000"),
       api.tradeProfiles(),
       api.specialProcessDelegate(),
+      api.accountUsers(),
     ]);
   return {
+    accounts: accounts.items,
     missingTranslations: missing.items.length,
     purchaseOrders: purchaseOrders.items,
     specialProcess,
@@ -156,6 +161,34 @@ function overviewMarkup(data: AdminData, customers: Customer[]): string {
       <button type="button" data-admin-tab="special-process"><span>03</span><div><b>特殊工序授权</b><small>指定日常负责人；管理员本人始终保留决定权。</small></div></button>
       <button type="button" data-admin-tab="profiles"><span>04</span><div><b>我方主体资料</b><small>维护出口方公司、税号、银行账户与开票资料。</small></div></button>
       <button type="button" data-admin-tab="customers"><span>05</span><div><b>客户资料工作台</b><small>维护开票主体、收货方、通知方、贸易默认值和来源候选。</small></div></button>
+      <button type="button" data-admin-tab="accounts"><span>06</span><div><b>账号与会话</b><small>重置密码、停用账号并撤销已登录设备。</small></div></button>
+    </section>`;
+}
+
+function accountsMarkup(accounts: AccountUser[]): string {
+  const rows = accounts
+    .map(
+      (account) => `
+        <tr>
+          <td><b>${escapeHtml(account.displayName)}</b><br /><small>${escapeHtml(account.username)}</small></td>
+          <td>${account.roles.map(escapeHtml).join("、") || "—"}</td>
+          <td>${account.mustChangePassword ? '<span class="admin-pending-count">待改密码</span>' : "正常"}</td>
+          <td>${account.activeSessionCount}</td>
+          <td>${account.state === "active" ? '<span class="admin-status-on">启用</span>' : '<span class="admin-status-off">停用</span>'}</td>
+          <td>
+            <div class="admin-row-actions">
+              <button type="button" class="button button-secondary" data-reset-account="${account.id}">重置密码</button>
+              <button type="button" class="button button-secondary" data-revoke-account="${account.id}">撤销会话</button>
+              <button type="button" class="button ${account.state === "active" ? "button-danger" : "button-secondary"}" data-toggle-account="${account.id}">${account.state === "active" ? "停用" : "启用"}</button>
+            </div>
+          </td>
+        </tr>`,
+    )
+    .join("");
+  return `
+    <section class="admin-panel">
+      <header><div><p class="section-code">ACCOUNT SECURITY</p><h2>账号与会话</h2></div><small>危险操作需再次输入当前管理员密码；最后一个启用的管理员不能被停用。</small></header>
+      <div class="admin-table-wrap"><table><thead><tr><th>人员</th><th>角色</th><th>密码状态</th><th>有效会话</th><th>账号状态</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>
     </section>`;
 }
 
@@ -271,6 +304,8 @@ export async function renderAdminPage({
       content = profilesMarkup(data, editingProfileId);
     } else if (activeTab === "customers") {
       content = customersMarkup(customers, editingCustomerId);
+    } else if (activeTab === "accounts") {
+      content = accountsMarkup(data.accounts);
     }
     root.innerHTML = `
       <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、特殊工序权限、我方主体与完整客户资料。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
@@ -281,12 +316,25 @@ export async function renderAdminPage({
         ${tabButton("special-process", activeTab, "特殊工序授权")}
         ${tabButton("profiles", activeTab, "主体资料")}
         ${tabButton("customers", activeTab, "客户资料")}
+        ${tabButton("accounts", activeTab, "账号安全")}
       </nav>
       <div class="admin-content">${content}</div>`;
     bind();
   };
 
   const bind = (): void => {
+    const administratorConfirmation = (
+      defaultReason: string,
+    ): { currentPassword: string; reason: string } | null => {
+      const currentPassword = window.prompt("请输入当前管理员密码确认操作：");
+      if (currentPassword === null) return null;
+      const reason = window.prompt(
+        "请输入操作原因（至少 2 个字）：",
+        defaultReason,
+      );
+      if (reason === null) return null;
+      return { currentPassword, reason: reason.trim() };
+    };
     const beginCustomerEdit = (customerId: string | undefined): void => {
       if (!customerId) return;
       editingCustomerId = customerId;
@@ -339,6 +387,96 @@ export async function renderAdminPage({
             toast(errorMessage(error), "error");
             button.disabled = false;
             button.textContent = "删除测试 PO";
+          }
+        });
+      });
+
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-reset-account]")
+      .forEach((button) => {
+        button.addEventListener("click", async () => {
+          const userId = button.dataset.resetAccount;
+          if (!userId) return;
+          const confirmation = administratorConfirmation("用户密码重置");
+          if (!confirmation) return;
+          button.disabled = true;
+          try {
+            const result = await api.resetAccountPassword(
+              userId,
+              confirmation.currentPassword,
+              confirmation.reason,
+            );
+            const account = data.accounts.find(({ id }) => id === userId);
+            if (account) {
+              account.mustChangePassword = true;
+              account.activeSessionCount = 0;
+            }
+            window.prompt(
+              "临时密码只显示这一次，请立即复制并安全交给用户：",
+              result.temporaryPassword,
+            );
+            render();
+          } catch (error) {
+            toast(errorMessage(error), "error");
+            button.disabled = false;
+          }
+        });
+      });
+
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-revoke-account]")
+      .forEach((button) => {
+        button.addEventListener("click", async () => {
+          const userId = button.dataset.revokeAccount;
+          if (!userId) return;
+          const confirmation = administratorConfirmation("撤销账号全部会话");
+          if (!confirmation) return;
+          button.disabled = true;
+          try {
+            await api.revokeAccountSessions(
+              userId,
+              confirmation.currentPassword,
+              confirmation.reason,
+            );
+            const account = data.accounts.find(({ id }) => id === userId);
+            if (account) account.activeSessionCount = 0;
+            toast("该账号的全部登录会话已撤销。");
+            render();
+          } catch (error) {
+            toast(errorMessage(error), "error");
+            button.disabled = false;
+          }
+        });
+      });
+
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-toggle-account]")
+      .forEach((button) => {
+        button.addEventListener("click", async () => {
+          const userId = button.dataset.toggleAccount;
+          const account = data.accounts.find(({ id }) => id === userId);
+          if (!userId || !account) return;
+          const nextState = account.state === "active" ? "disabled" : "active";
+          const confirmation = administratorConfirmation(
+            nextState === "active" ? "重新启用人员账号" : "停用人员账号",
+          );
+          if (!confirmation) return;
+          button.disabled = true;
+          try {
+            const updated = await api.updateAccountState(
+              userId,
+              nextState,
+              confirmation.currentPassword,
+              confirmation.reason,
+            );
+            data.accounts = data.accounts.map((item) =>
+              item.id === updated.id ? updated : item,
+            );
+            toast(nextState === "active" ? "账号已启用。" : "账号已停用。");
+            render();
+          } catch (error) {
+            toast(errorMessage(error), "error");
+            button.disabled = false;
           }
         });
       });

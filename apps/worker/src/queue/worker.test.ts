@@ -17,6 +17,7 @@ const job: ClaimedJob = {
   lockedBy: "worker-1",
   heartbeatAt: new Date(),
   leaseExpiresAt: new Date(Date.now() + 60_000),
+  executionToken: null,
   lastError: null,
   createdAt: new Date(),
   updatedAt: new Date(),

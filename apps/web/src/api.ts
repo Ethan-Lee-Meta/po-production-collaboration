@@ -8,6 +8,7 @@ import { collectCursorPages } from "./pagination.js";
 import type { PurchaseOrderInsights } from "./purchase-order-insights.js";
 import { installPurchaseOrderInsights } from "./purchase-order-insights-ui.js";
 import type {
+  AccountUser,
   AuthSession,
   BusinessDocumentTemplateKey,
   Customer,
@@ -127,9 +128,46 @@ async function registeredImport(id: string): Promise<SourceFileRecord> {
 
 export const api = {
   session: () => request<AuthSession>("/auth/session"),
-  login: (username: string, password: string) =>
-    request<AuthSession>("/auth/login", json("POST", { username, password })),
+  login: (username: string, password: string, rememberMe = false) =>
+    request<AuthSession>(
+      "/auth/login",
+      json("POST", { password, rememberMe, username }),
+    ),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>(
+      "/account/password",
+      json("PUT", { currentPassword, newPassword }),
+    ),
+  accountUsers: () => request<ListResponse<AccountUser>>("/admin/users"),
+  resetAccountPassword: (
+    userId: string,
+    currentPassword: string,
+    reason: string,
+  ) =>
+    request<{ temporaryPassword: string }>(
+      `/admin/users/${userId}/reset-password`,
+      json("POST", { currentPassword, reason }),
+    ),
+  updateAccountState: (
+    userId: string,
+    state: AccountUser["state"],
+    currentPassword: string,
+    reason: string,
+  ) =>
+    request<AccountUser>(
+      `/admin/users/${userId}/state`,
+      json("PUT", { currentPassword, reason, state }),
+    ),
+  revokeAccountSessions: (
+    userId: string,
+    currentPassword: string,
+    reason: string,
+  ) =>
+    request<void>(
+      `/admin/users/${userId}/revoke-sessions`,
+      json("POST", { currentPassword, reason }),
+    ),
   customers: () => request<ListResponse<Customer>>("/customers"),
   overview: () => request<OverviewSummary>("/overview"),
   updateCustomer: (

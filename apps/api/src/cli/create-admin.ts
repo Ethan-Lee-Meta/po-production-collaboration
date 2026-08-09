@@ -54,12 +54,16 @@ try {
         username: input.username,
         displayName: input.displayName,
         passwordHash,
+        mustChangePassword: false,
+        passwordChangedAt: new Date(),
       })
       .onConflictDoUpdate({
         target: schema.users.username,
         set: {
           displayName: input.displayName,
           passwordHash,
+          mustChangePassword: false,
+          passwordChangedAt: new Date(),
           state: "active",
           updatedAt: new Date(),
         },
@@ -77,6 +81,10 @@ try {
       .insert(schema.userRoles)
       .values({ userId: user.id, roleId: adminRole.id })
       .onConflictDoNothing();
+    await transaction
+      .update(schema.sessions)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.sessions.userId, user.id));
     await transaction.insert(schema.auditEvents).values({
       action: "identity.admin_provisioned",
       actorId: user.id,

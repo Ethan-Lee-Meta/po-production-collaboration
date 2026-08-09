@@ -58,8 +58,9 @@ export const workerHeartbeats = pgTable(
   "worker_heartbeats",
   {
     workerId: varchar("worker_id", { length: 120 }).primaryKey(),
-    processStartedAt: timestamp("process_started_at", { withTimezone: true })
-      .notNull(),
+    processStartedAt: timestamp("process_started_at", {
+      withTimezone: true,
+    }).notNull(),
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

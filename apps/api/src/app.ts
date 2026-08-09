@@ -30,6 +30,7 @@ import {
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
 import Fastify, { type FastifyInstance, LogController } from "fastify";
+import { AccountService } from "./auth/account-service.js";
 import { createAuthGuards } from "./auth/guards.js";
 import { AuthService } from "./auth/service.js";
 import {
@@ -45,6 +46,7 @@ import {
 import { registerErrorHandlers } from "./plugins/error-handler.js";
 import { registerRequestContext } from "./plugins/request-context.js";
 import type { ReadinessCheck } from "./readiness.js";
+import { accountRoutes } from "./routes/account.js";
 import { authCookieNames, authRoutes } from "./routes/auth.js";
 import { customerMasterDataRoutes } from "./routes/customer-master-data.js";
 import { customerRoutes } from "./routes/customers.js";
@@ -197,6 +199,11 @@ export async function buildApp(
       repository: identityRepository,
       service: authService,
       ...(wechatMiniappAuth ? { wechatMiniappAuth } : {}),
+    });
+    await app.register(accountRoutes, {
+      prefix: "/api/v1",
+      guards: authGuards,
+      service: new AccountService(identityRepository),
     });
     await app.register(miniappIdentityRoutes, {
       prefix: "/api/v1/admin/miniapp-identities",

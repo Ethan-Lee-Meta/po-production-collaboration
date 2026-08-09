@@ -242,6 +242,18 @@ svg {
   border-color: var(--green);
   box-shadow: inset 0 -2px var(--green);
 }
+.login-form .login-remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.login-form .login-remember input {
+  width: 18px;
+  height: 18px;
+}
+.login-form .login-remember span {
+  margin: 0;
+}
 .login-form .form-error {
   min-height: 21px;
   margin: 12px 0 0;
@@ -481,8 +493,48 @@ svg {
   box-shadow: 0 0 0 4px rgba(47, 116, 103, 0.13);
 }
 .topbar p {
+  display: flex;
+  align-items: center;
+  gap: 16px;
   color: var(--muted);
   font: 12px var(--serif);
+}
+.topbar p button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--green);
+  cursor: pointer;
+  font: 11px var(--sans);
+}
+.account-security-panel {
+  width: min(620px, 100%);
+  margin: 0 auto;
+  padding: clamp(28px, 5vw, 56px);
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.account-security-panel header h1 {
+  margin: 8px 0;
+  font: 34px var(--serif);
+}
+.account-security-panel header > p:last-child,
+.account-security-panel form > small {
+  color: var(--muted);
+  line-height: 1.7;
+}
+.account-security-panel .form-error {
+  min-height: 20px;
+  color: var(--red);
+}
+.admin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-row-actions .button {
+  min-height: 34px;
+  padding: 0 12px;
 }
 .mobile-menu {
   display: none;

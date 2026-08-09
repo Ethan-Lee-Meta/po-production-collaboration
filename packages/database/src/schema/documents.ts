@@ -140,8 +140,10 @@ export const commentImportBatches = pgTable(
   "comment_import_batches",
   {
     id: uuid("id").defaultRandom().primaryKey(),
-    generationBatchId: uuid("generation_batch_id")
-      .references(() => generationBatches.id, { onDelete: "restrict" }),
+    generationBatchId: uuid("generation_batch_id").references(
+      () => generationBatches.id,
+      { onDelete: "restrict" },
+    ),
     sha256: varchar("sha256", { length: 64 }).notNull(),
     originalName: text("original_name").notNull(),
     storageKey: text("storage_key").notNull(),

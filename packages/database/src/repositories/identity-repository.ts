@@ -1,5 +1,14 @@
 import type { Permission } from "@po-flow/contracts";
-import { and, eq, gt, isNull, lt } from "drizzle-orm";
+import {
+  and,
+  count,
+  countDistinct,
+  eq,
+  gt,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
@@ -30,6 +39,24 @@ export interface SessionIdentityRecord {
   expiresAt: Date;
   roleKeys: string[];
   permissions: string[];
+}
+
+export interface AccountUserRecord {
+  id: string;
+  username: string;
+  displayName: string;
+  state: "active" | "disabled";
+  mustChangePassword: boolean;
+  passwordChangedAt: Date | null;
+  roleKeys: string[];
+  activeSessionCount: number;
+}
+
+export class LastActiveAdministratorError extends Error {
+  constructor() {
+    super("The last active administrator cannot be disabled");
+    this.name = "LastActiveAdministratorError";
+  }
 }
 
 async function roleAssignments(database: Database, userId: string) {
@@ -123,6 +150,41 @@ export class IdentityRepository {
     );
   }
 
+  async listUsers(now = new Date()): Promise<AccountUserRecord[]> {
+    const records = await this.database
+      .select({
+        id: users.id,
+        username: users.username,
+        displayName: users.displayName,
+        state: users.state,
+        mustChangePassword: users.mustChangePassword,
+        passwordChangedAt: users.passwordChangedAt,
+      })
+      .from(users)
+      .orderBy(users.username);
+
+    return Promise.all(
+      records.map(async (record) => {
+        const [sessionCount] = await this.database
+          .select({ value: count(sessions.id) })
+          .from(sessions)
+          .where(
+            and(
+              eq(sessions.userId, record.id),
+              isNull(sessions.revokedAt),
+              gt(sessions.expiresAt, now),
+            ),
+          );
+        const assignments = await roleAssignments(this.database, record.id);
+        return {
+          ...record,
+          roleKeys: unique(assignments.map(({ roleKey }) => roleKey)),
+          activeSessionCount: sessionCount?.value ?? 0,
+        };
+      }),
+    );
+  }
+
   async createSession(input: {
     userId: string;
     tokenHash: string;
@@ -206,6 +268,175 @@ export class IdentityRepository {
       .update(sessions)
       .set({ revokedAt: now })
       .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+  }
+
+  async updatePassword(input: {
+    actorId: string;
+    passwordHash: string;
+    reason: string;
+    requestId: string;
+    sourceClient: string;
+    targetUserId: string;
+    mustChangePassword: boolean;
+    action: "identity.password_changed" | "identity.password_reset";
+  }): Promise<boolean> {
+    return this.database.transaction(async (transaction) => {
+      const [updated] = await transaction
+        .update(users)
+        .set({
+          passwordHash: input.passwordHash,
+          passwordChangedAt: new Date(),
+          mustChangePassword: input.mustChangePassword,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, input.targetUserId))
+        .returning({ id: users.id });
+      if (!updated) return false;
+      await transaction
+        .update(sessions)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(sessions.userId, input.targetUserId),
+            isNull(sessions.revokedAt),
+          ),
+        );
+      await transaction.insert(auditEvents).values({
+        action: input.action,
+        actorId: input.actorId,
+        entityType: "user",
+        entityId: input.targetUserId,
+        newValue: { mustChangePassword: input.mustChangePassword },
+        reason: input.reason,
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+      return true;
+    });
+  }
+
+  async setUserState(input: {
+    actorId: string;
+    reason: string;
+    requestId: string;
+    sourceClient: string;
+    state: "active" | "disabled";
+    targetUserId: string;
+  }): Promise<AccountUserRecord | null> {
+    const changed = await this.database.transaction(async (transaction) => {
+      await transaction.execute(
+        sql`select pg_advisory_xact_lock(hashtext('po-flow-active-administrator'))`,
+      );
+      const [target] = await transaction
+        .select({ id: users.id, oldState: users.state })
+        .from(users)
+        .where(eq(users.id, input.targetUserId))
+        .limit(1);
+      if (!target) return false;
+
+      if (target.oldState === "active" && input.state === "disabled") {
+        const [administratorRole] = await transaction
+          .select({ id: roles.id })
+          .from(roles)
+          .where(eq(roles.key, "administrator"))
+          .limit(1);
+        const [targetRole] = administratorRole
+          ? await transaction
+              .select({ userId: userRoles.userId })
+              .from(userRoles)
+              .where(
+                and(
+                  eq(userRoles.userId, input.targetUserId),
+                  eq(userRoles.roleId, administratorRole.id),
+                ),
+              )
+              .limit(1)
+          : [];
+        if (targetRole && administratorRole) {
+          const [activeAdministratorCount] = await transaction
+            .select({ value: countDistinct(users.id) })
+            .from(users)
+            .innerJoin(userRoles, eq(userRoles.userId, users.id))
+            .where(
+              and(
+                eq(users.state, "active"),
+                eq(userRoles.roleId, administratorRole.id),
+              ),
+            );
+          if ((activeAdministratorCount?.value ?? 0) <= 1) {
+            throw new LastActiveAdministratorError();
+          }
+        }
+      }
+
+      await transaction
+        .update(users)
+        .set({ state: input.state, updatedAt: new Date() })
+        .where(eq(users.id, input.targetUserId));
+      if (input.state === "disabled") {
+        await transaction
+          .update(sessions)
+          .set({ revokedAt: new Date() })
+          .where(
+            and(
+              eq(sessions.userId, input.targetUserId),
+              isNull(sessions.revokedAt),
+            ),
+          );
+      }
+      await transaction.insert(auditEvents).values({
+        action:
+          input.state === "active"
+            ? "identity.user_enabled"
+            : "identity.user_disabled",
+        actorId: input.actorId,
+        entityType: "user",
+        entityId: input.targetUserId,
+        oldValue: { state: target.oldState },
+        newValue: { state: input.state },
+        reason: input.reason,
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+      return true;
+    });
+    if (!changed) return null;
+    return (
+      (await this.listUsers()).find(({ id }) => id === input.targetUserId) ??
+      null
+    );
+  }
+
+  async revokeUserSessions(input: {
+    actorId: string;
+    reason: string;
+    requestId: string;
+    sourceClient: string;
+    targetUserId: string;
+  }): Promise<boolean> {
+    const target = await this.findUserById(input.targetUserId);
+    if (!target) return false;
+    await this.database.transaction(async (transaction) => {
+      await transaction
+        .update(sessions)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(sessions.userId, input.targetUserId),
+            isNull(sessions.revokedAt),
+          ),
+        );
+      await transaction.insert(auditEvents).values({
+        action: "identity.sessions_revoked",
+        actorId: input.actorId,
+        entityType: "user",
+        entityId: input.targetUserId,
+        reason: input.reason,
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+    });
+    return true;
   }
 
   async recordAuthEvent(input: {
