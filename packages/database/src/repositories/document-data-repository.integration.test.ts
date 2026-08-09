@@ -9,6 +9,7 @@ import {
   customers,
   purchaseOrderDocumentData,
   purchaseOrders,
+  tradeProfiles,
   users,
 } from "../schema/index.js";
 import {
@@ -94,6 +95,97 @@ describeWithDatabase("DocumentDataRepository", () => {
       purchaseOrderId,
       version: 0,
     });
+  });
+
+  it("suggests active customer role defaults without persisting or overriding a document choice", async () => {
+    const profileData = (legalName: string) => ({
+      address: `${legalName} address`,
+      bankAccountName: null,
+      bankAccountNumber: null,
+      bankName: null,
+      contactEmail: null,
+      contactName: null,
+      contactPhone: null,
+      countryCode: "GB",
+      defaultCurrency: "GBP",
+      defaultIncoterm: null,
+      defaultPaymentTerms: null,
+      legalName,
+      registrationNumber: null,
+      swiftCode: null,
+      taxNumber: null,
+    });
+    const billTo = await repository.createTradeProfile(
+      {
+        active: true,
+        customerId,
+        data: profileData("Default bill to"),
+        isDefault: true,
+        kind: "customer",
+        reason: "建立默认账单主体",
+      },
+      actor(),
+    );
+    const consignee = await repository.createTradeProfile(
+      {
+        active: true,
+        customerId,
+        data: profileData("Default consignee"),
+        isDefault: true,
+        kind: "consignee",
+        reason: "建立默认收货方",
+      },
+      actor(),
+    );
+    const notifyParty = await repository.createTradeProfile(
+      {
+        active: true,
+        customerId,
+        data: profileData("Default notify party"),
+        isDefault: true,
+        kind: "notify_party",
+        reason: "建立默认通知方",
+      },
+      actor(),
+    );
+
+    const suggested = await repository.findByPurchaseOrderId(purchaseOrderId);
+    expect(suggested).toMatchObject({
+      data: {
+        consigneeProfileId: consignee.id,
+        customerProfileId: billTo.id,
+        notifyPartyProfileId: notifyParty.id,
+      },
+      version: 0,
+    });
+    await expect(
+      connection.db.select().from(purchaseOrderDocumentData),
+    ).resolves.toEqual([]);
+
+    const [temporaryConsignee] = await connection.db
+      .insert(tradeProfiles)
+      .values({
+        active: true,
+        customerId,
+        data: profileData("Temporary consignee"),
+        isDefault: false,
+        kind: "consignee",
+      })
+      .returning();
+    if (!temporaryConsignee) throw new Error("Expected temporary profile");
+    const saved = await repository.updatePurchaseOrderData(
+      purchaseOrderId,
+      {
+        data: purchaseOrderDocumentDataSchema.parse({
+          ...suggested?.data,
+          consigneeProfileId: temporaryConsignee.id,
+        }),
+        expectedVersion: 0,
+        reason: "当前文件临时使用其他收货方",
+      },
+      actor(),
+    );
+    expect(saved.data.consigneeProfileId).toBe(temporaryConsignee.id);
   });
 
   it("creates versioned data, audits it, and rejects stale updates", async () => {

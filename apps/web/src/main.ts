@@ -2224,18 +2224,26 @@ async function showBusinessDataModal(
   const ids = selected.map(({ id }) => id);
   const customerId = selected[0]?.customerId;
   if (!customerId) return;
-  const [selection, companyResponse, customerResponse] = await Promise.all([
-    api.documentDataSelection(ids),
-    api.tradeProfiles("?kind=company"),
-    api.tradeProfiles(
-      `?kind=customer&customerId=${encodeURIComponent(customerId)}`,
-    ),
-  ]);
+  const [selection, companyResponse, customerPartyResponse] = await Promise.all(
+    [
+      api.documentDataSelection(ids),
+      api.tradeProfiles("?kind=company"),
+      api.tradeProfiles(`?customerId=${encodeURIComponent(customerId)}`),
+    ],
+  );
   const records = new Map(
     selection.items.map((record) => [record.purchaseOrderId, record]),
   );
   let companies = companyResponse.items;
-  let customerProfiles = customerResponse.items;
+  const customerProfiles = customerPartyResponse.items.filter(
+    ({ kind }) => kind === "customer",
+  );
+  const consigneeProfiles = customerPartyResponse.items.filter(
+    ({ kind }) => kind === "consignee",
+  );
+  const notifyPartyProfiles = customerPartyResponse.items.filter(
+    ({ kind }) => kind === "notify_party",
+  );
   let activeId = selected[0]?.id ?? "";
   let issues = [...initialIssues];
 
@@ -2247,8 +2255,8 @@ async function showBusinessDataModal(
     const root =
       modal(`<section class="business-modal" id="business-data-panel"><header><div><p class="section-code">DOCUMENT DATA · 文件资料</p><h2>${businessDocumentTitles[template]}</h2><span>${selected.length} 张 PO · 先补共用资料，再逐张保存明细</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
       <div class="business-status ${issues.length ? "has-issues" : "ready"}"><b>${issues.length ? `仍有 ${issues.length} 项需要处理` : "资料检查已通过"}</b><span>${issues.length ? escapeHtml([...new Set(issues.map(({ message }) => message))].join("；")) : "可以生成正式文件"}</span></div>
-      <section class="business-common"><div><p class="section-code">01 · COMMON</p><h3>所有已选 PO 的共用资料</h3></div><form id="business-common-form"><div class="business-form-grid"><label><span>我方主体 *</span><select name="companyProfileId">${profileOptions(companies, data.companyProfileId, "请选择我方主体")}</select></label><label><span>客户主体 *</span><select name="customerProfileId">${profileOptions(customerProfiles, data.customerProfileId, "请选择客户主体")}</select></label>${template === "customs-invoice-v1" ? `<label><span>清关币种 *</span><input name="customsCurrency" minlength="3" maxlength="3" value="${escapeHtml(data.customsCurrency ?? "")}" /></label>` : template !== "packing-list-v1" && template !== "yarn-calculation-v1" ? `<label><span>币种 *</span><input name="currency" minlength="3" maxlength="3" value="${escapeHtml(data.currency ?? "")}" /></label><label><span>贸易条款 *</span><input name="incoterm" value="${escapeHtml(data.incoterm ?? "")}" placeholder="FOB" /></label>` : ""}${template !== "yarn-calculation-v1" ? `<label><span>原产国 *</span><input name="countryOfOrigin" minlength="2" maxlength="2" value="${escapeHtml(data.countryOfOrigin ?? "")}" placeholder="CN" /></label>` : ""}<label><span>付款条款</span><input name="paymentTerms" value="${escapeHtml(data.paymentTerms ?? "")}" /></label></div><button class="button button-secondary" type="button" data-action="apply-document-defaults">应用到全部 ${selected.length} 张 PO</button></form>
-        <div class="profile-creators"><details><summary>+ 新增我方主体</summary>${profileCreateFields("company")}</details><details><summary>+ 新增客户主体</summary>${profileCreateFields("customer")}</details></div>
+      <section class="business-common"><div><p class="section-code">01 · COMMON</p><h3>所有已选 PO 的共用资料</h3></div><form id="business-common-form"><div class="business-form-grid"><label><span>我方主体 *</span><select name="companyProfileId">${profileOptions(companies, data.companyProfileId, "请选择我方主体")}</select></label><label><span>账单主体 *</span><select name="customerProfileId">${profileOptions(customerProfiles, data.customerProfileId, "请选择账单主体")}</select></label><label><span>收货方</span><select name="consigneeProfileId">${profileOptions(consigneeProfiles, data.consigneeProfileId, "不指定收货方")}</select></label><label><span>通知方</span><select name="notifyPartyProfileId">${profileOptions(notifyPartyProfiles, data.notifyPartyProfileId, "不指定通知方")}</select></label>${template === "customs-invoice-v1" ? `<label><span>清关币种 *</span><input name="customsCurrency" minlength="3" maxlength="3" value="${escapeHtml(data.customsCurrency ?? "")}" /></label>` : template !== "packing-list-v1" && template !== "yarn-calculation-v1" ? `<label><span>币种 *</span><input name="currency" minlength="3" maxlength="3" value="${escapeHtml(data.currency ?? "")}" /></label><label><span>贸易条款 *</span><input name="incoterm" value="${escapeHtml(data.incoterm ?? "")}" placeholder="FOB" /></label>` : ""}${template !== "yarn-calculation-v1" ? `<label><span>原产国 *</span><input name="countryOfOrigin" minlength="2" maxlength="2" value="${escapeHtml(data.countryOfOrigin ?? "")}" placeholder="CN" /></label>` : ""}<label><span>付款条款</span><input name="paymentTerms" value="${escapeHtml(data.paymentTerms ?? "")}" /></label></div><button class="button button-secondary" type="button" data-action="apply-document-defaults">应用到全部 ${selected.length} 张 PO</button></form>
+        <div class="profile-creators">${hasPermission("system.admin") ? `<details><summary>+ 新增我方主体</summary>${profileCreateFields()}</details><a class="button button-secondary" href="#admin">到后台管理维护客户资料</a>` : "<p>客户、收货方与通知方资料由管理员在“后台管理 → 客户资料”中维护。</p>"}</div>
       </section>
       <form class="business-po" id="business-po-form"><div class="business-po-head"><div><p class="section-code">02 · PO DETAIL</p><h3>逐张填写明细</h3></div><label><span>当前 PO</span><select name="activePurchaseOrder">${selected.map((po) => `<option value="${po.id}" ${po.id === activePo.id ? "selected" : ""}>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)} · ${escapeHtml(po.batchNumber)}</option>`).join("")}</select></label></div><div class="business-po-meta">${poImagePlaceholder("small")}<span>${escapeHtml(activePo.customerStyle)}</span><span>${formatQuantity(activePo.orderedQuantity)} 件</span><span>版本 ${record.version}</span></div>${businessSpecificFields(template, data)}<button class="button button-primary" type="submit">保存当前 PO 资料</button></form>
       <footer><button class="button button-secondary" type="button" data-action="business-preflight">重新检查</button><button class="button button-primary" type="button" data-action="business-generate">检查并生成</button></footer></section>`);
@@ -2270,7 +2278,9 @@ async function showBusinessDataModal(
         const values = new FormData(commonForm);
         const defaults: Partial<PurchaseOrderDocumentData> = {
           companyProfileId: nullableValue(values, "companyProfileId"),
+          consigneeProfileId: nullableValue(values, "consigneeProfileId"),
           customerProfileId: nullableValue(values, "customerProfileId"),
+          notifyPartyProfileId: nullableValue(values, "notifyPartyProfileId"),
           paymentTerms: nullableValue(values, "paymentTerms"),
         };
         if (template === "customs-invoice-v1") {
@@ -2309,7 +2319,7 @@ async function showBusinessDataModal(
           event.preventDefault();
           const values = new FormData(profileForm);
           const kind = profileForm.dataset.profileCreate;
-          if (kind !== "company" && kind !== "customer") return;
+          if (kind !== "company") return;
           try {
             const created = await api.createTradeProfile(
               kind,
@@ -2317,8 +2327,7 @@ async function showBusinessDataModal(
               profileDataFromForm(values),
               "文件生成前维护主体资料",
             );
-            if (kind === "company") companies = [...companies, created];
-            else customerProfiles = [...customerProfiles, created];
+            companies = [...companies, created];
             toast("主体资料已保存，请在上方选择后应用到 PO。");
             render();
           } catch (error) {
@@ -2379,8 +2388,8 @@ async function showBusinessDataModal(
   render();
 }
 
-function profileCreateFields(kind: "company" | "customer"): string {
-  return `<form data-profile-create="${kind}"><div class="business-form-grid"><label><span>法定名称 *</span><input name="legalName" required /></label><label><span>国家代码 *</span><input name="countryCode" minlength="2" maxlength="2" required placeholder="${kind === "company" ? "CN" : "GB"}" /></label><label class="span-2"><span>完整地址 *</span><textarea name="address" required></textarea></label><label><span>联系人</span><input name="contactName" /></label><label><span>邮箱</span><input name="contactEmail" type="email" /></label><label><span>默认币种</span><input name="defaultCurrency" minlength="3" maxlength="3" /></label><label><span>默认贸易条款</span><input name="defaultIncoterm" /></label></div><button class="button button-secondary" type="submit">保存${kind === "company" ? "我方" : "客户"}主体</button></form>`;
+function profileCreateFields(): string {
+  return '<form data-profile-create="company"><div class="business-form-grid"><label><span>法定名称 *</span><input name="legalName" required /></label><label><span>国家代码 *</span><input name="countryCode" minlength="2" maxlength="2" required placeholder="CN" /></label><label class="span-2"><span>完整地址 *</span><textarea name="address" required></textarea></label><label><span>联系人</span><input name="contactName" /></label><label><span>邮箱</span><input name="contactEmail" type="email" /></label><label><span>默认币种</span><input name="defaultCurrency" minlength="3" maxlength="3" /></label><label><span>默认贸易条款</span><input name="defaultIncoterm" /></label></div><button class="button button-secondary" type="submit">保存我方主体</button></form>';
 }
 
 async function prepareSelectedDocument(

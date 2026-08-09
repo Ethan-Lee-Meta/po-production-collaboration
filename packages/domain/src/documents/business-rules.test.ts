@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  applyCustomerProfileSelectionDefaults,
+  type BusinessDocumentPurchaseOrder,
   calculateLineAmount,
   calculateYarnRequirement,
   escapeSpreadsheetFormula,
   preflightBusinessDocument,
   sanitizeArchiveFilename,
-  type BusinessDocumentPurchaseOrder,
 } from "./business-rules.js";
 
 function purchaseOrder(
@@ -47,6 +48,26 @@ function purchaseOrder(
 }
 
 describe("business document calculations", () => {
+  it("fills blank role selections without overwriting explicit document choices", () => {
+    expect(
+      applyCustomerProfileSelectionDefaults(
+        {
+          consigneeProfileId: "temporary-consignee",
+          customerProfileId: null,
+        },
+        {
+          consigneeProfileId: "default-consignee",
+          customerProfileId: "default-customer",
+          notifyPartyProfileId: "default-notify",
+        },
+      ),
+    ).toEqual({
+      consigneeProfileId: "temporary-consignee",
+      customerProfileId: "default-customer",
+      notifyPartyProfileId: "default-notify",
+    });
+  });
+
   it("calculates money without floating point accumulation", () => {
     expect(calculateLineAmount(3, "12.3456")).toBe("37.0368");
   });

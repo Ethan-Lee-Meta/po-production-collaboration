@@ -13,6 +13,7 @@ import type {
   ImportedCustomerComment,
 } from "@po-flow/document-engine";
 import {
+  applyCustomerProfileSelectionDefaults,
   type BusinessDocumentPreflightIssue,
   preflightBusinessDocument,
   preflightSourceArchiveFiles,
@@ -206,18 +207,68 @@ export class DocumentRepository {
       const documentDataByPo = new Map(
         documentDataRows.map((row) => [row.purchaseOrderId, row]),
       );
+      const defaultProfileRows = await transaction
+        .select({
+          customerId: tradeProfiles.customerId,
+          id: tradeProfiles.id,
+          kind: tradeProfiles.kind,
+        })
+        .from(tradeProfiles)
+        .where(
+          and(
+            eq(tradeProfiles.active, true),
+            eq(tradeProfiles.isDefault, true),
+            inArray(tradeProfiles.customerId, customerScope),
+          ),
+        );
+      const defaultsByCustomer = new Map<
+        string,
+        {
+          consigneeProfileId?: string;
+          customerProfileId?: string;
+          notifyPartyProfileId?: string;
+        }
+      >();
+      for (const profile of defaultProfileRows) {
+        if (!profile.customerId) continue;
+        const defaults = defaultsByCustomer.get(profile.customerId) ?? {};
+        if (profile.kind === "customer") {
+          defaults.customerProfileId = profile.id;
+        }
+        if (profile.kind === "consignee") {
+          defaults.consigneeProfileId = profile.id;
+        }
+        if (profile.kind === "notify_party") {
+          defaults.notifyPartyProfileId = profile.id;
+        }
+        defaultsByCustomer.set(profile.customerId, defaults);
+      }
+      const resolvedDocumentDataByPo = new Map(
+        poRows.map((row) => {
+          const stored = documentDataByPo.get(row.id)?.data;
+          const base = purchaseOrderDocumentDataSchema.parse(
+            stored ?? { currency: row.currency, unitPrice: row.unitPrice },
+          );
+          return [
+            row.id,
+            purchaseOrderDocumentDataSchema.parse(
+              applyCustomerProfileSelectionDefaults(
+                base,
+                defaultsByCustomer.get(row.customerId) ?? {},
+              ),
+            ),
+          ];
+        }),
+      );
       const profileIds = new Set<string>();
       for (const row of poRows) {
-        const data =
-          documentDataByPo.get(row.id)?.data ??
-          purchaseOrderDocumentDataSchema.parse({
-            currency: row.currency,
-            unitPrice: row.unitPrice,
-          });
+        const data = resolvedDocumentDataByPo.get(row.id);
+        if (!data) throw new Error("Document data resolution failed");
         for (const id of [
           data.companyProfileId,
           data.customerProfileId,
           data.consigneeProfileId,
+          data.notifyPartyProfileId,
         ]) {
           if (id) profileIds.add(id);
         }
@@ -279,15 +330,11 @@ export class DocumentRepository {
         )
         .map((row) => {
           const storedData = documentDataByPo.get(row.id);
-          const baseData =
-            storedData?.data ??
-            purchaseOrderDocumentDataSchema.parse({
-              currency: row.currency,
-              unitPrice: row.unitPrice,
-            });
+          const baseData = resolvedDocumentDataByPo.get(row.id);
+          if (!baseData) throw new Error("Document data resolution failed");
           const validProfile = (
             id: string | null,
-            kind: "company" | "customer" | "consignee",
+            kind: "company" | "customer" | "consignee" | "notify_party",
           ) => {
             if (!id) return null;
             const candidate = profileById.get(id);
@@ -317,11 +364,16 @@ export class DocumentRepository {
               baseData.customerProfileId,
               "customer",
             ),
+            notifyPartyProfileId: validProfile(
+              baseData.notifyPartyProfileId,
+              "notify_party",
+            ),
           });
           const referencedProfiles = [
             documentData.companyProfileId,
             documentData.customerProfileId,
             documentData.consigneeProfileId,
+            documentData.notifyPartyProfileId,
           ].flatMap((id) => {
             const candidate = id ? profileById.get(id) : undefined;
             return candidate
@@ -332,7 +384,8 @@ export class DocumentRepository {
                     kind: candidate.kind as
                       | "company"
                       | "customer"
-                      | "consignee",
+                      | "consignee"
+                      | "notify_party",
                     version: candidate.version,
                   },
                 ]

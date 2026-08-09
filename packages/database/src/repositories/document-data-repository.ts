@@ -5,6 +5,7 @@ import {
   tradeProfileDataSchema,
   tradeProfileKindSchema,
 } from "@po-flow/contracts";
+import { applyCustomerProfileSelectionDefaults } from "@po-flow/domain";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
 import type { Database } from "../client.js";
@@ -73,6 +74,58 @@ function defaultsFromPurchaseOrder(record: {
 export class DocumentDataRepository {
   constructor(private readonly database: Database) {}
 
+  private async withCustomerProfileDefaults(
+    records: readonly PurchaseOrderDocumentDataRecord[],
+  ): Promise<PurchaseOrderDocumentDataRecord[]> {
+    if (records.length === 0) return [];
+    const customerIds = [
+      ...new Set(records.map(({ customerId }) => customerId)),
+    ];
+    const defaultProfiles = await this.database
+      .select({
+        customerId: tradeProfiles.customerId,
+        id: tradeProfiles.id,
+        kind: tradeProfiles.kind,
+      })
+      .from(tradeProfiles)
+      .where(
+        and(
+          eq(tradeProfiles.active, true),
+          eq(tradeProfiles.isDefault, true),
+          inArray(tradeProfiles.customerId, customerIds),
+        ),
+      );
+    const byCustomer = new Map<
+      string,
+      {
+        consigneeProfileId?: string;
+        customerProfileId?: string;
+        notifyPartyProfileId?: string;
+      }
+    >();
+    for (const profile of defaultProfiles) {
+      if (!profile.customerId) continue;
+      const defaults = byCustomer.get(profile.customerId) ?? {};
+      if (profile.kind === "customer") defaults.customerProfileId = profile.id;
+      if (profile.kind === "consignee") {
+        defaults.consigneeProfileId = profile.id;
+      }
+      if (profile.kind === "notify_party") {
+        defaults.notifyPartyProfileId = profile.id;
+      }
+      byCustomer.set(profile.customerId, defaults);
+    }
+    return records.map((record) => ({
+      ...record,
+      data: purchaseOrderDocumentDataSchema.parse(
+        applyCustomerProfileSelectionDefaults(
+          record.data,
+          byCustomer.get(record.customerId) ?? {},
+        ),
+      ),
+    }));
+  }
+
   async findByPurchaseOrderId(
     purchaseOrderId: string,
   ): Promise<PurchaseOrderDocumentDataRecord | null> {
@@ -93,13 +146,16 @@ export class DocumentDataRepository {
       .where(eq(purchaseOrders.id, purchaseOrderId))
       .limit(1);
     if (!row) return null;
-    return {
-      customerId: row.customerId,
-      data: row.data ?? defaultsFromPurchaseOrder(row),
-      purchaseOrderId,
-      updatedAt: row.updatedAt,
-      version: row.version ?? 0,
-    };
+    const [record] = await this.withCustomerProfileDefaults([
+      {
+        customerId: row.customerId,
+        data: row.data ?? defaultsFromPurchaseOrder(row),
+        purchaseOrderId,
+        updatedAt: row.updatedAt,
+        version: row.version ?? 0,
+      },
+    ]);
+    return record ?? null;
   }
 
   async listByPurchaseOrderIds(
@@ -122,13 +178,15 @@ export class DocumentDataRepository {
         eq(purchaseOrderDocumentData.purchaseOrderId, purchaseOrders.id),
       )
       .where(inArray(purchaseOrders.id, [...ids]));
-    return rows.map((row) => ({
-      customerId: row.customerId,
-      data: row.data ?? defaultsFromPurchaseOrder(row),
-      purchaseOrderId: row.purchaseOrderId,
-      updatedAt: row.updatedAt,
-      version: row.version ?? 0,
-    }));
+    return this.withCustomerProfileDefaults(
+      rows.map((row) => ({
+        customerId: row.customerId,
+        data: row.data ?? defaultsFromPurchaseOrder(row),
+        purchaseOrderId: row.purchaseOrderId,
+        updatedAt: row.updatedAt,
+        version: row.version ?? 0,
+      })),
+    );
   }
 
   async loadBusinessPurchaseOrders(ids: readonly string[]) {
@@ -150,11 +208,35 @@ export class DocumentDataRepository {
         eq(purchaseOrderDocumentData.purchaseOrderId, purchaseOrders.id),
       )
       .where(inArray(purchaseOrders.id, [...ids]));
-    return rows.map(({ currency, documentData, unitPrice, ...row }) => ({
-      ...row,
-      documentData:
-        documentData ?? defaultsFromPurchaseOrder({ currency, unitPrice }),
-    }));
+    const records = await this.withCustomerProfileDefaults(
+      rows.map(({ currency, documentData, id, unitPrice, ...row }) => ({
+        customerId: row.customerId,
+        data:
+          documentData ?? defaultsFromPurchaseOrder({ currency, unitPrice }),
+        purchaseOrderId: id,
+        updatedAt: null,
+        version: 0,
+      })),
+    );
+    const dataById = new Map(
+      records.map(({ data, purchaseOrderId }) => [purchaseOrderId, data]),
+    );
+    return rows.map(
+      ({
+        currency: _currency,
+        documentData: _data,
+        unitPrice: _unitPrice,
+        ...row
+      }) => ({
+        ...row,
+        documentData:
+          dataById.get(row.id) ??
+          defaultsFromPurchaseOrder({
+            currency: _currency,
+            unitPrice: _unitPrice,
+          }),
+      }),
+    );
   }
 
   async loadSourceArchiveSelection(ids: readonly string[]) {

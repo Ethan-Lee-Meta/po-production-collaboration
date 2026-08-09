@@ -1,16 +1,16 @@
+import type { Readable } from "node:stream";
 import type {
   DocumentTemplateKey as ContractDocumentTemplateKey,
   PurchaseOrderDocumentData,
   TradeProfileData,
 } from "@po-flow/contracts";
-import type { Readable } from "node:stream";
 
 export type DocumentTemplateKey = ContractDocumentTemplateKey;
 
 export interface DocumentTradeProfileSnapshot {
   data: TradeProfileData;
   id: string;
-  kind: "company" | "customer" | "consignee";
+  kind: "company" | "customer" | "consignee" | "notify_party";
   version: number;
 }
 

@@ -378,6 +378,7 @@ export interface PurchaseOrderDocumentData {
   companyProfileId: string | null;
   customerProfileId: string | null;
   consigneeProfileId: string | null;
+  notifyPartyProfileId: string | null;
   currency: string | null;
   unitPrice: string | null;
   incoterm: string | null;

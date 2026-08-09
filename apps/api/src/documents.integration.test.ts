@@ -481,6 +481,163 @@ describeWithDatabase("document generation API", () => {
     expect(stale.statusCode).toBe(409);
   });
 
+  it("uses customer role defaults and freezes their versions when generation is queued", async () => {
+    const purchaseOrderId = await createPurchaseOrder();
+    const company = await app.inject({
+      method: "POST",
+      url: "/api/v1/trade-profiles",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        active: true,
+        customerId: null,
+        data: {
+          address: "Dongguan, China",
+          countryCode: "CN",
+          legalName: "Factory Ltd",
+        },
+        isDefault: false,
+        kind: "company",
+        reason: "建立我方主体",
+      },
+    });
+    const billTo = await app.inject({
+      method: "POST",
+      url: `/api/v1/customers/${wallisId}/profiles`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        active: true,
+        customerId: wallisId,
+        data: {
+          address: "Original London address",
+          countryCode: "GB",
+          legalName: "Original Wallis Billing Ltd",
+          taxNumber: "GB-ORIGINAL",
+        },
+        isDefault: true,
+        kind: "customer",
+        reason: "建立默认账单主体",
+      },
+    });
+    const notifyParty = await app.inject({
+      method: "POST",
+      url: `/api/v1/customers/${wallisId}/profiles`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        active: true,
+        customerId: wallisId,
+        data: {
+          address: "Forwarder House, London",
+          countryCode: "GB",
+          legalName: "Original Forwarder Ltd",
+        },
+        isDefault: true,
+        kind: "notify_party",
+        reason: "建立默认通知方",
+      },
+    });
+    expect(company.statusCode).toBe(201);
+    expect(billTo.statusCode).toBe(201);
+    expect(notifyParty.statusCode).toBe(201);
+
+    const updated = await app.inject({
+      method: "PUT",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/document-data`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        data: {
+          companyProfileId: company.json().id,
+          countryOfOrigin: "CN",
+          currency: "GBP",
+          hsCode: "61102000",
+          incoterm: "FOB",
+          unitPrice: "12.34",
+        },
+        expectedVersion: 0,
+        reason: "补充发票交易资料",
+      },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().data).toMatchObject({
+      customerProfileId: billTo.json().id,
+      notifyPartyProfileId: notifyParty.json().id,
+    });
+
+    const selection = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents/data/selection",
+      headers: { cookie: auth.cookie },
+      payload: { purchaseOrderIds: [purchaseOrderId] },
+    });
+    expect(selection.json().items[0].data).toMatchObject({
+      customerProfileId: billTo.json().id,
+      notifyPartyProfileId: notifyParty.json().id,
+    });
+
+    const queued = await app.inject({
+      method: "POST",
+      url: "/api/v1/documents",
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        filters: { customerId: wallisId },
+        purchaseOrderIds: [purchaseOrderId],
+        templateKey: "commercial-invoice-v1",
+      },
+    });
+    expect(queued.statusCode).toBe(202);
+    const repository = new DocumentRepository(connection.db);
+    const frozenBeforeEdit = await repository.loadGeneration(queued.json().id);
+    expect(frozenBeforeEdit.purchaseOrders[0]).toMatchObject({
+      documentData: {
+        customerProfileId: billTo.json().id,
+        notifyPartyProfileId: notifyParty.json().id,
+      },
+      tradeProfiles: expect.arrayContaining([
+        expect.objectContaining({
+          data: expect.objectContaining({
+            legalName: "Original Wallis Billing Ltd",
+          }),
+          id: billTo.json().id,
+          kind: "customer",
+          version: 1,
+        }),
+        expect.objectContaining({
+          data: expect.objectContaining({
+            legalName: "Original Forwarder Ltd",
+          }),
+          id: notifyParty.json().id,
+          kind: "notify_party",
+          version: 1,
+        }),
+      ]),
+    });
+
+    const edited = await app.inject({
+      method: "PUT",
+      url: `/api/v1/customers/${wallisId}/profiles/${billTo.json().id}`,
+      headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+      payload: {
+        active: true,
+        data: {
+          ...billTo.json().data,
+          legalName: "Edited After Queue Ltd",
+        },
+        expectedVersion: 1,
+        isDefault: true,
+        reason: "排队后更新正式资料",
+      },
+    });
+    expect(edited.statusCode).toBe(200);
+    const frozenAfterEdit = await repository.loadGeneration(queued.json().id);
+    expect(
+      frozenAfterEdit.purchaseOrders[0]?.tradeProfiles?.find(
+        ({ id }) => id === billTo.json().id,
+      ),
+    ).toMatchObject({
+      data: { legalName: "Original Wallis Billing Ltd" },
+      version: 1,
+    });
+  });
+
   it("requires CSRF for document data writes and applies bulk defaults", async () => {
     const purchaseOrderId = await createPurchaseOrder();
     const selection = await app.inject({
