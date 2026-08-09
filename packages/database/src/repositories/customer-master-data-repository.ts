@@ -261,7 +261,15 @@ export class CustomerMasterDataRepository {
       .where(eq(auditEvents.customerId, customerId))
       .orderBy(desc(auditEvents.createdAt))
       .limit(100);
-    return { candidates, customer, history, profiles };
+    return {
+      candidates,
+      customer,
+      history,
+      profiles: profiles.map((profile) => ({
+        ...profile,
+        data: withoutBankData(profile.data),
+      })),
+    };
   }
 
   listUnassignedCandidates(limit = 100) {

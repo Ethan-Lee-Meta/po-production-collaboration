@@ -3,16 +3,19 @@ import type { FastifyError, FastifyInstance, FastifyRequest } from "fastify";
 
 export class ApplicationError extends Error {
   readonly code: ErrorCode;
+  readonly meta: Record<string, unknown> | undefined;
   readonly statusCode: number;
 
   constructor(options: {
     code: ErrorCode;
     message: string;
+    meta?: Record<string, unknown> | undefined;
     statusCode: number;
   }) {
     super(options.message);
     this.name = "ApplicationError";
     this.code = options.code;
+    this.meta = options.meta;
     this.statusCode = options.statusCode;
   }
 }
@@ -25,6 +28,7 @@ function problemDetails(
     status: number;
     title: string;
     errors?: ProblemDetails["errors"];
+    meta?: ProblemDetails["meta"];
   },
 ): ProblemDetails {
   return {
@@ -35,6 +39,7 @@ function problemDetails(
     instance: request.url,
     code: options.code,
     requestId: request.id,
+    ...(options.meta ? { meta: options.meta } : {}),
     ...(options.errors ? { errors: options.errors } : {}),
   };
 }
@@ -90,6 +95,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
           problemDetails(request, {
             code: error.code,
             detail: error.message,
+            meta: error.meta,
             status: error.statusCode,
             title: error.name,
           }),

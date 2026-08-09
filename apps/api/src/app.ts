@@ -4,6 +4,7 @@ import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import {
+  CustomerMasterDataRepository,
   CustomerRepository,
   type DatabaseConnection,
   DocumentDataRepository,
@@ -30,11 +31,11 @@ import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
 import Fastify, { type FastifyInstance, LogController } from "fastify";
 import { createAuthGuards } from "./auth/guards.js";
 import { AuthService } from "./auth/service.js";
-import { WechatMiniappAuthService } from "./auth/wechat-miniapp-auth-service.js";
 import {
   createWechatMiniappCodeExchange,
   type WechatMiniappCodeExchange,
 } from "./auth/wechat-miniapp.js";
+import { WechatMiniappAuthService } from "./auth/wechat-miniapp-auth-service.js";
 import type { AppConfig } from "./config.js";
 import {
   createDatabaseReadinessCheck,
@@ -44,6 +45,7 @@ import { registerErrorHandlers } from "./plugins/error-handler.js";
 import { registerRequestContext } from "./plugins/request-context.js";
 import type { ReadinessCheck } from "./readiness.js";
 import { authCookieNames, authRoutes } from "./routes/auth.js";
+import { customerMasterDataRoutes } from "./routes/customer-master-data.js";
 import { customerRoutes } from "./routes/customers.js";
 import { documentDataRoutes } from "./routes/document-data.js";
 import { documentRoutes } from "./routes/documents.js";
@@ -197,6 +199,13 @@ export async function buildApp(
       prefix: "/api/v1/customers",
       guards: authGuards,
       repository: new CustomerRepository(options.databaseConnection.db),
+    });
+    await app.register(customerMasterDataRoutes, {
+      prefix: "/api/v1",
+      guards: authGuards,
+      repository: new CustomerMasterDataRepository(
+        options.databaseConnection.db,
+      ),
     });
     await app.register(overviewRoutes, {
       prefix: "/api/v1/overview",

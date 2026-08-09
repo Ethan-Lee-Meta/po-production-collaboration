@@ -34,6 +34,7 @@ export const problemDetailsSchema = z.object({
   instance: z.string().optional(),
   code: errorCodeSchema,
   requestId: z.string(),
+  meta: z.record(z.string(), z.unknown()).optional(),
   errors: z
     .array(
       z.object({

@@ -17,8 +17,8 @@ import {
   generateProgressWorkbook,
 } from "@po-flow/document-engine";
 import { LocalFileStorage } from "@po-flow/file-storage";
-import ExcelJS from "exceljs";
 import { eq } from "drizzle-orm";
+import ExcelJS from "exceljs";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -373,13 +373,16 @@ describeWithDatabase("document generation API", () => {
       url: "/api/v1/trade-profiles",
       headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
       payload: {
+        active: true,
         customerId: null,
         data: {
           address: "Dongguan, China",
           countryCode: "CN",
           legalName: "Factory Ltd",
         },
+        isDefault: false,
         kind: "company",
+        reason: "建立我方主体",
       },
     });
     const customer = await app.inject({
@@ -387,13 +390,16 @@ describeWithDatabase("document generation API", () => {
       url: "/api/v1/trade-profiles",
       headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
       payload: {
+        active: true,
         customerId: wallisId,
         data: {
           address: "London, United Kingdom",
           countryCode: "GB",
           legalName: "Wallis Retail Ltd",
         },
+        isDefault: true,
         kind: "customer",
+        reason: "建立客户主体",
       },
     });
     expect(company.statusCode).toBe(201);
@@ -521,13 +527,16 @@ describeWithDatabase("document generation API", () => {
       url: "/api/v1/trade-profiles",
       headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
       payload: {
+        active: true,
         customerId: wallisId,
         data: {
           address: "Dongguan, China",
           countryCode: "CN",
           legalName: "Factory Ltd",
         },
+        isDefault: false,
         kind: "company",
+        reason: "验证客户范围",
       },
     });
     expect(invalid.statusCode).toBe(400);
@@ -537,13 +546,16 @@ describeWithDatabase("document generation API", () => {
       url: "/api/v1/trade-profiles",
       headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
       payload: {
+        active: true,
         customerId: null,
         data: {
           address: "Dongguan, China",
           countryCode: "CN",
           legalName: "Factory Ltd",
         },
+        isDefault: false,
         kind: "company",
+        reason: "建立我方主体",
       },
     });
     expect(created.statusCode).toBe(201);
