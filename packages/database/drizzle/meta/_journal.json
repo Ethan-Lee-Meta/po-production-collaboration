@@ -120,6 +120,13 @@
       "when": 1786236150752,
       "tag": "0016_customer_master_data",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1786247807153,
+      "tag": "0017_security_runtime",
+      "breakpoints": true
     }
   ]
 }

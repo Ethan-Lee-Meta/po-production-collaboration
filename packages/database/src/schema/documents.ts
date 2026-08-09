@@ -141,7 +141,6 @@ export const commentImportBatches = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     generationBatchId: uuid("generation_batch_id")
-      .notNull()
       .references(() => generationBatches.id, { onDelete: "restrict" }),
     sha256: varchar("sha256", { length: 64 }).notNull(),
     originalName: text("original_name").notNull(),
@@ -151,12 +150,15 @@ export const commentImportBatches = pgTable(
       .$type<Record<string, unknown>>()
       .default(sql`'{}'::jsonb`)
       .notNull(),
+    state: varchar("state", { length: 30 }).default("completed").notNull(),
+    failureMessage: text("failure_message"),
     importedBy: uuid("imported_by")
       .notNull()
       .references(() => users.id, { onDelete: "restrict" }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (table) => [
     uniqueIndex("comment_import_batches_sha256_unique").on(table.sha256),
@@ -167,7 +169,15 @@ export const commentImportBatches = pgTable(
       table.generationBatchId,
       table.createdAt,
     ),
+    index("comment_import_batches_state_created_index").on(
+      table.state,
+      table.createdAt,
+    ),
     check("comment_import_batches_size_positive", sql`${table.sizeBytes} > 0`),
+    check(
+      "comment_import_batches_state_valid",
+      sql`${table.state} in ('queued', 'processing', 'completed', 'failed')`,
+    ),
   ],
 );
 
