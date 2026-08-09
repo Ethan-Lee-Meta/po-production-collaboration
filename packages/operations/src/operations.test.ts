@@ -25,6 +25,7 @@ import {
   readEnvironmentIdentity,
   readGateReport,
   readMaintenanceState,
+  readMaintenanceStateIfPresent,
   readValidatedJson,
   sanitizeReportText,
   sanitizeReportValue,
@@ -214,6 +215,17 @@ describe("maintenance and backup catalog contracts", () => {
 
     await expect(readMaintenanceState(root)).resolves.toEqual(maintenance);
     await expect(readBackupCatalog(root)).resolves.toEqual(catalog());
+  });
+
+  it("distinguishes an absent marker from an invalid marker", async () => {
+    const root = await temporaryRoot("optional-maintenance");
+    await expect(readMaintenanceStateIfPresent(root)).resolves.toBeNull();
+    await writeFile(path.join(root, "maintenance.json"), "invalid", {
+      mode: 0o640,
+    });
+    await expect(readMaintenanceStateIfPresent(root)).rejects.toBeInstanceOf(
+      OperationsFileError,
+    );
   });
 
   it("does not permit raw paths or backup download fields", () => {

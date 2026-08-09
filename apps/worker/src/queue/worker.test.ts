@@ -25,6 +25,7 @@ const job: ClaimedJob = {
 };
 
 function setup(options: {
+  canClaim?: (() => Promise<boolean>) | undefined;
   execute: JobHandler["execute"];
   failState?: "queued" | "dead_letter" | undefined;
   onDeadLetter?: JobHandler["onDeadLetter"] | undefined;
@@ -44,6 +45,7 @@ function setup(options: {
     ...(options.onDeadLetter ? { onDeadLetter: options.onDeadLetter } : {}),
   };
   const worker = new DurableWorker({
+    ...(options.canClaim ? { canClaim: options.canClaim } : {}),
     handlers: new Map([["parse_source_file", handler]]),
     leaseSeconds: 60,
     logger,
@@ -70,6 +72,33 @@ describe("DurableWorker", () => {
       executionToken: job.executionToken,
     });
     expect(queue.fail).not.toHaveBeenCalled();
+  });
+
+  it("does not claim a new job while maintenance is active", async () => {
+    const canClaim = vi.fn().mockResolvedValue(false);
+    const { queue, worker } = setup({
+      canClaim,
+      execute: vi.fn().mockResolvedValue({}),
+    });
+
+    await expect(worker.runOnce()).resolves.toBe(false);
+    expect(canClaim).toHaveBeenCalledOnce();
+    expect(queue.claimNext).not.toHaveBeenCalled();
+  });
+
+  it("finishes the current job before maintenance blocks the next claim", async () => {
+    const canClaim = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const execute = vi.fn().mockResolvedValue({ done: true });
+    const { queue, worker } = setup({ canClaim, execute });
+
+    await expect(worker.runOnce()).resolves.toBe(true);
+    await expect(worker.runOnce()).resolves.toBe(false);
+    expect(execute).toHaveBeenCalledOnce();
+    expect(queue.complete).toHaveBeenCalledOnce();
+    expect(queue.claimNext).toHaveBeenCalledOnce();
   });
 
   it("dead-letters exhausted work and invokes cleanup", async () => {

@@ -1,3 +1,6 @@
+import { lstat } from "node:fs/promises";
+import path from "node:path";
+
 import { z } from "zod";
 
 import { readValidatedJson, writeValidatedJson } from "./json-file.js";
@@ -29,6 +32,25 @@ export function readMaintenanceState(root: string): Promise<MaintenanceState> {
     root,
     schema: maintenanceStateSchema,
   });
+}
+
+export async function readMaintenanceStateIfPresent(
+  root: string,
+): Promise<MaintenanceState | null> {
+  const filePath = path.join(path.resolve(root), MAINTENANCE_STATE_FILE);
+  const entry = await lstat(filePath).catch((error: unknown) => {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "ENOENT"
+    ) {
+      return null;
+    }
+    throw error;
+  });
+  if (!entry) return null;
+  return readMaintenanceState(root);
 }
 
 export function writeMaintenanceState(

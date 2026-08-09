@@ -85,6 +85,7 @@ export class DurableWorker {
       handlers: ReadonlyMap<string, JobHandler>;
       leaseSeconds: number;
       logger: WorkerLogger;
+      canClaim?: (() => Promise<boolean>) | undefined;
       onJobChange?: ((job: ClaimedJob | null) => void) | undefined;
       pollMilliseconds: number;
       queue: JobQueue;
@@ -95,6 +96,9 @@ export class DurableWorker {
   }
 
   async runOnce(parentSignal?: AbortSignal): Promise<boolean> {
+    if (this.options.canClaim && !(await this.options.canClaim())) {
+      return false;
+    }
     const job = await this.options.queue.claimNext({
       workerId: this.options.workerId,
       types: this.jobTypes,

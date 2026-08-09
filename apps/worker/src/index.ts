@@ -13,7 +13,10 @@ import {
   verifyMigrationState,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
-import { readEnvironmentIdentity } from "@po-flow/operations";
+import {
+  readEnvironmentIdentity,
+  readMaintenanceStateIfPresent,
+} from "@po-flow/operations";
 import {
   BoohooPurchaseOrderParser,
   JadedLondonPurchaseOrderParser,
@@ -66,14 +69,58 @@ if (process.env.NODE_ENV !== "test") {
   };
   const processStartedAt = new Date();
   let currentJob: import("@po-flow/database").ClaimedJob | null = null;
-  const heartbeat = () =>
+  let maintenanceAcknowledgement: {
+    observedAt: Date;
+    operationId: string;
+  } | null = null;
+  const observeMaintenance = async (): Promise<{
+    active: boolean;
+    changed: boolean;
+  }> => {
+    const marker = await readMaintenanceStateIfPresent(config.controlRoot);
+    if (!marker) {
+      const changed = maintenanceAcknowledgement !== null;
+      maintenanceAcknowledgement = null;
+      return { active: false, changed };
+    }
+    if (
+      marker.environment !== config.poFlowEnvironment ||
+      marker.instanceId !== storageIdentity.instanceId
+    ) {
+      throw new Error("Maintenance marker environment identity mismatch");
+    }
+    const changed =
+      maintenanceAcknowledgement?.operationId !== marker.operationId;
+    if (changed) {
+      maintenanceAcknowledgement = {
+        observedAt: new Date(),
+        operationId: marker.operationId,
+      };
+    }
+    return { active: true, changed };
+  };
+  const persistHeartbeat = () =>
     maintenance.heartbeatWorker({
       currentExecutionToken: currentJob?.executionToken ?? null,
       currentJobId: currentJob?.id ?? null,
+      maintenanceObservedAt: maintenanceAcknowledgement?.observedAt ?? null,
+      maintenanceOperationId: maintenanceAcknowledgement?.operationId ?? null,
       processStartedAt,
       workerId: config.workerId,
     });
+  const heartbeat = async () => {
+    await observeMaintenance();
+    await persistHeartbeat();
+  };
+  const canClaim = async (): Promise<boolean> => {
+    const state = await observeMaintenance();
+    if (state.changed) await persistHeartbeat();
+    return !state.active;
+  };
   const runMaintenance = async () => {
+    if ((await observeMaintenance()).active) {
+      return;
+    }
     const now = Date.now();
     const temporaryFilesRemoved = await storage.cleanupTemporaryFiles(
       new Date(now - 60 * 60 * 1_000),
@@ -127,6 +174,7 @@ if (process.env.NODE_ENV !== "test") {
     ],
   ]);
   const worker = new DurableWorker({
+    canClaim,
     handlers,
     leaseSeconds: config.leaseSeconds,
     logger,

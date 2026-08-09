@@ -6,6 +6,7 @@ import {
   StructureOnlyFileScanner,
 } from "@po-flow/file-security";
 import { LocalFileStorage } from "@po-flow/file-storage";
+import { readEnvironmentIdentity } from "@po-flow/operations";
 
 import { buildApp } from "./app.js";
 import { prepareApplicationDatabase } from "./bootstrap.js";
@@ -21,6 +22,7 @@ await prepareApplicationDatabase(databaseConnection.db, {
   environment: config.poFlowEnvironment,
   storageRoot: config.storageRoot,
 });
+const storageIdentity = await readEnvironmentIdentity(config.storageRoot);
 const scanner =
   config.fileScanMode === "clamav"
     ? new ClamAvFileScanner({
@@ -36,6 +38,11 @@ const app = await buildApp({
   config,
   databaseConnection,
   fileStorage,
+  maintenance: {
+    controlRoot: config.controlRoot,
+    environment: config.poFlowEnvironment,
+    instanceId: storageIdentity.instanceId,
+  },
   readinessChecks: [createStorageReadinessCheck(config.storageRoot)],
 });
 
