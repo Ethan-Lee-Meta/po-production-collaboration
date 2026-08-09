@@ -33,6 +33,7 @@ COPY packages/contracts/package.json packages/contracts/tsconfig.json packages/c
 COPY packages/database/package.json packages/database/tsconfig.json packages/database/tsconfig.build.json ./packages/database/
 COPY packages/document-engine/package.json packages/document-engine/tsconfig.json packages/document-engine/tsconfig.build.json ./packages/document-engine/
 COPY packages/domain/package.json packages/domain/tsconfig.json packages/domain/tsconfig.build.json ./packages/domain/
+COPY packages/file-security/package.json packages/file-security/tsconfig.json packages/file-security/tsconfig.build.json ./packages/file-security/
 COPY packages/file-storage/package.json packages/file-storage/tsconfig.json packages/file-storage/tsconfig.build.json ./packages/file-storage/
 COPY packages/observability/package.json packages/observability/tsconfig.json packages/observability/tsconfig.build.json ./packages/observability/
 COPY packages/po-parsers/package.json packages/po-parsers/tsconfig.json packages/po-parsers/tsconfig.build.json ./packages/po-parsers/
@@ -60,6 +61,7 @@ COPY packages/database/src ./packages/database/src
 COPY packages/database/drizzle ./packages/database/drizzle
 COPY packages/document-engine/src ./packages/document-engine/src
 COPY packages/domain/src ./packages/domain/src
+COPY packages/file-security/src ./packages/file-security/src
 COPY packages/file-storage/src ./packages/file-storage/src
 COPY packages/observability/src ./packages/observability/src
 COPY packages/po-parsers/src ./packages/po-parsers/src

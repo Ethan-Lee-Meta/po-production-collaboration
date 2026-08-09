@@ -112,6 +112,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Audit production dependencies
+        run: pnpm security:audit
+
+      - name: Report full workspace dependency audit
+        run: pnpm security:audit:all
+
       - name: Validate Drizzle migration metadata
         run: |
           set -Eeuo pipefail
