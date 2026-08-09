@@ -240,6 +240,12 @@ importers:
 
   packages/observability: {}
 
+  packages/operations:
+    dependencies:
+      zod:
+        specifier: 'catalog:'
+        version: 4.4.3
+
   packages/po-parsers:
     dependencies:
       '@po-flow/file-security':

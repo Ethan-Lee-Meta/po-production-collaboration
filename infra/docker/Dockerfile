@@ -36,6 +36,7 @@ COPY packages/domain/package.json packages/domain/tsconfig.json packages/domain/
 COPY packages/file-security/package.json packages/file-security/tsconfig.json packages/file-security/tsconfig.build.json ./packages/file-security/
 COPY packages/file-storage/package.json packages/file-storage/tsconfig.json packages/file-storage/tsconfig.build.json ./packages/file-storage/
 COPY packages/observability/package.json packages/observability/tsconfig.json packages/observability/tsconfig.build.json ./packages/observability/
+COPY packages/operations/package.json packages/operations/tsconfig.json packages/operations/tsconfig.build.json ./packages/operations/
 COPY packages/po-parsers/package.json packages/po-parsers/tsconfig.json packages/po-parsers/tsconfig.build.json ./packages/po-parsers/
 ARG NPM_REGISTRY=https://registry.npmjs.org
 RUN set -eux; \
@@ -64,6 +65,7 @@ COPY packages/domain/src ./packages/domain/src
 COPY packages/file-security/src ./packages/file-security/src
 COPY packages/file-storage/src ./packages/file-storage/src
 COPY packages/observability/src ./packages/observability/src
+COPY packages/operations/src ./packages/operations/src
 COPY packages/po-parsers/src ./packages/po-parsers/src
 RUN pnpm --filter @po-flow/api... build
 RUN pnpm --filter @po-flow/web... build

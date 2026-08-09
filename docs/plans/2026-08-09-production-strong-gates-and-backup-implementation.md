@@ -19,6 +19,7 @@
 - Create: `packages/operations/tsconfig.json`
 - Create: `packages/operations/tsconfig.build.json`
 - Create: `packages/operations/src/index.ts`
+- Create: `packages/operations/src/json-file.ts`
 - Create: `packages/operations/src/environment-identity.ts`
 - Create: `packages/operations/src/maintenance-state.ts`
 - Create: `packages/operations/src/gate-report.ts`
