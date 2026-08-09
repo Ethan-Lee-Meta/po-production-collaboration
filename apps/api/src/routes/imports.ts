@@ -9,8 +9,6 @@ import {
   ImportCustomerMismatchError,
   ImportCustomerNotFoundError,
   type ImportedStyleImageRepository,
-  importedStyleImageCandidate,
-  importedStyleImageForDraft,
   ImportMixedCustomerError,
   ImportPurchaseOrderConflictError,
   type ImportRepository,
@@ -21,6 +19,8 @@ import {
   ImportStyleImageDecisionMismatchError,
   ImportStyleImageDecisionRequiredError,
   ImportTestFlagForbiddenError,
+  importedStyleImageCandidate,
+  importedStyleImageForDraft,
   type PurchaseOrderRepository,
   type RecordListPaginationRepository,
   SourceFileNotFoundError,
@@ -29,6 +29,7 @@ import {
 } from "@po-flow/database";
 import {
   EmptySourceFileError,
+  FileSecurityScanUnavailableError,
   InvalidSourceFilenameError,
   type SourceFileStorage,
   SourceFileTooLargeError,
@@ -151,6 +152,13 @@ function mapUploadError(error: unknown): never {
   }
   if (error instanceof SourceFileTooLargeError) {
     throw applicationError("FILE_TOO_LARGE", "文件超过允许的大小。", 413);
+  }
+  if (error instanceof FileSecurityScanUnavailableError) {
+    throw applicationError(
+      "INTERNAL_ERROR",
+      "文件安全扫描暂不可用，请稍后重试。",
+      503,
+    );
   }
   if (error instanceof UnsupportedSourceFileError) {
     throw applicationError(

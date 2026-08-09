@@ -113,6 +113,9 @@ importers:
       '@po-flow/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@po-flow/file-security':
+        specifier: workspace:*
+        version: link:../../packages/file-security
       '@po-flow/file-storage':
         specifier: workspace:*
         version: link:../../packages/file-storage
@@ -213,7 +216,13 @@ importers:
 
   packages/domain: {}
 
-  packages/file-storage: {}
+  packages/file-security: {}
+
+  packages/file-storage:
+    dependencies:
+      '@po-flow/file-security':
+        specifier: workspace:*
+        version: link:../file-security
 
   packages/observability: {}
 

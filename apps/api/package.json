@@ -25,6 +25,7 @@
     "@po-flow/document-engine": "workspace:*",
     "@po-flow/domain": "workspace:*",
     "@po-flow/file-storage": "workspace:*",
+    "@po-flow/file-security": "workspace:*",
     "@po-flow/observability": "workspace:*",
     "@po-flow/po-parsers": "workspace:*",
     "drizzle-orm": "catalog:",

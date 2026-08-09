@@ -1,12 +1,18 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { deflateRawSync } from "node:zlib";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  type FileScanner,
+  FileScanUnavailableError,
+} from "@po-flow/file-security";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LocalFileStorage } from "./local-file-storage.js";
 import {
+  FileSecurityScanUnavailableError,
   GeneratedFileTooLargeError,
   InvalidSourceFilenameError,
   SourceFileTooLargeError,
@@ -15,7 +21,51 @@ import {
 } from "./types.js";
 
 const pdf = Buffer.from("%PDF-1.7\nPO fixture");
-const xlsx = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x01, 0x02, 0x03]);
+
+function zip(entries: readonly { name: string; contents: string }[]): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let localOffset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name);
+    const contents = Buffer.from(entry.contents);
+    const compressed = deflateRawSync(contents);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(contents.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    localParts.push(local, name, compressed);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(contents.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(localOffset, 42);
+    centralParts.push(central, name);
+    localOffset += local.length + name.length + compressed.length;
+  }
+  const centralDirectory = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDirectory.length, 12);
+  eocd.writeUInt32LE(localOffset, 16);
+  return Buffer.concat([...localParts, centralDirectory, eocd]);
+}
+
+const coreWorkbookEntries = [
+  { name: "[Content_Types].xml", contents: "<Types />" },
+  { name: "_rels/.rels", contents: "<Relationships />" },
+  { name: "xl/workbook.xml", contents: "<workbook />" },
+] as const;
+const xlsx = zip(coreWorkbookEntries);
 
 describe("LocalFileStorage", () => {
   let root: string;
@@ -87,6 +137,56 @@ describe("LocalFileStorage", () => {
       storageKey: first.storageKey,
     });
     expect(first.storageKey).toContain("comment-imports/");
+  });
+
+  it("inspects and scans an XLSX before promoting it", async () => {
+    const scanner: FileScanner = { scan: vi.fn().mockResolvedValue(undefined) };
+    storage = new LocalFileStorage(root, { scanner });
+    const stored = await storage.storeSourceFile({
+      stream: Readable.from(xlsx),
+      originalName: "safe.xlsx",
+      declaredMediaType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      maxBytes: 1_024 * 1_024,
+    });
+
+    expect(scanner.scan).toHaveBeenCalledTimes(1);
+    expect(stored.storageKey).toContain("source-files/");
+    expect(await readdir(path.join(root, ".quarantine"))).toEqual([]);
+  });
+
+  it("rejects active OOXML content and scanner outages without leaving quarantine files", async () => {
+    const activeWorkbook = zip([
+      ...coreWorkbookEntries,
+      { name: "xl/vbaProject.bin", contents: "macro" },
+    ]);
+    await expect(
+      storage.storeSourceFile({
+        stream: Readable.from(activeWorkbook),
+        originalName: "macro.xlsx",
+        declaredMediaType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        maxBytes: 1_024 * 1_024,
+      }),
+    ).rejects.toBeInstanceOf(UnsupportedSourceFileError);
+    expect(await readdir(path.join(root, ".quarantine"))).toEqual([]);
+
+    storage = new LocalFileStorage(root, {
+      scanner: {
+        scan: async () => {
+          throw new FileScanUnavailableError();
+        },
+      },
+    });
+    await expect(
+      storage.storeSourceFile({
+        stream: Readable.from(pdf),
+        originalName: "unscanned.pdf",
+        declaredMediaType: "application/pdf",
+        maxBytes: 1_024,
+      }),
+    ).rejects.toBeInstanceOf(FileSecurityScanUnavailableError);
+    expect(await readdir(path.join(root, ".quarantine"))).toEqual([]);
   });
 
   it("stores generated output from a bounded stream", async () => {

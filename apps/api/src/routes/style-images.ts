@@ -10,6 +10,7 @@ import {
 } from "@po-flow/database";
 import {
   EmptySourceFileError,
+  FileSecurityScanUnavailableError,
   InvalidStyleImageFilenameError,
   type SourceFileStorage,
   StyleImageTooLargeError,
@@ -100,6 +101,13 @@ function multipartErrorCode(error: unknown): string | undefined {
 }
 
 function mapError(error: unknown): never {
+  if (error instanceof FileSecurityScanUnavailableError) {
+    throw applicationError(
+      "INTERNAL_ERROR",
+      "文件安全扫描暂不可用，请稍后重试。",
+      503,
+    );
+  }
   if (error instanceof StyleImageNotFoundError) {
     throw applicationError("NOT_FOUND", "款式图片或对应 PO 不存在。", 404);
   }

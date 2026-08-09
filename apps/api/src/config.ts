@@ -36,6 +36,15 @@ const configSchema = z.object({
     .min(1_024)
     .max(100 * 1_024 * 1_024)
     .default(25 * 1_024 * 1_024),
+  FILE_SCAN_MODE: z.enum(["structure-only", "clamav"]).optional(),
+  CLAMAV_HOST: z.string().trim().min(1).default("clamav"),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65_535).default(3310),
+  CLAMAV_TIMEOUT_MILLISECONDS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(120_000)
+    .default(30_000),
 });
 
 export interface AppConfig {
@@ -54,6 +63,10 @@ export interface AppConfig {
   wechatMiniappAppId?: string;
   wechatMiniappAppSecret?: string;
   uploadMaxBytes: number;
+  fileScanMode?: "structure-only" | "clamav";
+  clamavHost?: string;
+  clamavPort?: number;
+  clamavTimeoutMilliseconds?: number;
 }
 
 export class ConfigurationError extends Error {
@@ -125,6 +138,12 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     .filter(Boolean);
   const databaseUrl =
     parsed.data.DATABASE_URL ?? databaseUrlFromComponents(parsed.data);
+  const fileScanMode =
+    parsed.data.FILE_SCAN_MODE ??
+    (parsed.data.NODE_ENV === "production" ? "clamav" : "structure-only");
+  if (parsed.data.NODE_ENV === "production" && fileScanMode !== "clamav") {
+    throw new ConfigurationError(["FILE_SCAN_MODE"]);
+  }
 
   return {
     nodeEnv: parsed.data.NODE_ENV,
@@ -149,5 +168,9 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
         }
       : {}),
     uploadMaxBytes: parsed.data.UPLOAD_MAX_BYTES,
+    fileScanMode,
+    clamavHost: parsed.data.CLAMAV_HOST,
+    clamavPort: parsed.data.CLAMAV_PORT,
+    clamavTimeoutMilliseconds: parsed.data.CLAMAV_TIMEOUT_MILLISECONDS,
   };
 }

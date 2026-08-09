@@ -105,6 +105,13 @@ export class UnsupportedSourceFileError extends Error {
   }
 }
 
+export class FileSecurityScanUnavailableError extends Error {
+  constructor() {
+    super("File security scanning is temporarily unavailable.");
+    this.name = "FileSecurityScanUnavailableError";
+  }
+}
+
 export class SourceFileTooLargeError extends Error {
   readonly maxBytes: number;
 

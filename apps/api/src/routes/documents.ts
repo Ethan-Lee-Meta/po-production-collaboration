@@ -17,6 +17,7 @@ import {
 } from "@po-flow/database";
 import { parseCustomerCommentsWorkbook } from "@po-flow/document-engine";
 import {
+  FileSecurityScanUnavailableError,
   type SourceFileStorage,
   UnsupportedSourceFileError,
 } from "@po-flow/file-storage";
@@ -292,6 +293,13 @@ export async function documentRoutes(
       try {
         stored = await options.storage.storeCommentImportFile(buffer);
       } catch (error) {
+        if (error instanceof FileSecurityScanUnavailableError) {
+          throw applicationError(
+            "INTERNAL_ERROR",
+            "文件安全扫描暂不可用，请稍后重试。",
+            503,
+          );
+        }
         if (error instanceof UnsupportedSourceFileError) {
           throw applicationError(
             "UNSUPPORTED_FILE_TYPE",

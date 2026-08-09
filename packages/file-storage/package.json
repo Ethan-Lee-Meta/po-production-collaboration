@@ -18,5 +18,8 @@
     "clean": "rm -rf dist coverage",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@po-flow/file-security": "workspace:*"
   }
 }

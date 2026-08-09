@@ -24,6 +24,10 @@ describe("loadConfig", () => {
       sessionTtlHours: 8,
       rememberedSessionTtlDays: 30,
       uploadMaxBytes: 25 * 1_024 * 1_024,
+      fileScanMode: "structure-only",
+      clamavHost: "clamav",
+      clamavPort: 3310,
+      clamavTimeoutMilliseconds: 30_000,
     });
   });
 
@@ -85,6 +89,17 @@ describe("loadConfig", () => {
         SESSION_COOKIE_SECURE: "false",
       }),
     ).toThrowError(/SESSION_COOKIE_SECURE/);
+  });
+
+  it("requires ClamAV scanning in production", () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        DATABASE_URL: "postgresql://user:secret@localhost:5432/po_flow",
+        PUBLIC_ORIGIN: "https://example.com",
+        FILE_SCAN_MODE: "structure-only",
+      }),
+    ).toThrowError(/FILE_SCAN_MODE/);
   });
 
   it("reports invalid field names without exposing secret values", () => {
