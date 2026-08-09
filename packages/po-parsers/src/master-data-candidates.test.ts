@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import type { ExtractedField } from "./contracts.js";
-import { extractMasterDataCandidates } from "./master-data-candidates.js";
+import {
+  extractExplicitPdfMasterDataFields,
+  extractMasterDataCandidates,
+} from "./master-data-candidates.js";
+import type { PdfContent } from "./readers/pdf-reader.js";
 
 function field(
   key: string,
@@ -18,6 +22,18 @@ function field(
 }
 
 describe("extractMasterDataCandidates", () => {
+  it("rejects an adjacent PDF label flattened into a master-data value", () => {
+    const text = "Ship To: Ship via : OCEAN";
+    const content: PdfContent = {
+      fragments: [],
+      lines: [{ page: 1, text, x: 0, y: 100 }],
+      pageCount: 1,
+      text,
+    };
+
+    expect(extractExplicitPdfMasterDataFields(content)).toEqual([]);
+  });
+
   it("groups explicit bill-to, consignee, and notify-party fields", () => {
     const candidates = extractMasterDataCandidates(
       [

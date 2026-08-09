@@ -239,6 +239,62 @@ PETERBOROUGH`);
     expect(candidates).toEqual([]);
   });
 
+  it("extracts a cleaned Urban Outfitters ship-to candidate from flattened columns", () => {
+    const content = pdf(`Purchase Order #: EU0000801796
+URBAN EU
+Order date : January 19, 2026 Currency : USD
+Ship date : July 10, 2026
+Ship To: Ship via : OCEAN
+URBAN EU Pre-Ticket : Y VAT Code : 684936382
+URBN PETERBOROUGH FULFILMENT CENTER Season : Booking PO#: 801796-02
+UNIT 3, FORLI STRADA Channel : OMNI
+ALWALTON HILL
+PETERBOROUGH, , PE7 3HH, GB
+Row Vendor Ticket Extended
+Pack Type Vendor Style Item Number Size SKU Qty Qty UM Pack Qty Total Units Unit Retail Unit Cost
+No Color Color Cost
+LOOM ZIP THRU LOOSE KNIT
+1 LOOSE LMZIPTHRU 0231-95060 YELLOW YELLOW XS 1 35 65.00 16.50 577.50
+Totals : 500`);
+
+    const candidates = extractMasterDataCandidates(
+      extractUrbanOutfittersFields(content),
+      {
+        confidence: 0.99,
+        customerCode: "URBAN_OUTFITTERS",
+        reasons: ["fixture"],
+      },
+    );
+
+    expect(candidates).toEqual([
+      expect.objectContaining({
+        confidence: 0.9,
+        customerCode: "URBAN_OUTFITTERS",
+        proposedData: {
+          address:
+            "UNIT 3, FORLI STRADA ALWALTON HILL PETERBOROUGH, , PE7 3HH, GB",
+          countryCode: "GB",
+          legalName: "URBN PETERBOROUGH FULFILMENT CENTER",
+        },
+        role: "consignee",
+      }),
+    ]);
+    expect(candidates[0]?.fieldSources).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          confidence: 0.9,
+          key: "legalName",
+          page: 1,
+        }),
+        expect.objectContaining({
+          confidence: 0.9,
+          key: "address",
+          page: 1,
+        }),
+      ]),
+    );
+  });
+
   it("moves NEXT January and February dates to the next year for year-end uploads", async () => {
     const { inferNextExFactoryDate } = await import("./next-parser.js");
 

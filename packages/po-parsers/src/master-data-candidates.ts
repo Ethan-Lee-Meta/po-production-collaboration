@@ -192,6 +192,16 @@ function normalizedMasterValue(key: string, value: string): string {
     : text;
 }
 
+function beginsWithNestedLabel(value: string): boolean {
+  const nested = normalizeText(value).match(/^([^：:]{1,48})[：:]\s*\S/);
+  if (!nested?.[1]) return false;
+  const label = nested[1].trim();
+  return (
+    label.split(/\s+/).length <= 6 &&
+    /^[\p{L}\p{N}][\p{L}\p{N}\s#&/().-]*$/u.test(label)
+  );
+}
+
 function rowCells(sheet: XlsxSheet, row: number): readonly XlsxCell[] {
   return sheet.cells
     .filter((cell) => cell.row === row)
@@ -245,7 +255,7 @@ export function extractExplicitPdfMasterDataFields(
     const definition = EXPLICIT_LABELS.find(({ labels }) =>
       labels.includes(label),
     );
-    if (!definition) continue;
+    if (!definition || beginsWithNestedLabel(separator[2])) continue;
     fields.push(
       extractedField({
         groupKey: `master:page-${line.page}`,
