@@ -49,7 +49,7 @@
 **Steps:**
 1. Add `is_default` to trade profiles and allow `notify_party`, with a partial unique index that permits at most one active default per customer and non-company role.
 2. Add candidate rows for nullable customer assignment, proposed role/data, normalized deduplication key, source-file reference and provenance, match evidence, status, target profile, decision actor/reason, timestamps, and version.
-3. Generate the Drizzle migration with `pnpm --filter @po-flow/database db:generate -- --name customer_master_data`; inspect and normalize the generated filename to the documented `0016_customer_master_data.sql` only if Drizzle produced a different slug without changing its contents.
+3. Generate the Drizzle migration with `pnpm --filter @po-flow/database exec drizzle-kit generate --name customer_master_data`; inspect and normalize the generated filename to the documented `0016_customer_master_data.sql` only if Drizzle produced a different slug without changing its contents.
 4. Backfill `is_default` only when an existing customer has exactly one active profile for a role; leave ambiguous multi-profile groups without a default.
 5. Extend schema integration assertions for tables, constraints, indexes, foreign-key delete behavior, and the snapshot parent chain.
 6. Against isolated PostgreSQL, run `TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow pnpm --filter @po-flow/database test:integration`; expect migration and schema tests to pass.

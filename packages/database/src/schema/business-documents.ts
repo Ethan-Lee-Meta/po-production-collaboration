@@ -31,6 +31,7 @@ export const tradeProfiles = pgTable(
     }),
     version: integer("version").default(1).notNull(),
     active: boolean("active").default(true).notNull(),
+    isDefault: boolean("is_default").default(false).notNull(),
     data: jsonb("data").$type<TradeProfileData>().notNull(),
     createdBy: uuid("created_by").references(() => users.id, {
       onDelete: "restrict",
@@ -51,14 +52,23 @@ export const tradeProfiles = pgTable(
       table.customerId,
       table.active,
     ),
+    uniqueIndex("trade_profiles_active_default_unique")
+      .on(table.customerId, table.kind)
+      .where(
+        sql`${table.active} = true and ${table.isDefault} = true and ${table.customerId} is not null`,
+      ),
     check(
       "trade_profiles_kind_valid",
-      sql`${table.kind} in ('company', 'customer', 'consignee')`,
+      sql`${table.kind} in ('company', 'customer', 'consignee', 'notify_party')`,
     ),
     check("trade_profiles_version_positive", sql`${table.version} > 0`),
     check(
       "trade_profiles_customer_scope_valid",
       sql`(${table.kind} = 'company' and ${table.customerId} is null) or (${table.kind} <> 'company' and ${table.customerId} is not null)`,
+    ),
+    check(
+      "trade_profiles_default_scope_valid",
+      sql`${table.isDefault} = false or (${table.active} = true and ${table.kind} <> 'company' and ${table.customerId} is not null)`,
     ),
   ],
 );

@@ -5,6 +5,7 @@ import { describe, expect, it, beforeAll, beforeEach, afterAll } from "vitest";
 import { createDatabase, type DatabaseConnection } from "../client.js";
 import { migrateDatabase } from "../migration.js";
 import {
+  customerProfileCandidates,
   customers,
   purchaseOrderStageTasks,
   purchaseOrders,
@@ -12,6 +13,7 @@ import {
   sourceFiles,
   statusEvents,
   statusValues,
+  tradeProfiles,
   workflowTemplates,
   workflowTemplateVersions,
 } from "./index.js";
@@ -104,6 +106,7 @@ describeWithDatabase("PostgreSQL schema", () => {
     expect(rows.map(({ table_name }) => table_name)).toEqual(
       expect.arrayContaining([
         "customers",
+        "customer_profile_candidates",
         "purchase_orders",
         "purchase_order_versions",
         "purchase_order_stage_tasks",
@@ -116,7 +119,83 @@ describeWithDatabase("PostgreSQL schema", () => {
         "comments",
         "jobs",
         "audit_events",
+        "trade_profiles",
       ]),
+    );
+  });
+
+  it("enforces customer profile roles, defaults, and pending candidate deduplication", async () => {
+    const customerId = await insertCustomer("MASTER");
+    const profileData = {
+      legalName: "Example Buyer Ltd",
+      address: "1 Example Street",
+      countryCode: "GB",
+      contactName: null,
+      contactEmail: null,
+      contactPhone: null,
+      registrationNumber: null,
+      taxNumber: null,
+      defaultCurrency: "GBP",
+      defaultIncoterm: null,
+      defaultPaymentTerms: null,
+      bankName: null,
+      bankAccountName: null,
+      bankAccountNumber: null,
+      swiftCode: null,
+    };
+    await connection.db.insert(tradeProfiles).values({
+      customerId,
+      data: profileData,
+      isDefault: true,
+      kind: "customer",
+    });
+    await expectPostgresError(
+      connection.db.insert(tradeProfiles).values({
+        customerId,
+        data: { ...profileData, address: "2 Example Street" },
+        isDefault: true,
+        kind: "customer",
+      }),
+      "23505",
+    );
+    await expect(
+      connection.db.insert(tradeProfiles).values({
+        customerId,
+        data: { ...profileData, legalName: "Example Notify Ltd" },
+        isDefault: true,
+        kind: "notify_party",
+      }),
+    ).resolves.toBeDefined();
+    await expectPostgresError(
+      connection.db.insert(tradeProfiles).values({
+        customerId: null,
+        data: profileData,
+        isDefault: true,
+        kind: "company",
+      }),
+      "23514",
+    );
+
+    const candidate = {
+      confidence: 0.95,
+      customerCode: "MASTER",
+      customerId,
+      deduplicationKey: "a".repeat(64),
+      proposedData: { address: "3 Example Street", countryCode: "GB" },
+      role: "consignee",
+    };
+    await connection.db.insert(customerProfileCandidates).values(candidate);
+    await expectPostgresError(
+      connection.db.insert(customerProfileCandidates).values(candidate),
+      "23505",
+    );
+    await expectPostgresError(
+      connection.db.insert(customerProfileCandidates).values({
+        ...candidate,
+        deduplicationKey: "b".repeat(64),
+        proposedData: {},
+      }),
+      "23514",
     );
   });
 
