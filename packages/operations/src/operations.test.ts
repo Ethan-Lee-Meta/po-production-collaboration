@@ -14,7 +14,9 @@ import { z } from "zod";
 
 import {
   type BackupCatalog,
+  type BackupManifest,
   backupCatalogSchema,
+  backupManifestSchema,
   type EnvironmentIdentity,
   environmentIdentitySchema,
   finalizeGateReport,
@@ -26,6 +28,7 @@ import {
   readGateReport,
   readMaintenanceState,
   readMaintenanceStateIfPresent,
+  readRestoreReceipt,
   readValidatedJson,
   sanitizeReportText,
   sanitizeReportValue,
@@ -33,6 +36,7 @@ import {
   writeEnvironmentIdentity,
   writeGateReport,
   writeMaintenanceState,
+  writeRestoreReceipt,
   writeValidatedJson,
 } from "./index.js";
 
@@ -56,6 +60,39 @@ const maintenance: MaintenanceState = {
   reason: "verified deployment",
   startedAt: "2026-08-09T12:01:00.000Z",
   targetRelease: "8011fc9772e23bd03b5df533735de61efed80d29",
+  version: 1,
+};
+
+const manifest: BackupManifest = {
+  archivedFileCount: 3,
+  backupId: "20260809T120100Z-deadbeef",
+  createdAt: "2026-08-09T12:01:00.000Z",
+  durableData: {
+    auditEventCount: 53,
+    publicTableCount: 24,
+    referencedFileCount: 2,
+    tableCounts: { audit_events: 53, users: 8 },
+    userCount: 8,
+  },
+  environment: "production",
+  excludedTableData: [
+    "idempotency_records",
+    "jobs",
+    "login_throttle_buckets",
+    "sessions",
+    "worker_heartbeats",
+  ],
+  instanceId: identity.instanceId,
+  migrations: [
+    {
+      createdAt: 1_754_694_400_000,
+      sqlSha256: "a".repeat(64),
+      tag: "0020_production_operations",
+    },
+  ],
+  referencedStorageKeys: ["documents/a.pdf", "source/b.xlsx"],
+  release: "8011fc9772e23bd03b5df533735de61efed80d29",
+  schemaHead: "0020_production_operations",
   version: 1,
 };
 
@@ -100,6 +137,47 @@ function catalog(): BackupCatalog {
 }
 
 describe("secure operations JSON files", () => {
+  it("rejects inconsistent backup manifests and expiring restore receipts", async () => {
+    expect(backupManifestSchema.safeParse(manifest).success).toBe(true);
+    expect(
+      backupManifestSchema.safeParse({
+        ...manifest,
+        referencedStorageKeys: ["source/b.xlsx", "documents/a.pdf"],
+      }).success,
+    ).toBe(false);
+    expect(
+      backupManifestSchema.safeParse({
+        ...manifest,
+        durableData: { ...manifest.durableData, referencedFileCount: 1 },
+      }).success,
+    ).toBe(false);
+
+    const root = await temporaryRoot("restore-receipt");
+    const receipt = {
+      backupId: manifest.backupId,
+      completedAt: "2026-08-09T12:09:00.000Z",
+      environment: manifest.environment,
+      expiresAt: "2026-08-16T12:09:00.000Z",
+      instanceId: manifest.instanceId,
+      manifestHash: "b".repeat(64),
+      reportHash: "c".repeat(64),
+      schemaHead: manifest.schemaHead,
+      status: "passed" as const,
+      verifierRelease: manifest.release,
+      version: 1 as const,
+    };
+    await writeRestoreReceipt(root, receipt);
+    await expect(readRestoreReceipt(root, manifest.backupId)).resolves.toEqual(
+      receipt,
+    );
+    await expect(
+      writeRestoreReceipt(root, {
+        ...receipt,
+        expiresAt: "2026-08-08T12:09:00.000Z",
+      }),
+    ).rejects.toThrow("invalid operations data");
+  });
+
   it("atomically writes and reads a strict environment identity", async () => {
     const root = await temporaryRoot("identity");
     await writeEnvironmentIdentity(root, identity);

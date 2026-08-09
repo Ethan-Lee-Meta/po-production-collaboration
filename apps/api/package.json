@@ -5,6 +5,10 @@
   "type": "module",
   "scripts": {
     "admin:create": "NODE_OPTIONS=--conditions=development tsx src/cli/create-admin.ts",
+    "backup:describe": "NODE_OPTIONS=--conditions=development tsx src/cli/describe-backup.ts",
+    "backup:operation": "NODE_OPTIONS=--conditions=development tsx src/cli/backup-operation.ts",
+    "backup:restore-verify": "NODE_OPTIONS=--conditions=development tsx src/cli/verify-restored-backup.ts",
+    "backup:runtime-sanitize": "NODE_OPTIONS=--conditions=development tsx src/cli/sanitize-restored-runtime.ts",
     "environment:adopt": "NODE_OPTIONS=--conditions=development tsx src/cli/adopt-environment.ts",
     "environment:initialize": "NODE_OPTIONS=--conditions=development tsx src/cli/initialize-environment.ts",
     "environment:verify": "NODE_OPTIONS=--conditions=development tsx src/cli/verify-environment.ts",
