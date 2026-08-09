@@ -310,6 +310,54 @@ export class OperationsRepository {
     };
   }
 
+  async listReferencedStorageKeys(): Promise<readonly string[]> {
+    const rows = await this.database.execute<{ storageKey: string }>(sql`
+      select storage_key as "storageKey"
+      from (
+        select ${sourceFiles.storageKey} as storage_key from ${sourceFiles}
+        union
+        select ${generatedFiles.storageKey} as storage_key from ${generatedFiles}
+        union
+        select ${commentImportBatches.storageKey} as storage_key from ${commentImportBatches}
+        union
+        select ${styleImages.storageKey} as storage_key from ${styleImages}
+      ) referenced_files
+      order by storage_key
+    `);
+    return rows.map(({ storageKey }) => storageKey);
+  }
+
+  async recordEnvironmentIdentityEvent(input: {
+    action: "system.environment_adopted" | "system.environment_initialized";
+    environment: string;
+    instanceId: string;
+    operator: string;
+    reason: string;
+  }): Promise<void> {
+    assertIdentityInput(input);
+    if (input.operator.length < 3 || input.operator.length > 120) {
+      throw new RangeError(
+        "Environment operator must be between 3 and 120 characters.",
+      );
+    }
+    if (input.reason.length < 12 || input.reason.length > 500) {
+      throw new RangeError(
+        "Environment reason must be between 12 and 500 characters.",
+      );
+    }
+    await this.database.insert(auditEvents).values({
+      action: input.action,
+      entityId: input.instanceId,
+      entityType: "environment_instance",
+      newValue: {
+        environment: input.environment,
+        operator: input.operator,
+      },
+      reason: input.reason,
+      sourceClient: "ops",
+    });
+  }
+
   async sanitizeRestoredRuntime(input: {
     now?: Date;
     operator: string;

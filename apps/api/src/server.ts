@@ -13,8 +13,14 @@ import { loadConfig } from "./config.js";
 import { createStorageReadinessCheck } from "./readiness.js";
 
 const config = loadConfig(process.env);
-await mkdir(config.storageRoot, { recursive: true, mode: 0o750 });
+if (config.nodeEnv !== "production") {
+  await mkdir(config.storageRoot, { recursive: true, mode: 0o750 });
+}
 const databaseConnection = createDatabase(config.databaseUrl);
+await prepareApplicationDatabase(databaseConnection.db, {
+  environment: config.poFlowEnvironment,
+  storageRoot: config.storageRoot,
+});
 const scanner =
   config.fileScanMode === "clamav"
     ? new ClamAvFileScanner({
@@ -25,7 +31,6 @@ const scanner =
     : new StructureOnlyFileScanner();
 const fileStorage = new LocalFileStorage(config.storageRoot, { scanner });
 await fileStorage.initialize();
-await prepareApplicationDatabase(databaseConnection.db);
 
 const app = await buildApp({
   config,

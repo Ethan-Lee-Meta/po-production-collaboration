@@ -27,4 +27,30 @@ describe("loadWorkerConfig", () => {
       }).databaseUrl,
     ).toBe("postgresql://po_flow:secret@localhost:5432/po_flow");
   });
+
+  it("requires verify-only separated production operation roots", () => {
+    const production = {
+      CONTROL_ROOT: "/opt/po-flow/control",
+      DATABASE_URL: "postgresql://po_flow:secret@localhost:5432/po_flow",
+      MIGRATION_MODE: "verify",
+      NODE_ENV: "production",
+      PO_FLOW_ENVIRONMENT: "production",
+      STORAGE_ROOT: "/opt/po-flow/storage",
+    };
+    expect(loadWorkerConfig(production)).toMatchObject({
+      controlRoot: "/opt/po-flow/control",
+      migrationMode: "verify",
+      poFlowEnvironment: "production",
+      storageRoot: "/opt/po-flow/storage",
+    });
+    expect(() =>
+      loadWorkerConfig({ ...production, MIGRATION_MODE: "apply" }),
+    ).toThrow("MIGRATION_MODE");
+    expect(() =>
+      loadWorkerConfig({
+        ...production,
+        CONTROL_ROOT: "/opt/po-flow/storage/control",
+      }),
+    ).toThrow("STORAGE_ROOT, CONTROL_ROOT");
+  });
 });

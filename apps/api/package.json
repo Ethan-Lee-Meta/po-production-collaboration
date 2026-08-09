@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "admin:create": "NODE_OPTIONS=--conditions=development tsx src/cli/create-admin.ts",
+    "environment:adopt": "NODE_OPTIONS=--conditions=development tsx src/cli/adopt-environment.ts",
+    "environment:initialize": "NODE_OPTIONS=--conditions=development tsx src/cli/initialize-environment.ts",
+    "environment:verify": "NODE_OPTIONS=--conditions=development tsx src/cli/verify-environment.ts",
     "reference-data:sync": "NODE_OPTIONS=--conditions=development tsx src/cli/sync-reference-data.ts",
     "workflow:demo": "NODE_OPTIONS=--conditions=development tsx src/cli/seed-workflow-demo.ts",
     "build": "tsc -p tsconfig.build.json",
@@ -28,6 +31,7 @@
     "@po-flow/file-storage": "workspace:*",
     "@po-flow/file-security": "workspace:*",
     "@po-flow/observability": "workspace:*",
+    "@po-flow/operations": "workspace:*",
     "@po-flow/po-parsers": "workspace:*",
     "drizzle-orm": "catalog:",
     "exceljs": "catalog:",

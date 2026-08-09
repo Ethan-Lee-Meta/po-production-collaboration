@@ -133,6 +133,9 @@ importers:
       '@po-flow/observability':
         specifier: workspace:*
         version: link:../../packages/observability
+      '@po-flow/operations':
+        specifier: workspace:*
+        version: link:../../packages/operations
       '@po-flow/po-parsers':
         specifier: workspace:*
         version: link:../../packages/po-parsers
@@ -174,6 +177,9 @@ importers:
       '@po-flow/file-storage':
         specifier: workspace:*
         version: link:../../packages/file-storage
+      '@po-flow/operations':
+        specifier: workspace:*
+        version: link:../../packages/operations
       '@po-flow/po-parsers':
         specifier: workspace:*
         version: link:../../packages/po-parsers

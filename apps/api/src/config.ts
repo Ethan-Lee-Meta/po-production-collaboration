@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { createPostgresConnectionString } from "@po-flow/database";
 import { z } from "zod";
 
@@ -17,6 +19,13 @@ const configSchema = z.object({
   DATABASE_USER: z.string().trim().min(1).optional(),
   DATABASE_PASSWORD: z.string().min(1).optional(),
   STORAGE_ROOT: z.string().trim().min(1).default(".data/storage"),
+  CONTROL_ROOT: z.string().trim().min(1).optional(),
+  PO_FLOW_ENVIRONMENT: z
+    .string()
+    .trim()
+    .regex(/^[a-z][a-z0-9-]{0,63}$/)
+    .optional(),
+  MIGRATION_MODE: z.enum(["verify"]).optional(),
   PUBLIC_ORIGIN: z.url().default("http://127.0.0.1:4173"),
   SESSION_COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   TRUST_PROXY_CIDRS: z.string().trim().min(1).default("loopback,uniquelocal"),
@@ -54,6 +63,9 @@ export interface AppConfig {
   port: number;
   databaseUrl: string;
   storageRoot: string;
+  controlRoot?: string;
+  poFlowEnvironment?: string;
+  migrationMode?: "verify";
   publicOrigin: string;
   sessionCookieSecure: boolean;
   trustedProxyCidrs?: readonly string[];
@@ -67,6 +79,12 @@ export interface AppConfig {
   clamavHost?: string;
   clamavPort?: number;
   clamavTimeoutMilliseconds?: number;
+}
+
+export interface ResolvedAppConfig extends AppConfig {
+  controlRoot: string;
+  poFlowEnvironment: string;
+  migrationMode: "verify";
 }
 
 export class ConfigurationError extends Error {
@@ -118,7 +136,7 @@ function databaseUrlFromComponents(data: z.infer<typeof configSchema>): string {
   });
 }
 
-export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
+export function loadConfig(environment: NodeJS.ProcessEnv): ResolvedAppConfig {
   const parsed = configSchema.safeParse(environment);
   if (!parsed.success) {
     throw new ConfigurationError([
@@ -140,6 +158,34 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
   }
   if (parsed.data.NODE_ENV === "production" && !sessionCookieSecure) {
     throw new ConfigurationError(["SESSION_COOKIE_SECURE"]);
+  }
+  if (parsed.data.NODE_ENV === "production") {
+    const missingProductionFields = [
+      ...(parsed.data.CONTROL_ROOT ? [] : ["CONTROL_ROOT"]),
+      ...(parsed.data.PO_FLOW_ENVIRONMENT ? [] : ["PO_FLOW_ENVIRONMENT"]),
+      ...(parsed.data.MIGRATION_MODE ? [] : ["MIGRATION_MODE"]),
+    ];
+    if (missingProductionFields.length > 0) {
+      throw new ConfigurationError(missingProductionFields);
+    }
+    if (
+      !path.isAbsolute(parsed.data.STORAGE_ROOT) ||
+      !path.isAbsolute(parsed.data.CONTROL_ROOT ?? "")
+    ) {
+      throw new ConfigurationError(["STORAGE_ROOT", "CONTROL_ROOT"]);
+    }
+    const storageRoot = path.resolve(parsed.data.STORAGE_ROOT);
+    const controlRoot = path.resolve(parsed.data.CONTROL_ROOT ?? "");
+    const storageToControl = path.relative(storageRoot, controlRoot);
+    const controlToStorage = path.relative(controlRoot, storageRoot);
+    if (
+      storageToControl === "" ||
+      (!storageToControl.startsWith("..") &&
+        !path.isAbsolute(storageToControl)) ||
+      (!controlToStorage.startsWith("..") && !path.isAbsolute(controlToStorage))
+    ) {
+      throw new ConfigurationError(["STORAGE_ROOT", "CONTROL_ROOT"]);
+    }
   }
   const hasWechatAppId = Boolean(parsed.data.WECHAT_MINIAPP_APP_ID);
   const hasWechatSecret = Boolean(parsed.data.WECHAT_MINIAPP_APP_SECRET);
@@ -167,6 +213,9 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     port: parsed.data.PORT,
     databaseUrl,
     storageRoot: parsed.data.STORAGE_ROOT,
+    controlRoot: parsed.data.CONTROL_ROOT ?? ".data/control",
+    poFlowEnvironment: parsed.data.PO_FLOW_ENVIRONMENT ?? "local",
+    migrationMode: parsed.data.MIGRATION_MODE ?? "verify",
     publicOrigin: parsed.data.PUBLIC_ORIGIN,
     sessionCookieSecure,
     sessionTtlHours: parsed.data.SESSION_TTL_HOURS,

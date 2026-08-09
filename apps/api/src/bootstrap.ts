@@ -1,11 +1,13 @@
 import {
   type Database,
-  migrateDatabase,
+  OperationsRepository,
   seedCustomers,
   seedDocumentTemplates,
   seedTranslations,
   seedWorkflowV3,
+  verifyMigrationState,
 } from "@po-flow/database";
+import { readEnvironmentIdentity } from "@po-flow/operations";
 
 import { seedRoleMatrix } from "./auth/role-matrix.js";
 
@@ -15,6 +17,8 @@ export interface ApplicationDatabasePreparationOptions {
    * replace values that administrators have edited in a live database.
    */
   synchronizeReferenceData?: boolean;
+  environment?: string;
+  storageRoot?: string;
 }
 
 /**
@@ -53,7 +57,19 @@ export async function prepareApplicationDatabase(
   database: Database,
   options: ApplicationDatabasePreparationOptions = {},
 ): Promise<void> {
-  await migrateDatabase(database);
+  await verifyMigrationState(database);
+  if (options.environment || options.storageRoot) {
+    if (!options.environment || !options.storageRoot) {
+      throw new Error(
+        "Environment and storage root are both required for identity verification.",
+      );
+    }
+    const storageIdentity = await readEnvironmentIdentity(options.storageRoot);
+    await new OperationsRepository(database).verifyEnvironmentIdentity({
+      environment: options.environment,
+      instanceId: storageIdentity.instanceId,
+    });
+  }
   if (!options.synchronizeReferenceData) return;
 
   await synchronizeApplicationReferenceData(database);

@@ -6,11 +6,14 @@ import {
   ImportRepository,
   JobRepository,
   MaintenanceRepository,
+  OperationsRepository,
   PostgresAdvisoryLock,
   StyleImageRepository,
   TranslationRepository,
+  verifyMigrationState,
 } from "@po-flow/database";
 import { LocalFileStorage } from "@po-flow/file-storage";
+import { readEnvironmentIdentity } from "@po-flow/operations";
 import {
   BoohooPurchaseOrderParser,
   JadedLondonPurchaseOrderParser,
@@ -37,6 +40,12 @@ export function runtimeLabel(): string {
 if (process.env.NODE_ENV !== "test") {
   const config = loadWorkerConfig(process.env);
   const database = createDatabase(config.databaseUrl, 2);
+  await verifyMigrationState(database.db);
+  const storageIdentity = await readEnvironmentIdentity(config.storageRoot);
+  await new OperationsRepository(database.db).verifyEnvironmentIdentity({
+    environment: config.poFlowEnvironment,
+    instanceId: storageIdentity.instanceId,
+  });
   const storage = new LocalFileStorage(config.storageRoot);
   await storage.initialize();
   const imports = new ImportRepository(database.db);

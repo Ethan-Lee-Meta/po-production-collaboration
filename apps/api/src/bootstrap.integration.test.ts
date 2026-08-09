@@ -1,11 +1,17 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import {
   CUSTOMER_SEEDS,
   createDatabase,
   type DatabaseConnection,
   DOCUMENT_TEMPLATE_SEEDS,
   migrateDatabase,
+  OperationsRepository,
   schema,
 } from "@po-flow/database";
+import { writeEnvironmentIdentity } from "@po-flow/operations";
 import { eq } from "drizzle-orm";
 import {
   afterAll,
@@ -27,6 +33,7 @@ const describeWithDatabase = testDatabaseUrl ? describe : describe.skip;
 
 describeWithDatabase("application database bootstrap", () => {
   let connection: DatabaseConnection;
+  const temporaryRoots: string[] = [];
 
   beforeAll(async () => {
     connection = createDatabase(testDatabaseUrl as string, 2);
@@ -35,13 +42,21 @@ describeWithDatabase("application database bootstrap", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "customers", "document_templates" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "customers", "document_templates", "environment_instances" CASCADE',
     );
   });
 
   afterEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "customers", "document_templates" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "customers", "document_templates", "environment_instances" CASCADE',
+    );
+    await Promise.all(
+      temporaryRoots.splice(0).map((root) =>
+        rm(root, {
+          force: true,
+          recursive: true,
+        }),
+      ),
     );
   });
 
@@ -109,7 +124,7 @@ describeWithDatabase("application database bootstrap", () => {
     expect(assignment?.roleId).toBe(legacyRoleId);
   });
 
-  it("only runs migrations during normal API startup", async () => {
+  it("only verifies migrations during normal API startup", async () => {
     const builtInCustomer = CUSTOMER_SEEDS[0];
     if (!builtInCustomer) {
       throw new Error("Built-in customer seed is missing");
@@ -137,6 +152,46 @@ describeWithDatabase("application database bootstrap", () => {
       parserKey: "custom-parser",
     });
     expect(roles).toHaveLength(0);
+  });
+
+  it("requires matching database and storage identities before startup", async () => {
+    const storageRoot = await mkdtemp(
+      path.join(tmpdir(), "po-flow-bootstrap-identity-"),
+    );
+    temporaryRoots.push(storageRoot);
+    const instanceId = "90000000-0000-4000-8000-000000000010";
+    const createdAt = "2026-08-09T08:00:00.000Z";
+    await new OperationsRepository(connection.db).createEnvironmentIdentity({
+      adopted: true,
+      createdAt: new Date(createdAt),
+      environment: "local",
+      instanceId,
+    });
+    await writeEnvironmentIdentity(storageRoot, {
+      createdAt,
+      environment: "local",
+      instanceId,
+      version: 1,
+    });
+
+    await expect(
+      prepareApplicationDatabase(connection.db, {
+        environment: "local",
+        storageRoot,
+      }),
+    ).resolves.toBeUndefined();
+    await writeEnvironmentIdentity(storageRoot, {
+      createdAt,
+      environment: "local",
+      instanceId: "90000000-0000-4000-8000-000000000011",
+      version: 1,
+    });
+    await expect(
+      prepareApplicationDatabase(connection.db, {
+        environment: "local",
+        storageRoot,
+      }),
+    ).rejects.toThrow("does not match");
   });
 
   it("does not overwrite edited built-in customers during explicit synchronization", async () => {
