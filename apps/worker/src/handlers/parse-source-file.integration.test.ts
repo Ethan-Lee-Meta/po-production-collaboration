@@ -23,7 +23,11 @@ import {
 } from "@po-flow/po-parsers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { DurableWorker, type WorkerLogger } from "../queue/worker.js";
+import {
+  DurableWorker,
+  type JobExecutionContext,
+  type WorkerLogger,
+} from "../queue/worker.js";
 import { ParseSourceFileHandler } from "./parse-source-file.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -295,10 +299,35 @@ describeWithDatabase("parse-source-file worker journey", () => {
     });
     expect(await connection.db.select().from(schema.tradeProfiles)).toEqual([]);
 
-    await parseHandler.execute({
-      id: queued.jobId,
-      payload: { sourceFileId: queued.sourceFile.id },
-    } as unknown as ClaimedJob);
+    const executionToken = "80000000-0000-4000-8000-000000000099";
+    await connection.db.update(schema.jobs).set({
+      executionToken,
+      heartbeatAt: new Date(),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      lockedAt: new Date(),
+      lockedBy: "test-worker",
+      state: "processing",
+    });
+    const context: JobExecutionContext = {
+      fence: {
+        executionToken,
+        jobId: queued.jobId,
+        workerId: "test-worker",
+      },
+      signal: new AbortController().signal,
+      throwIfCancelled() {
+        this.signal.throwIfAborted();
+      },
+    };
+    await parseHandler.execute(
+      {
+        executionToken,
+        id: queued.jobId,
+        lockedBy: "test-worker",
+        payload: { sourceFileId: queued.sourceFile.id },
+      } as unknown as ClaimedJob,
+      context,
+    );
     expect(
       await connection.db.select().from(schema.customerProfileCandidates),
     ).toHaveLength(1);

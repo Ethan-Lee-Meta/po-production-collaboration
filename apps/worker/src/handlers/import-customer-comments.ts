@@ -2,7 +2,7 @@ import type { ClaimedJob, DocumentRepository } from "@po-flow/database";
 import { parseCustomerCommentsWorkbook } from "@po-flow/document-engine";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 
-import type { JobHandler } from "../queue/worker.js";
+import type { JobExecutionContext, JobHandler } from "../queue/worker.js";
 
 const MAX_COMMENT_IMPORT_BYTES = 25 * 1_024 * 1_024;
 
@@ -40,7 +40,11 @@ export class ImportCustomerCommentsHandler implements JobHandler {
     private readonly storage: SourceFileStorage,
   ) {}
 
-  async execute(job: ClaimedJob): Promise<Record<string, unknown>> {
+  async execute(
+    job: ClaimedJob,
+    context: JobExecutionContext,
+  ): Promise<Record<string, unknown>> {
+    context.throwIfCancelled();
     const id = commentImportBatchId(job);
     const record = await this.documents.findCommentImport(id);
     if (!record) throw new Error("Comment import batch no longer exists");
@@ -54,10 +58,13 @@ export class ImportCustomerCommentsHandler implements JobHandler {
         reused: true,
       };
     }
-    await this.documents.markCommentImportProcessing(id);
+    await this.documents.markCommentImportProcessing(id, context.fence);
+    context.throwIfCancelled();
     const parsed = await parseCustomerCommentsWorkbook(
       await readBounded(this.storage, record.storageKey),
+      context.signal,
     );
+    context.throwIfCancelled();
     const result = await this.documents.importComments(
       {
         comments: parsed,
@@ -72,6 +79,7 @@ export class ImportCustomerCommentsHandler implements JobHandler {
         sourceClient: "worker",
       },
       id,
+      context.fence,
     );
     return { commentImportBatchId: id, importedCount: result.importedCount };
   }

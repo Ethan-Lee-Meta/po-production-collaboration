@@ -7,6 +7,8 @@ import {
   createDatabase,
   type DatabaseConnection,
   DocumentRepository,
+  JobLeaseLostError,
+  JobRepository,
   migrateDatabase,
   schema,
   seedCustomers,
@@ -327,7 +329,36 @@ describeWithDatabase("document generation API", () => {
 
     const record = await repository.findCommentImport(commentImportId);
     if (!record) throw new Error("Expected queued comment import");
-    await repository.markCommentImportProcessing(commentImportId);
+    const queue = new JobRepository(connection.db);
+    const firstClaimAt = new Date();
+    const stale = await queue.claimNext({
+      leaseSeconds: 5,
+      now: firstClaimAt,
+      types: ["import_customer_comments"],
+      workerId: "stale-comment-worker",
+    });
+    const current = await queue.claimNext({
+      leaseSeconds: 30,
+      now: new Date(firstClaimAt.getTime() + 5_001),
+      types: ["import_customer_comments"],
+      workerId: "current-comment-worker",
+    });
+    if (!stale || !current) throw new Error("Expected comment-import claims");
+    const staleFence = {
+      executionToken: stale.executionToken,
+      jobId: stale.id,
+      workerId: "stale-comment-worker",
+    };
+    const currentFence = {
+      executionToken: current.executionToken,
+      jobId: current.id,
+      workerId: "current-comment-worker",
+    };
+    await expect(
+      repository.markCommentImportProcessing(commentImportId, staleFence),
+    ).rejects.toBeInstanceOf(JobLeaseLostError);
+    expect(await connection.db.select().from(schema.comments)).toEqual([]);
+    await repository.markCommentImportProcessing(commentImportId, currentFence);
     await repository.importComments(
       {
         comments: await parseCustomerCommentsWorkbook(commentWorkbook),
@@ -342,6 +373,7 @@ describeWithDatabase("document generation API", () => {
         sourceClient: "worker",
       },
       commentImportId,
+      currentFence,
     );
 
     const completed = await app.inject({

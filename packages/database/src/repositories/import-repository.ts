@@ -19,6 +19,10 @@ import {
 } from "./purchase-order-versioning.js";
 import { isTestPurchaseOrderExtraData } from "./test-purchase-order-deletion-repository.js";
 import { TranslationRepository } from "./translation-repository.js";
+import {
+  assertJobExecution,
+  type JobExecutionFence,
+} from "./job-repository.js";
 
 export class DuplicateSourceFileError extends Error {
   constructor(readonly sourceFileId: string | null) {
@@ -299,15 +303,16 @@ export class ImportRepository {
     return { jobId: queued.jobId, sourceFile };
   }
 
-  async markProcessing(id: string): Promise<void> {
-    const [record] = await this.database
-      .update(sourceFiles)
-      .set({ state: "processing", updatedAt: new Date() })
-      .where(eq(sourceFiles.id, id))
-      .returning({ id: sourceFiles.id });
-    if (!record) {
-      throw new SourceFileNotFoundError();
-    }
+  async markProcessing(id: string, fence?: JobExecutionFence): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
+      const [record] = await transaction
+        .update(sourceFiles)
+        .set({ state: "processing", updatedAt: new Date() })
+        .where(eq(sourceFiles.id, id))
+        .returning({ id: sourceFiles.id });
+      if (!record) throw new SourceFileNotFoundError();
+    });
   }
 
   async markReview(
@@ -319,6 +324,7 @@ export class ImportRepository {
       customerCode?: string | undefined;
       customerReferences?: readonly string[] | undefined;
     },
+    fence?: JobExecutionFence,
   ): Promise<void> {
     const parsedDrafts = importReviewDraftSchema
       .array()
@@ -335,6 +341,7 @@ export class ImportRepository {
     ]);
 
     await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
       const [sourceFile] = await transaction
         .select({ customerId: sourceFiles.customerId })
         .from(sourceFiles)

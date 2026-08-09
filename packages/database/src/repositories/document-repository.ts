@@ -42,6 +42,10 @@ import {
   purchaseOrderVersions,
   sourceFiles,
 } from "../schema/purchase-orders.js";
+import {
+  assertJobExecution,
+  type JobExecutionFence,
+} from "./job-repository.js";
 import { purchaseOrderStageTasks, statusValues } from "../schema/workflow.js";
 
 export class DocumentTemplateNotFoundError extends Error {}
@@ -661,13 +665,16 @@ export class DocumentRepository {
     };
   }
 
-  async markProcessing(id: string): Promise<void> {
-    const [record] = await this.database
-      .update(generationBatches)
-      .set({ state: "processing" })
-      .where(eq(generationBatches.id, id))
-      .returning({ id: generationBatches.id });
-    if (!record) throw new GenerationBatchNotFoundError();
+  async markProcessing(id: string, fence?: JobExecutionFence): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
+      const [record] = await transaction
+        .update(generationBatches)
+        .set({ state: "processing" })
+        .where(eq(generationBatches.id, id))
+        .returning({ id: generationBatches.id });
+      if (!record) throw new GenerationBatchNotFoundError();
+    });
   }
 
   async markCompleted(
@@ -680,8 +687,10 @@ export class DocumentRepository {
       sizeBytes: number;
       storageKey: string;
     },
+    fence?: JobExecutionFence,
   ): Promise<void> {
     await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
       const [batch] = await transaction
         .select({ id: generationBatches.id })
         .from(generationBatches)
@@ -735,6 +744,7 @@ export class DocumentRepository {
     },
     actor: DocumentActor,
     queuedBatchId?: string,
+    fence?: JobExecutionFence,
   ) {
     if (input.comments.length === 0) {
       throw new CommentImportValidationError("没有填写 New Comments。");
@@ -744,6 +754,7 @@ export class DocumentRepository {
       throw new CommentImportValidationError("工作簿包含多个导出批次。");
     }
     return this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
       const [duplicate] = await transaction
         .select({
           id: commentImportBatches.id,
@@ -981,18 +992,26 @@ export class DocumentRepository {
     return record ?? null;
   }
 
-  async markCommentImportProcessing(id: string): Promise<void> {
-    const [record] = await this.database
-      .update(commentImportBatches)
-      .set({ failureMessage: null, state: "processing" })
-      .where(
-        and(
-          eq(commentImportBatches.id, id),
-          inArray(commentImportBatches.state, ["queued", "processing"]),
-        ),
-      )
-      .returning({ id: commentImportBatches.id });
-    if (!record) throw new CommentImportValidationError("批注导入任务不可用。");
+  async markCommentImportProcessing(
+    id: string,
+    fence?: JobExecutionFence,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
+      const [record] = await transaction
+        .update(commentImportBatches)
+        .set({ failureMessage: null, state: "processing" })
+        .where(
+          and(
+            eq(commentImportBatches.id, id),
+            inArray(commentImportBatches.state, ["queued", "processing"]),
+          ),
+        )
+        .returning({ id: commentImportBatches.id });
+      if (!record) {
+        throw new CommentImportValidationError("批注导入任务不可用。");
+      }
+    });
   }
 
   async markCommentImportFailed(id: string, message: string): Promise<void> {

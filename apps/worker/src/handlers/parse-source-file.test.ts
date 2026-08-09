@@ -11,12 +11,24 @@ import type { ParserRegistry } from "@po-flow/po-parsers";
 import { describe, expect, it, vi } from "vitest";
 
 import { ParseSourceFileHandler } from "./parse-source-file.js";
+import type { JobExecutionContext } from "../queue/worker.js";
 
 const sourceFileId = "70000000-0000-4000-8000-000000000001";
 const job = {
   id: "80000000-0000-4000-8000-000000000001",
   payload: { sourceFileId },
 } as unknown as ClaimedJob;
+const executionContext: JobExecutionContext = {
+  fence: {
+    executionToken: "80000000-0000-4000-8000-000000000099",
+    jobId: job.id,
+    workerId: "test-worker",
+  },
+  signal: new AbortController().signal,
+  throwIfCancelled() {
+    this.signal.throwIfAborted();
+  },
+};
 
 describe("ParseSourceFileHandler", () => {
   it("validates and persists extracted style image metadata for review", async () => {
@@ -88,11 +100,13 @@ describe("ParseSourceFileHandler", () => {
       translations as unknown as TranslationRepository,
     );
 
-    await expect(handler.execute(job)).resolves.toMatchObject({
-      sourceFileId,
-      state: "review",
-      styleImageCount: 1,
-    });
+    await expect(handler.execute(job, executionContext)).resolves.toMatchObject(
+      {
+        sourceFileId,
+        state: "review",
+        styleImageCount: 1,
+      },
+    );
     expect(storage.storeStyleImage).toHaveBeenCalledTimes(1);
     expect(storedInputs[0]).toMatchObject({
       declaredMediaType: "image/png",
@@ -116,6 +130,7 @@ describe("ParseSourceFileHandler", () => {
           ],
         }),
       }),
+      executionContext.fence,
     );
   });
 
@@ -172,10 +187,12 @@ describe("ParseSourceFileHandler", () => {
       translations as unknown as TranslationRepository,
     );
 
-    await expect(handler.execute(job)).resolves.toMatchObject({
-      state: "review",
-      styleImageCount: 0,
-    });
+    await expect(handler.execute(job, executionContext)).resolves.toMatchObject(
+      {
+        state: "review",
+        styleImageCount: 0,
+      },
+    );
     expect(imports.markReview).toHaveBeenCalledWith(
       sourceFileId,
       expect.objectContaining({
@@ -189,6 +206,7 @@ describe("ParseSourceFileHandler", () => {
           styleImages: [],
         }),
       }),
+      executionContext.fence,
     );
   });
 
@@ -265,10 +283,12 @@ describe("ParseSourceFileHandler", () => {
       customerMasterData as unknown as CustomerMasterDataRepository,
     );
 
-    await expect(handler.execute(job)).resolves.toMatchObject({
-      candidateCount: 1,
-      state: "review",
-    });
+    await expect(handler.execute(job, executionContext)).resolves.toMatchObject(
+      {
+        candidateCount: 1,
+        state: "review",
+      },
+    );
     expect(customerMasterData.recordCandidate).toHaveBeenCalledWith(
       expect.objectContaining({
         customerCode: "WALLIS",
@@ -284,6 +304,7 @@ describe("ParseSourceFileHandler", () => {
           masterDataCandidates: [candidate],
         }),
       }),
+      executionContext.fence,
     );
   });
 
@@ -340,10 +361,12 @@ describe("ParseSourceFileHandler", () => {
       customerMasterData as unknown as CustomerMasterDataRepository,
     );
 
-    await expect(handler.execute(job)).resolves.toMatchObject({
-      candidateCount: 0,
-      state: "review",
-    });
+    await expect(handler.execute(job, executionContext)).resolves.toMatchObject(
+      {
+        candidateCount: 0,
+        state: "review",
+      },
+    );
     expect(imports.markReview).toHaveBeenCalledTimes(1);
     expect(imports.markReview).toHaveBeenLastCalledWith(
       sourceFileId,
@@ -356,6 +379,7 @@ describe("ParseSourceFileHandler", () => {
           ],
         }),
       }),
+      executionContext.fence,
     );
   });
 });

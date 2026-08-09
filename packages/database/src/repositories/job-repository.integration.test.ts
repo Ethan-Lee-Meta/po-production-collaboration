@@ -81,6 +81,7 @@ describeWithDatabase("JobRepository", () => {
       lockedBy: "worker-b",
       state: "processing",
     });
+    expect(reclaimed?.executionToken).toEqual(expect.any(String));
   });
 
   it("retries with a delay and dead-letters an exhausted job", async () => {
@@ -109,6 +110,7 @@ describeWithDatabase("JobRepository", () => {
       repository.fail({
         id: inserted.id,
         workerId: "worker-a",
+        executionToken: first?.executionToken ?? "",
         error: "temporary failure",
         retryDelayMs: 5_000,
         now,
@@ -134,6 +136,7 @@ describeWithDatabase("JobRepository", () => {
       repository.fail({
         id: inserted.id,
         workerId: "worker-b",
+        executionToken: second?.executionToken ?? "",
         error: "permanent failure",
         retryDelayMs: 5_000,
         now: new Date(now.getTime() + 5_001),
@@ -155,7 +158,7 @@ describeWithDatabase("JobRepository", () => {
     if (!inserted) {
       throw new Error("Expected a job");
     }
-    await repository.claimNext({
+    const claimed = await repository.claimNext({
       workerId: "worker-a",
       types: ["parse_source_file"],
       leaseSeconds: 30,
@@ -165,8 +168,52 @@ describeWithDatabase("JobRepository", () => {
       repository.complete({
         id: inserted.id,
         workerId: "worker-b",
+        executionToken: claimed?.executionToken ?? "",
         result: {},
       }),
     ).rejects.toBeInstanceOf(JobLeaseLostError);
+  });
+
+  it("rejects a stale execution token after another worker reclaims the job", async () => {
+    const now = new Date("2026-08-01T10:00:00.000Z");
+    await connection.db.insert(jobs).values({
+      availableAt: now,
+      payload: { sourceFileId: "one" },
+      type: "parse_source_file",
+    });
+    const first = await repository.claimNext({
+      leaseSeconds: 5,
+      now,
+      types: ["parse_source_file"],
+      workerId: "worker-a",
+    });
+    const second = await repository.claimNext({
+      leaseSeconds: 30,
+      now: new Date(now.getTime() + 5_001),
+      types: ["parse_source_file"],
+      workerId: "worker-b",
+    });
+    if (!first || !second) throw new Error("Expected both claims");
+    expect(second.id).toBe(first.id);
+    expect(second.executionToken).not.toBe(first.executionToken);
+
+    await expect(
+      repository.complete({
+        executionToken: first.executionToken,
+        id: first.id,
+        now: new Date(now.getTime() + 5_002),
+        result: {},
+        workerId: "worker-a",
+      }),
+    ).rejects.toBeInstanceOf(JobLeaseLostError);
+    await expect(
+      repository.complete({
+        executionToken: second.executionToken,
+        id: second.id,
+        now: new Date(now.getTime() + 5_002),
+        result: {},
+        workerId: "worker-b",
+      }),
+    ).resolves.toBeUndefined();
   });
 });

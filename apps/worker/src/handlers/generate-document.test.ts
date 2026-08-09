@@ -1,7 +1,8 @@
-import type {
-  ClaimedJob,
-  DocumentRepository,
-  StyleImageRepository,
+import {
+  type ClaimedJob,
+  type DocumentRepository,
+  JobLeaseLostError,
+  type StyleImageRepository,
 } from "@po-flow/database";
 import type { DocumentPurchaseOrderSnapshot } from "@po-flow/document-engine";
 import type { SourceFileStorage } from "@po-flow/file-storage";
@@ -12,12 +13,24 @@ import {
   attachCurrentStyleImages,
   GenerateDocumentHandler,
 } from "./generate-document.js";
+import type { JobExecutionContext } from "../queue/worker.js";
 
 const batchId = "60000000-0000-4000-8000-000000000001";
 const job = {
   id: "80000000-0000-4000-8000-000000000001",
   payload: { generationBatchId: batchId },
 } as unknown as ClaimedJob;
+const executionContext: JobExecutionContext = {
+  fence: {
+    executionToken: "80000000-0000-4000-8000-000000000099",
+    jobId: job.id,
+    workerId: "test-worker",
+  },
+  signal: new AbortController().signal,
+  throwIfCancelled() {
+    this.signal.throwIfAborted();
+  },
+};
 
 const onePixelPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -90,11 +103,13 @@ describe("GenerateDocumentHandler", () => {
       styleImages as unknown as StyleImageRepository,
     );
 
-    await expect(handler.execute(job)).resolves.toMatchObject({
-      fileId: "file-1",
-      purchaseOrderCount: 1,
-      sourceFileCount: 1,
-    });
+    await expect(handler.execute(job, executionContext)).resolves.toMatchObject(
+      {
+        fileId: "file-1",
+        purchaseOrderCount: 1,
+        sourceFileCount: 1,
+      },
+    );
     expect(Buffer.concat(generatedBuffers).subarray(0, 2).toString()).toBe(
       "PK",
     );
@@ -104,6 +119,7 @@ describe("GenerateDocumentHandler", () => {
         customerId: null,
         mediaType: "application/zip",
       }),
+      executionContext.fence,
     );
     expect(
       styleImages.findCurrentFilesForPurchaseOrders,
@@ -164,5 +180,60 @@ describe("GenerateDocumentHandler", () => {
     expect(attached[0]).not.toHaveProperty("storageKey");
     expect(attached[0]?.styleImage).not.toHaveProperty("storageKey");
     expect(attached[1]?.styleImage).toBeUndefined();
+  });
+
+  it("deletes a generated artifact when the fenced completion loses its lease", async () => {
+    const documents = {
+      findById: vi.fn().mockResolvedValue({ id: batchId, state: "queued" }),
+      loadGeneration: vi.fn().mockResolvedValue({
+        dataCutoffAt: new Date("2026-08-02T04:00:00.000Z"),
+        purchaseOrders: [],
+        sourceFiles: [
+          {
+            createdAt: "2026-08-02T01:00:00.000Z",
+            customerCode: "WALLIS",
+            customerId: "customer-1",
+            customerName: "Wallis",
+            id: "source-1",
+            mappings: [],
+            mediaType: "application/pdf",
+            originalName: "wallis.pdf",
+            sha256: "a".repeat(64),
+            sizeBytes: 18,
+            storageKey: "source-files/aa/source.pdf",
+          },
+        ],
+        templateKey: "source-archive-v1",
+      }),
+      markCompleted: vi.fn().mockRejectedValue(new JobLeaseLostError()),
+      markProcessing: vi.fn().mockResolvedValue(undefined),
+    };
+    const stored = {
+      sha256: "c".repeat(64),
+      sizeBytes: 100,
+      storageKey: `generated-files/${batchId}/stale.zip`,
+    };
+    const storage = {
+      delete: vi.fn().mockResolvedValue(undefined),
+      open: vi.fn(() => Readable.from(Buffer.from("%PDF-1.7\nsource"))),
+      storeGeneratedStream: vi.fn(async (input: { stream: Readable }) => {
+        for await (const _chunk of input.stream) {
+          // Drain the archive so its completion promise settles.
+        }
+        return stored;
+      }),
+    };
+    const handler = new GenerateDocumentHandler(
+      documents as unknown as DocumentRepository,
+      storage as unknown as SourceFileStorage,
+      {
+        findCurrentFilesForPurchaseOrders: vi.fn().mockResolvedValue([]),
+      } as unknown as StyleImageRepository,
+    );
+
+    await expect(handler.execute(job, executionContext)).rejects.toBeInstanceOf(
+      JobLeaseLostError,
+    );
+    expect(storage.delete).toHaveBeenCalledWith(stored.storageKey);
   });
 });

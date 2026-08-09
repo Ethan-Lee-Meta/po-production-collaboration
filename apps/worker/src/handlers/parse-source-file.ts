@@ -11,7 +11,7 @@ import { immediateMutualExclusion } from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import type { ParserRegistry } from "@po-flow/po-parsers";
 
-import type { JobHandler } from "../queue/worker.js";
+import type { JobExecutionContext, JobHandler } from "../queue/worker.js";
 
 const MAX_STYLE_IMAGE_BYTES = 8 * 1_024 * 1_024;
 
@@ -33,35 +33,61 @@ export class ParseSourceFileHandler implements JobHandler {
     private readonly styleImageMutationLock: AsyncMutualExclusion = immediateMutualExclusion,
   ) {}
 
-  async execute(job: ClaimedJob): Promise<Record<string, unknown>> {
+  async execute(
+    job: ClaimedJob,
+    context: JobExecutionContext,
+  ): Promise<Record<string, unknown>> {
+    context.throwIfCancelled();
     const id = sourceFileId(job);
     const sourceFile = await this.imports.findById(id);
     if (!sourceFile) {
       throw new Error("Source file no longer exists");
     }
-    await this.imports.markProcessing(id);
+    await this.imports.markProcessing(id, context.fence);
+    context.throwIfCancelled();
     const result = await this.parsers.parse({
       id,
       originalName: sourceFile.originalName,
       mediaType: sourceFile.mediaType,
       sizeBytes: sourceFile.sizeBytes,
       submittedAt: sourceFile.createdAt,
+      signal: context.signal,
       open: () => this.storage.open(sourceFile.storageKey),
     });
+    context.throwIfCancelled();
     const drafts = await this.translations.translateDrafts(result.drafts);
+    context.throwIfCancelled();
     const masterDataCandidates = result.masterDataCandidates ?? [];
+    const newlyStoredStyleImageKeys: string[] = [];
+    const assertActive = async () => {
+      try {
+        context.throwIfCancelled();
+      } catch (error) {
+        await Promise.all(
+          newlyStoredStyleImageKeys.map((storageKey) =>
+            this.storage.delete(storageKey),
+          ),
+        );
+        throw error;
+      }
+    };
     const { issues, styleImages } =
       await this.styleImageMutationLock.runExclusive(async () => {
         const styleImages: Array<Record<string, unknown>> = [];
         const issues = [...result.issues];
         for (const image of result.styleImages) {
           try {
+            await assertActive();
             const stored = await this.storage.storeStyleImage({
               stream: Readable.from(image.data),
               originalName: image.originalName,
               declaredMediaType: image.mediaType,
               maxBytes: MAX_STYLE_IMAGE_BYTES,
             });
+            if (stored.created) {
+              newlyStoredStyleImageKeys.push(stored.storageKey);
+            }
+            await assertActive();
             styleImages.push({
               candidateKey: image.candidateKey,
               ...(image.draftKey ? { draftKey: image.draftKey } : {}),
@@ -73,7 +99,8 @@ export class ParseSourceFileHandler implements JobHandler {
               sizeBytes: stored.sizeBytes,
               storageKey: stored.storageKey,
             });
-          } catch {
+          } catch (error) {
+            if (context.signal.aborted) throw error;
             const affectedDrafts =
               image.eligibleDraftKeys.length > 0
                 ? image.eligibleDraftKeys
@@ -108,6 +135,7 @@ export class ParseSourceFileHandler implements JobHandler {
     if (this.customerMasterData && masterDataCandidates.length > 0) {
       for (const candidate of masterDataCandidates) {
         try {
+          await assertActive();
           const match = await this.imports.resolveCustomerReferences(
             candidate.customerReferences,
           );
@@ -129,7 +157,8 @@ export class ParseSourceFileHandler implements JobHandler {
             sourceOriginalName: sourceFile.originalName,
           });
           candidateCount += 1;
-        } catch {
+        } catch (error) {
+          if (context.signal.aborted) throw error;
           issues.push({
             code: "CUSTOMER_MASTER_CANDIDATE_STORE_FAILED",
             fieldKey: "customerMasterData",
@@ -147,25 +176,40 @@ export class ParseSourceFileHandler implements JobHandler {
           .filter((value): value is string => Boolean(value)),
       ),
     ];
-    await this.imports.markReview(id, {
-      customerCode: customerCodes.length === 1 ? customerCodes[0] : undefined,
-      customerReferences: [
-        ...customerCodes,
-        ...masterDataCandidates.flatMap(
-          (candidate) => candidate.customerReferences,
+    try {
+      await assertActive();
+      await this.imports.markReview(
+        id,
+        {
+          customerCode:
+            customerCodes.length === 1 ? customerCodes[0] : undefined,
+          customerReferences: [
+            ...customerCodes,
+            ...masterDataCandidates.flatMap(
+              (candidate) => candidate.customerReferences,
+            ),
+          ],
+          metadata: {
+            detection: result.detection,
+            drafts,
+            fields: result.fields,
+            issues,
+            masterDataCandidates,
+            styleImages,
+          },
+          parserKey: result.parserKey,
+          parserVersion: result.parserVersion,
+        },
+        context.fence,
+      );
+    } catch (error) {
+      await Promise.all(
+        newlyStoredStyleImageKeys.map((storageKey) =>
+          this.storage.delete(storageKey),
         ),
-      ],
-      metadata: {
-        detection: result.detection,
-        drafts,
-        fields: result.fields,
-        issues,
-        masterDataCandidates,
-        styleImages,
-      },
-      parserKey: result.parserKey,
-      parserVersion: result.parserVersion,
-    });
+      );
+      throw error;
+    }
     return {
       candidateCount,
       issueCount: issues.length,

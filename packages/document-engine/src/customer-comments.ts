@@ -27,6 +27,7 @@ function headerColumns(sheet: ExcelJS.Worksheet): Map<string, number> | null {
 function readSheetComments(
   sheet: ExcelJS.Worksheet,
   headerByName: ReadonlyMap<string, number>,
+  signal?: AbortSignal,
 ): ImportedCustomerComment[] {
   if (sheet.actualRowCount > MAX_COMMENT_IMPORT_ROWS) {
     throw new Error(`工作表超过 ${MAX_COMMENT_IMPORT_ROWS} 行限制。`);
@@ -34,6 +35,7 @@ function readSheetComments(
   const comments: ImportedCustomerComment[] = [];
   let visitedCells = 0;
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
+    signal?.throwIfAborted();
     const row = sheet.getRow(rowNumber);
     visitedCells += row.actualCellCount;
     if (visitedCells > MAX_COMMENT_IMPORT_CELLS) {
@@ -60,10 +62,13 @@ function readSheetComments(
 
 export async function parseCustomerCommentsWorkbook(
   buffer: Buffer,
+  signal?: AbortSignal,
 ): Promise<readonly ImportedCustomerComment[]> {
+  signal?.throwIfAborted();
   inspectOoxmlBuffer(buffer);
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Uint8Array.from(buffer).buffer);
+  signal?.throwIfAborted();
   if (workbook.worksheets.length > MAX_COMMENT_IMPORT_SHEETS) {
     throw new Error(`工作簿超过 ${MAX_COMMENT_IMPORT_SHEETS} 个标签页限制。`);
   }
@@ -83,7 +88,7 @@ export async function parseCustomerCommentsWorkbook(
     const columns = headerColumns(sheet);
     if (!columns) continue;
     matchingSheetCount += 1;
-    for (const comment of readSheetComments(sheet, columns)) {
+    for (const comment of readSheetComments(sheet, columns, signal)) {
       const key = [
         comment.batchId,
         comment.customerId,
