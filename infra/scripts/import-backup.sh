@@ -53,15 +53,10 @@ fi
   po_fail "an isolated non-production PostgreSQL container is required"
 docker inspect "$target_postgres" >/dev/null 2>&1 || po_fail "import PostgreSQL container is unavailable"
 
-if [[ -e "$target_root" ]]; then
-  [[ -d "$target_root" && ! -L "$target_root" ]] || po_fail "import target is not a real directory"
-  [[ -z "$(find "$target_root" -mindepth 1 -maxdepth 1 -print -quit)" ]] || po_fail "import target directory is not empty"
-else
+po_assert_empty_import_target "$target_root" "$target_postgres"
+if [[ ! -e "$target_root" ]]; then
   install -d -o root -g root -m 0700 "$target_root"
 fi
-database_tables=$(docker exec "$target_postgres" psql -U po_flow -d po_flow -Atc \
-  "select count(*) from information_schema.tables where table_schema not in ('information_schema','pg_catalog') and table_type = 'BASE TABLE';")
-[[ "$database_tables" == "0" ]] || po_fail "import database target is not empty"
 
 PO_FLOW_CONTROL_ROOT="$target_root/control"
 PO_FLOW_BACKUP_ROOT="$target_root/backup-staging"

@@ -28,6 +28,7 @@
     "security:audit": "node scripts/security-audit.mjs --prod",
     "security:audit:all": "node scripts/security-audit.mjs",
     "test:e2e": "playwright test",
+    "test:recovery": "bash infra/scripts/ci-recovery-evidence.sh",
     "test": "pnpm test:local && pnpm -r --workspace-concurrency=1 --if-present test",
     "test:operations": "node --test scripts/production-operations.test.mjs",
     "test:local": "node --test scripts/*.test.mjs",

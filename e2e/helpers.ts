@@ -3,10 +3,16 @@ import { expect, type Page } from "@playwright/test";
 export const adminPassword =
   process.env.E2E_ADMIN_PASSWORD ?? "E2e-Admin-Password-2026!";
 
+let loginSequence = 10;
+
 export async function login(
   page: Page,
   options: { remember?: boolean; password?: string; username?: string } = {},
 ) {
+  loginSequence += 1;
+  await page.setExtraHTTPHeaders({
+    "x-forwarded-for": `203.0.113.${loginSequence}`,
+  });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "进入工作台" })).toBeVisible();
   await page.getByLabel("账号").fill(options.username ?? "admin");

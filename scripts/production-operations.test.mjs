@@ -66,18 +66,40 @@ test("portable export is age-encrypted without a plaintext archive", async () =>
 });
 
 test("portable import refuses in-place production restore and requires an empty target", async () => {
-  const importScript = await readFile(
-    `${repositoryRoot}/infra/scripts/import-backup.sh`,
-    "utf8",
-  );
+  const [importScript, operationLibrary] = await Promise.all([
+    readFile(`${repositoryRoot}/infra/scripts/import-backup.sh`, "utf8"),
+    readFile(library, "utf8"),
+  ]);
   assert.match(importScript, /--confirm-empty/);
-  assert.match(importScript, /import database target is not empty/);
-  assert.match(importScript, /import target directory is not empty/);
+  assert.match(operationLibrary, /import database target is not empty/);
+  assert.match(operationLibrary, /import target directory is not empty/);
   assert.match(importScript, /target_postgres.*!=.*production_postgres/);
   assert.match(importScript, /age --decrypt --identity/);
   assert.match(importScript, /sanitize-restored-runtime\.js --backup-id/);
   assert.match(importScript, /po_create_maintenance_marker/);
   assert.match(importScript, /po_remove_maintenance_marker/);
+  assert.match(importScript, /po_assert_empty_import_target/);
+});
+
+test("recovery evidence injects every backup corruption and portability failure", async () => {
+  const evidence = await readFile(
+    `${repositoryRoot}/infra/scripts/ci-recovery-evidence.sh`,
+    "utf8",
+  );
+  for (const marker of [
+    "tampered checksum fixture was accepted",
+    "corrupt PostgreSQL dump fixture was accepted",
+    "missing referenced storage fixture was accepted",
+    "mismatched environment identity fixture was accepted",
+    "nonempty import directory fixture was accepted",
+    "nonempty import database fixture was accepted",
+    "wrong age identity fixture decrypted the portable backup",
+    "stale restore receipt fixture was accepted",
+    "restored target retained excluded runtime rows",
+    "restored durable row counts differ from the source",
+  ]) {
+    assert.match(evidence, new RegExp(marker));
+  }
 });
 
 test("deployment gates run in fail-closed order", async () => {

@@ -143,6 +143,21 @@ po_resolve_backup_directory() {
   printf '%s\n' "$resolved"
 }
 
+po_assert_empty_import_target() {
+  local target_root=$1
+  local target_postgres=$2
+  local database_tables
+
+  if [[ -e "$target_root" ]]; then
+    [[ -d "$target_root" && ! -L "$target_root" ]] || po_fail "import target is not a real directory"
+    [[ -z "$(find "$target_root" -mindepth 1 -maxdepth 1 -print -quit)" ]] || \
+      po_fail "import target directory is not empty"
+  fi
+  database_tables=$(docker exec "$target_postgres" psql -U po_flow -d po_flow -Atc \
+    "select count(*) from information_schema.tables where table_schema not in ('information_schema','pg_catalog') and table_type = 'BASE TABLE';")
+  [[ "$database_tables" == "0" ]] || po_fail "import database target is not empty"
+}
+
 po_run_backup_cli() {
   local image=$1
   local backup_directory=$2
