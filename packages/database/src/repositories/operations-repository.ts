@@ -449,6 +449,48 @@ export class OperationsRepository {
     });
   }
 
+  async recordProductionOperationEvent(input: {
+    environment: string;
+    instanceId: string;
+    operation: "deploy" | "rollback";
+    operationId: string;
+    operator: string;
+    reason: string;
+    release: string;
+  }): Promise<void> {
+    assertIdentityInput(input);
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+        input.operationId,
+      ) ||
+      !/^[0-9a-f]{7,40}$/.test(input.release)
+    ) {
+      throw new RangeError("Production operation identity is invalid.");
+    }
+    if (input.operator.trim().length < 3 || input.operator.length > 120) {
+      throw new RangeError("Production operation operator is invalid.");
+    }
+    if (input.reason.trim().length < 12 || input.reason.length > 500) {
+      throw new RangeError("Production operation reason is invalid.");
+    }
+    await this.database.insert(auditEvents).values({
+      action:
+        input.operation === "deploy"
+          ? "system.production_deployed"
+          : "system.production_rolled_back",
+      entityId: input.operationId,
+      entityType: "system_operation",
+      newValue: {
+        environment: input.environment,
+        operator: input.operator.trim(),
+        release: input.release,
+        status: "succeeded",
+      },
+      reason: input.reason.trim(),
+      sourceClient: "ops",
+    });
+  }
+
   async sanitizeRestoredRuntime(input: {
     now?: Date;
     operator: string;

@@ -3,8 +3,8 @@ import path from "node:path";
 
 import {
   createDatabase,
+  inspectMigrationState,
   OperationsRepository,
-  verifyMigrationState,
 } from "@po-flow/database";
 import {
   backupManifestSchema,
@@ -72,7 +72,14 @@ const config = loadConfig(process.env);
 const connection = createDatabase(config.databaseUrl, 1);
 
 try {
-  const migration = await verifyMigrationState(connection.db);
+  const migration = await inspectMigrationState(connection.db);
+  if (
+    migration.status === "empty" ||
+    migration.status === "unknown" ||
+    !migration.currentTag
+  ) {
+    throw new Error("Database migration history is unavailable or unknown.");
+  }
   const identity = await readEnvironmentIdentity(config.storageRoot);
   const repository = new OperationsRepository(connection.db);
   await repository.verifyEnvironmentIdentity({

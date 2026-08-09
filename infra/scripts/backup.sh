@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-release_directory=$(readlink -f /srv/po-flow/current)
+release_directory=${PO_FLOW_RELEASE_DIRECTORY:-$(readlink -f /srv/po-flow/current)}
+release_directory=$(readlink -f "$release_directory")
 source "$release_directory/infra/scripts/lib/production-operations.sh"
 
 PO_FLOW_BACKUP_ROOT=${PO_FLOW_BACKUP_ROOT:-/srv/po-flow/backups}
@@ -19,21 +20,24 @@ release_sha=${release_sha,,}
 for command in docker flock sha256sum tar curl readlink openssl; do po_require_command "$command"; done
 [[ "$release_sha" =~ ^[0-9a-f]{7,40}$ ]] || po_fail "release revision is invalid"
 po_initialize_directories
-po_acquire_lock
+if [[ "${PO_FLOW_LOCK_HELD:-0}" != "1" ]]; then po_acquire_lock; fi
 
 operation_id=$(po_new_uuid)
+maintenance_operation_id=${PO_FLOW_MAINTENANCE_OPERATION_ID:-$operation_id}
 instance_id=$(po_read_instance_id)
 started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 timestamp=$(date -u +%Y%m%dT%H%M%SZ)
 backup_id="$timestamp-$(openssl rand -hex 4)"
 temporary_directory="$PO_FLOW_BACKUP_ROOT/.$backup_id.tmp"
 destination="$PO_FLOW_BACKUP_ROOT/$backup_id"
-APP_IMAGE=$(docker inspect po-flow-api-1 --format '{{.Config.Image}}')
+APP_IMAGE=${APP_IMAGE:-$(docker inspect po-flow-api-1 --format '{{.Config.Image}}')}
 export APP_IMAGE RELEASE_SHA="$release_sha"
 
 cleanup() {
   local status=$?
-  po_remove_maintenance_marker "$operation_id" >/dev/null 2>&1 || true
+  if [[ -z "${PO_FLOW_MAINTENANCE_OPERATION_ID:-}" ]]; then
+    po_remove_maintenance_marker "$maintenance_operation_id" >/dev/null 2>&1 || true
+  fi
   if [[ -d "$temporary_directory" ]]; then
     rm -rf -- "$temporary_directory"
   fi
@@ -43,8 +47,10 @@ trap cleanup EXIT
 
 [[ ! -e "$destination" && ! -e "$temporary_directory" ]] || po_fail "backup ID already exists"
 install -d -o root -g root -m 0700 "$temporary_directory"
-po_create_maintenance_marker "$operation_id" "$instance_id" "$operator" "$reason" "$release_sha" "$started_at"
-po_wait_for_drain "$operation_id"
+if [[ -z "${PO_FLOW_MAINTENANCE_OPERATION_ID:-}" ]]; then
+  po_create_maintenance_marker "$maintenance_operation_id" "$instance_id" "$operator" "$reason" "$release_sha" "$started_at"
+fi
+po_wait_for_drain "$maintenance_operation_id"
 
 docker exec "$PO_FLOW_POSTGRES_CONTAINER" pg_dump \
   --format=custom --no-owner --username=po_flow --dbname=po_flow \
@@ -56,7 +62,8 @@ docker exec "$PO_FLOW_POSTGRES_CONTAINER" pg_dump \
   >"$temporary_directory/database.dump"
 tar --create --gzip --file "$temporary_directory/storage.tar.gz" -C "$(dirname "$PO_FLOW_STORAGE_ROOT")" "$(basename "$PO_FLOW_STORAGE_ROOT")"
 
-docker compose --env-file "$environment_file" -f "$compose_file" exec -T api \
+docker compose --env-file "$environment_file" -f "$compose_file" \
+  run --rm --no-deps -T api \
   node dist/cli/describe-backup.js \
   --backup-id "$backup_id" --created-at "$started_at" --release "$release_sha" \
   >"$temporary_directory/manifest.json"
@@ -71,7 +78,9 @@ po_run_backup_cli "$APP_IMAGE" "$temporary_directory" report \
 bash "$release_directory/infra/scripts/verify-backup.sh" "$temporary_directory"
 mv "$temporary_directory" "$destination"
 verified_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-po_remove_maintenance_marker "$operation_id"
+if [[ -z "${PO_FLOW_MAINTENANCE_OPERATION_ID:-}" ]]; then
+  po_remove_maintenance_marker "$maintenance_operation_id"
+fi
 po_record_control_operation "$APP_IMAGE" "$destination" record \
   --manifest /backup/manifest.json --report /backup/gate-report.json \
   --operation-id "$operation_id" --verified-at "$verified_at"

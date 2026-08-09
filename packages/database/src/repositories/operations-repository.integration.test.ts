@@ -119,6 +119,39 @@ describeWithDatabase("OperationsRepository", () => {
     ]);
   });
 
+  it("records a durable production deployment or rollback audit event", async () => {
+    const instanceId = "90000000-0000-4000-8000-000000000010";
+    await repository.createEnvironmentIdentity({
+      adopted: false,
+      environment: "production",
+      instanceId,
+    });
+
+    await repository.recordProductionOperationEvent({
+      environment: "production",
+      instanceId,
+      operation: "deploy",
+      operationId: "80000000-0000-4000-8000-000000000001",
+      operator: "release-operator",
+      reason: "Verified gated production deployment",
+      release: "8011fc9772e23bd03b5df533735de61efed80d29",
+    });
+
+    expect(await connection.db.select().from(auditEvents)).toEqual([
+      expect.objectContaining({
+        action: "system.production_deployed",
+        entityId: "80000000-0000-4000-8000-000000000001",
+        newValue: {
+          environment: "production",
+          operator: "release-operator",
+          release: "8011fc9772e23bd03b5df533735de61efed80d29",
+          status: "succeeded",
+        },
+        sourceClient: "ops",
+      }),
+    ]);
+  });
+
   it("tracks seed-owned and administrator-owned reference fields", async () => {
     const user = requiredRow(
       await connection.db

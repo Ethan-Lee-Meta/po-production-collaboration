@@ -9,7 +9,9 @@ import {
   gateReportSchema,
   readBackupCatalog,
   readBackupManifest,
+  readGateReport,
   readMaintenanceStateIfPresent,
+  readRestoreReceipt,
   writeBackupCatalog,
   writeGateReport,
   writeRestoreReceipt,
@@ -64,9 +66,105 @@ async function maintenanceSummary(controlRoot: string) {
 const command = process.argv[2];
 const manifestPath = path.resolve(argument("--manifest"));
 const manifest = await readBackupManifest(manifestPath);
-const operationId = argument("--operation-id");
+const operationId =
+  command === "verify-receipt" || command === "refresh-maintenance"
+    ? ""
+    : argument("--operation-id");
 
-if (command === "report") {
+if (command === "refresh-maintenance") {
+  const controlRoot = path.resolve(argument("--control-root"));
+  const catalog = await existingCatalog(controlRoot, manifest.environment);
+  await writeBackupCatalog(controlRoot, {
+    ...catalog,
+    maintenance: await maintenanceSummary(controlRoot),
+    updatedAt: new Date().toISOString(),
+  });
+  process.stdout.write(
+    `${JSON.stringify({ backupId: manifest.backupId, status: "refreshed" })}\n`,
+  );
+} else if (command === "record-deployment") {
+  const controlRoot = path.resolve(argument("--control-root"));
+  const operation = argument("--operation");
+  const targetRelease = argument("--target-release").toLowerCase();
+  const schemaHeadIndex = process.argv.indexOf("--schema-head");
+  const schemaHead =
+    schemaHeadIndex >= 0
+      ? process.argv[schemaHeadIndex + 1]
+      : manifest.schemaHead;
+  if (operation !== "deploy" && operation !== "rollback") {
+    throw new Error("Deployment operation must be deploy or rollback.");
+  }
+  const completedAt = new Date().toISOString();
+  const report = finalizeGateReport({
+    backupId: manifest.backupId,
+    checks: [
+      {
+        key: "preflight",
+        message: "Release compatibility passed.",
+        status: "passed",
+      },
+      {
+        key: "backup",
+        message: "Backup and restore receipt passed.",
+        status: "passed",
+      },
+      {
+        key: "health",
+        message: "Release health verification passed.",
+        status: "passed",
+      },
+    ],
+    completedAt,
+    environment: manifest.environment,
+    instanceId: manifest.instanceId,
+    operation,
+    operationId,
+    release: {
+      current: manifest.release,
+      schemaHead: schemaHead ?? null,
+      target: targetRelease,
+    },
+    startedAt: argument("--started-at"),
+    status: "succeeded",
+    version: 1,
+  });
+  const catalog = await existingCatalog(controlRoot, manifest.environment);
+  await writeGateReport(controlRoot, report);
+  await writeBackupCatalog(controlRoot, {
+    ...catalog,
+    lastGate: {
+      completedAt,
+      operation,
+      operationId,
+      status: "succeeded",
+    },
+    maintenance: await maintenanceSummary(controlRoot),
+    updatedAt: completedAt,
+  });
+  process.stdout.write(`${JSON.stringify(report)}\n`);
+} else if (command === "verify-receipt") {
+  const controlRoot = path.resolve(argument("--control-root"));
+  const receipt = await readRestoreReceipt(controlRoot, manifest.backupId);
+  const rehearsalReport = await readGateReport(
+    controlRoot,
+    receipt.operationId,
+  );
+  if (
+    receipt.environment !== manifest.environment ||
+    receipt.instanceId !== manifest.instanceId ||
+    receipt.schemaHead !== manifest.schemaHead ||
+    receipt.manifestHash !== (await backupManifestHash(manifestPath)) ||
+    rehearsalReport.operation !== "restore-rehearsal" ||
+    rehearsalReport.backupId !== manifest.backupId ||
+    rehearsalReport.reportHash !== receipt.reportHash ||
+    Date.parse(receipt.expiresAt) <= Date.now()
+  ) {
+    throw new Error("Restore rehearsal receipt is stale or mismatched.");
+  }
+  process.stdout.write(
+    `${JSON.stringify({ backupId: manifest.backupId, expiresAt: receipt.expiresAt, status: "verified" })}\n`,
+  );
+} else if (command === "report") {
   const report = finalizeGateReport({
     backupId: manifest.backupId,
     checks: [
@@ -213,6 +311,7 @@ if (command === "report") {
     expiresAt,
     instanceId: manifest.instanceId,
     manifestHash: await backupManifestHash(manifestPath),
+    operationId,
     reportHash,
     schemaHead: manifest.schemaHead,
     status: "passed" as const,
@@ -244,6 +343,6 @@ if (command === "report") {
   process.stdout.write(`${JSON.stringify(receipt)}\n`);
 } else {
   throw new Error(
-    "Expected report, verify, record, or record-rehearsal command.",
+    "Expected report, verify, verify-receipt, refresh-maintenance, record, record-deployment, or record-rehearsal command.",
   );
 }

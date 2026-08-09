@@ -10,6 +10,7 @@ export const restoreReceiptSchema = z
     expiresAt: z.iso.datetime({ offset: true }),
     instanceId: z.uuid(),
     manifestHash: z.string().regex(/^[0-9a-f]{64}$/),
+    operationId: z.uuid(),
     reportHash: z.string().regex(/^[0-9a-f]{64}$/),
     schemaHead: z.string().regex(/^\d{4}_[a-z0-9_]+$/),
     status: z.literal("passed"),

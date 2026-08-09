@@ -9,6 +9,8 @@
     "backup:operation": "NODE_OPTIONS=--conditions=development tsx src/cli/backup-operation.ts",
     "backup:restore-verify": "NODE_OPTIONS=--conditions=development tsx src/cli/verify-restored-backup.ts",
     "backup:runtime-sanitize": "NODE_OPTIONS=--conditions=development tsx src/cli/sanitize-restored-runtime.ts",
+    "database:describe-migrations": "NODE_OPTIONS=--conditions=development tsx src/cli/describe-migrations.ts",
+    "operations:record-production": "NODE_OPTIONS=--conditions=development tsx src/cli/record-production-operation.ts",
     "environment:adopt": "NODE_OPTIONS=--conditions=development tsx src/cli/adopt-environment.ts",
     "environment:initialize": "NODE_OPTIONS=--conditions=development tsx src/cli/initialize-environment.ts",
     "environment:verify": "NODE_OPTIONS=--conditions=development tsx src/cli/verify-environment.ts",

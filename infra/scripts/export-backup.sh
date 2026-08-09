@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-release_directory=$(readlink -f /srv/po-flow/current)
+release_directory=${PO_FLOW_RELEASE_DIRECTORY:-$(readlink -f /srv/po-flow/current)}
+release_directory=$(readlink -f "$release_directory")
 source "$release_directory/infra/scripts/lib/production-operations.sh"
 
 PO_FLOW_BACKUP_ROOT=${PO_FLOW_BACKUP_ROOT:-/srv/po-flow/backups}
@@ -14,11 +15,10 @@ for command in age docker flock sha256sum tar readlink; do po_require_command "$
 [[ "$recipient" =~ ^age1[0-9a-z]{58}$ ]] || \
   po_fail "PO_FLOW_AGE_RECIPIENT must contain a valid age X25519 recipient"
 po_initialize_directories
-po_acquire_lock
+if [[ "${PO_FLOW_LOCK_HELD:-0}" != "1" ]]; then po_acquire_lock; fi
 install -d -o root -g root -m 0700 "$export_root"
 
 backup_directory=$(po_resolve_backup_directory "$requested_directory")
-release_directory=$(readlink -f /srv/po-flow/current)
 bash "$release_directory/infra/scripts/verify-backup.sh" "$backup_directory"
 backup_id=$(basename "$backup_directory")
 destination="$export_root/$backup_id.tar.age"

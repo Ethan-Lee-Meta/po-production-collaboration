@@ -160,6 +160,7 @@ describe("secure operations JSON files", () => {
       expiresAt: "2026-08-16T12:09:00.000Z",
       instanceId: manifest.instanceId,
       manifestHash: "b".repeat(64),
+      operationId: maintenance.operationId,
       reportHash: "c".repeat(64),
       schemaHead: manifest.schemaHead,
       status: "passed" as const,

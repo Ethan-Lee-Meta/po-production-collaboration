@@ -99,6 +99,8 @@ po_wait_for_drain() {
   local worker_total
   local worker_idle
   local database_writes
+  local api_container=${PO_FLOW_API_CONTAINER:-po-flow-api-1}
+  local worker_container=${PO_FLOW_WORKER_CONTAINER:-po-flow-worker-1}
   while (( SECONDS < deadline )); do
     active_mutations=$(curl --fail --silent --show-error --max-time 5 \
       "${PO_FLOW_MAINTENANCE_STATUS_URL:-http://127.0.0.1:8080/api/v1/health/maintenance}" 2>/dev/null || true)
@@ -106,6 +108,11 @@ po_wait_for_drain() {
       "select count(*)::text || ':' || count(*) filter (where current_job_id is null)::text from worker_heartbeats where maintenance_operation_id = '$operation_id' and heartbeat_at > now() - interval '30 seconds';" 2>/dev/null || true)
     database_writes=$(docker exec "$PO_FLOW_POSTGRES_CONTAINER" psql -U po_flow -d po_flow -Atc \
       "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and xact_start is not null and state <> 'idle';" 2>/dev/null || true)
+    if ! docker inspect "$api_container" >/dev/null 2>&1 && \
+      ! docker inspect "$worker_container" >/dev/null 2>&1 && \
+      [[ "$database_writes" == "0" ]]; then
+      return 0
+    fi
     worker_total=${worker_state%%:*}
     worker_idle=${worker_state#*:}
     if [[ "$active_mutations" == *'"activeMutations":0'* && "$worker_total" =~ ^[1-9][0-9]*$ && "$worker_total" == "$worker_idle" && "$database_writes" == "0" ]]; then
@@ -155,4 +162,15 @@ po_record_control_operation() {
     --volume "$backup_directory:/backup:ro" \
     --volume "$PO_FLOW_CONTROL_ROOT:/control" \
     "$image" node dist/cli/backup-operation.js "$@" --control-root /control
+}
+
+po_verify_restore_receipt() {
+  local image=$1
+  local backup_directory=$2
+  docker run --rm --network none --read-only --user 0:0 \
+    --security-opt no-new-privileges=true --cap-drop ALL \
+    --volume "$backup_directory:/backup:ro" \
+    --volume "$PO_FLOW_CONTROL_ROOT:/control:ro" \
+    "$image" node dist/cli/backup-operation.js verify-receipt \
+    --manifest /backup/manifest.json --control-root /control
 }

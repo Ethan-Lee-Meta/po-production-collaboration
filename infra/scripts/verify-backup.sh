@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-release_directory=$(readlink -f /srv/po-flow/current)
+release_directory=${PO_FLOW_RELEASE_DIRECTORY:-$(readlink -f /srv/po-flow/current)}
+release_directory=$(readlink -f "$release_directory")
 source "$release_directory/infra/scripts/lib/production-operations.sh"
 
 PO_FLOW_BACKUP_ROOT=${PO_FLOW_BACKUP_ROOT:-/srv/po-flow/backups}

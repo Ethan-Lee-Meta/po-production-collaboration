@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-release_directory=$(readlink -f /srv/po-flow/current)
+release_directory=${PO_FLOW_RELEASE_DIRECTORY:-$(readlink -f /srv/po-flow/current)}
+release_directory=$(readlink -f "$release_directory")
 source "$release_directory/infra/scripts/lib/production-operations.sh"
 
 PO_FLOW_BACKUP_ROOT=${PO_FLOW_BACKUP_ROOT:-/srv/po-flow/backups}
@@ -15,7 +16,7 @@ verifier_release=${verifier_release,,}
 [[ "$verifier_release" =~ ^[0-9a-f]{7,40}$ ]] || po_fail "verifier image revision is invalid"
 
 po_initialize_directories
-po_acquire_lock
+if [[ "${PO_FLOW_LOCK_HELD:-0}" != "1" ]]; then po_acquire_lock; fi
 bash "$release_directory/infra/scripts/verify-backup.sh" "$backup_directory"
 
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$PO_FLOW_POSTGRES_CONTAINER")

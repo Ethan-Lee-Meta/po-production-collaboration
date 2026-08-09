@@ -79,3 +79,32 @@ test("portable import refuses in-place production restore and requires an empty 
   assert.match(importScript, /po_create_maintenance_marker/);
   assert.match(importScript, /po_remove_maintenance_marker/);
 });
+
+test("deployment gates run in fail-closed order", async () => {
+  const deployment = await readFile(
+    `${repositoryRoot}/infra/scripts/deploy.sh`,
+    "utf8",
+  );
+  const orderedMarkers = [
+    "run_release_preflight \"$current_manifest\"",
+    "po_create_maintenance_marker",
+    "po_wait_for_drain",
+    'bash "$release_directory/infra/scripts/backup.sh"',
+    'bash "$release_directory/infra/scripts/restore-rehearsal.sh"',
+    "po_verify_restore_receipt",
+    "node node_modules/@po-flow/database/dist/migrate.js",
+    'up -d api',
+    'bash "$release_directory/infra/scripts/health-check.sh"',
+    'node dist/cli/record-production-operation.js',
+    'po_remove_maintenance_marker "$maintenance_operation_id"',
+  ];
+  let previous = -1;
+  for (const marker of orderedMarkers) {
+    const index = deployment.indexOf(marker, previous + 1);
+    assert.ok(index > previous, `missing or out-of-order deploy gate: ${marker}`);
+    previous = index;
+  }
+  assert.match(deployment, /po_acquire_lock/);
+  assert.match(deployment, /Rollback refused.*Maintenance remains enabled/);
+  assert.match(deployment, /Database migrations were retained/);
+});
