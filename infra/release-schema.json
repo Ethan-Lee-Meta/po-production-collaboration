@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "releaseId": "production-strong-gates",
+  "currentSchema": "0020_production_operations",
+  "minimumDatabaseSchema": "0019_overrated_the_renegades",
+  "maximumDatabaseSchema": "0020_production_operations",
+  "compatiblePreviousReleases": [
+    {
+      "releaseId": "main-edd49e4",
+      "minimumDatabaseSchema": "0019_overrated_the_renegades",
+      "maximumDatabaseSchema": "0020_production_operations",
+      "approval": {
+        "approvedAt": "2026-08-09T00:00:00.000Z",
+        "reviewer": "production-hardening-review",
+        "reason": "The previous release uses schema 0019 and remains read-compatible after additive migration 0020."
+      }
+    }
+  ]
+}

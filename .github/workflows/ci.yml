@@ -130,6 +130,9 @@ jobs:
       - name: Report full workspace dependency audit
         run: pnpm security:audit:all
 
+      - name: Validate immutable migration policy
+        run: pnpm migration:check
+
       - name: Validate Drizzle migration metadata
         run: |
           set -Eeuo pipefail

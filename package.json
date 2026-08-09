@@ -16,6 +16,7 @@
     "lint": "biome lint .",
     "local:down": "node scripts/local-environment.mjs down",
     "local:up": "node scripts/local-environment.mjs up",
+    "migration:check": "node scripts/migration-policy.mjs",
     "miniapp:release-check": "node apps/miniapp/scripts/validate-release.mjs",
     "miniapp:task-filter-check": "node apps/miniapp/scripts/validate-task-filter-options.mjs",
     "security:audit": "node scripts/security-audit.mjs --prod",
