@@ -1,8 +1,11 @@
 import type { UpdateCustomer } from "@po-flow/contracts";
+import { customerMasterCompleteness } from "@po-flow/domain";
 import { asc, eq } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
+import { tradeProfiles } from "../schema/business-documents.js";
+import { customerProfileCandidates } from "../schema/customer-profile-candidates.js";
 import { customers } from "../schema/customers.js";
 
 const customerSelection = {
@@ -27,11 +30,48 @@ export interface CustomerActor {
 export class CustomerRepository {
   constructor(private readonly database: Database) {}
 
-  list() {
-    return this.database
+  async list() {
+    const records = await this.database
       .select(customerSelection)
       .from(customers)
       .orderBy(asc(customers.name));
+    if (records.length === 0) return [];
+    const profiles = await this.database
+      .select({
+        active: tradeProfiles.active,
+        customerId: tradeProfiles.customerId,
+        data: tradeProfiles.data,
+        isDefault: tradeProfiles.isDefault,
+        kind: tradeProfiles.kind,
+      })
+      .from(tradeProfiles)
+      .where(eq(tradeProfiles.active, true));
+    const pendingCandidates = await this.database
+      .select({ customerId: customerProfileCandidates.customerId })
+      .from(customerProfileCandidates)
+      .where(eq(customerProfileCandidates.status, "pending"));
+    return records.map((customer) => {
+      const customerProfiles = profiles.filter(
+        (profile) => profile.customerId === customer.id,
+      );
+      const defaultProfile = (kind: "customer" | "consignee") =>
+        customerProfiles.find(
+          (profile) => profile.kind === kind && profile.isDefault,
+        )?.data ?? null;
+      return {
+        ...customer,
+        completeness: customerMasterCompleteness({
+          billTo: defaultProfile("customer"),
+          consignee: defaultProfile("consignee"),
+          customerName: customer.name,
+          defaultCurrency: customer.defaultCurrency,
+        }),
+        pendingCandidateCount: pendingCandidates.filter(
+          ({ customerId }) => customerId === customer.id,
+        ).length,
+        profileCount: customerProfiles.length,
+      };
+    });
   }
 
   async findById(id: string) {

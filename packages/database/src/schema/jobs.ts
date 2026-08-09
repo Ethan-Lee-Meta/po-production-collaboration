@@ -32,6 +32,7 @@ export const jobs = pgTable(
     lockedBy: varchar("locked_by", { length: 120 }),
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
     leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    executionToken: uuid("execution_token"),
     lastError: text("last_error"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
@@ -50,6 +51,30 @@ export const jobs = pgTable(
     index("jobs_lease_expiry_index").on(table.state, table.leaseExpiresAt),
     check("jobs_attempts_nonnegative", sql`${table.attempts} >= 0`),
     check("jobs_max_attempts_positive", sql`${table.maxAttempts} > 0`),
+  ],
+);
+
+export const workerHeartbeats = pgTable(
+  "worker_heartbeats",
+  {
+    workerId: varchar("worker_id", { length: 120 }).primaryKey(),
+    processStartedAt: timestamp("process_started_at", {
+      withTimezone: true,
+    }).notNull(),
+    heartbeatAt: timestamp("heartbeat_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    currentJobId: uuid("current_job_id").references(() => jobs.id, {
+      onDelete: "cascade",
+    }),
+    currentExecutionToken: uuid("current_execution_token"),
+  },
+  (table) => [
+    index("worker_heartbeats_heartbeat_index").on(table.heartbeatAt),
+    check(
+      "worker_heartbeats_current_job_token_pair",
+      sql`(${table.currentJobId} is null and ${table.currentExecutionToken} is null) or (${table.currentJobId} is not null and ${table.currentExecutionToken} is not null)`,
+    ),
   ],
 );
 

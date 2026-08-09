@@ -23,6 +23,7 @@ const loginBodySchema = {
   properties: {
     username: { type: "string", minLength: 1, maxLength: 100 },
     password: { type: "string", minLength: 1, maxLength: 128 },
+    rememberMe: { type: "boolean", default: false },
   },
 } as const;
 
@@ -62,11 +63,15 @@ export async function authRoutes(
     },
     async (request, reply) => {
       const session = await options.service.login(request.body, {
+        clientIp: request.ip,
         requestId: request.id,
         sourceClient: sourceClient(request),
       });
       const commonCookieOptions = {
-        maxAge: options.config.sessionTtlHours * 60 * 60,
+        maxAge: Math.max(
+          0,
+          Math.floor((session.expiresAt.getTime() - Date.now()) / 1_000),
+        ),
         path: "/",
         sameSite: "strict" as const,
         secure: options.config.sessionCookieSecure,
@@ -119,6 +124,7 @@ export async function authRoutes(
       },
       async (request) => {
         const session = await options.service.login(request.body, {
+          clientIp: request.ip,
           requestId: request.id,
           sourceClient: "miniapp-test",
         });

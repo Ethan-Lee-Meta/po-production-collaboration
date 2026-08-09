@@ -9,8 +9,8 @@ import ExcelJS from "exceljs";
 import type {
   DocumentPurchaseOrderSnapshot,
   DocumentTradeProfileSnapshot,
-  GeneratedWorkbook,
   GenerateBusinessWorkbookInput,
+  GeneratedWorkbook,
 } from "./contracts.js";
 
 const XLSX_MEDIA_TYPE =
@@ -62,6 +62,37 @@ function company(purchaseOrder: DocumentPurchaseOrderSnapshot) {
 
 function customer(purchaseOrder: DocumentPurchaseOrderSnapshot) {
   return profile(purchaseOrder, requiredData(purchaseOrder).customerProfileId);
+}
+
+function optionalProfile(
+  purchaseOrder: DocumentPurchaseOrderSnapshot,
+  id: string | null,
+): DocumentTradeProfileSnapshot | null {
+  if (!id) return null;
+  return profile(purchaseOrder, id);
+}
+
+function partyDetails(party: DocumentTradeProfileSnapshot | null): string {
+  if (!party) return "";
+  return safe(
+    [
+      party.data.taxNumber ? `Tax: ${party.data.taxNumber}` : null,
+      party.data.contactName,
+      party.data.contactPhone,
+      party.data.contactEmail,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
+}
+
+function partyAddressAndDetails(
+  party: DocumentTradeProfileSnapshot | null,
+): string {
+  if (!party) return "";
+  return safe(
+    [party.data.address, partyDetails(party)].filter(Boolean).join("\n"),
+  );
 }
 
 function styleHeader(row: ExcelJS.Row): void {
@@ -142,23 +173,35 @@ function addDocumentHeading(
 ): void {
   const seller = company(first).data;
   const buyer = customer(first).data;
+  const data = requiredData(first);
+  const consignee = optionalProfile(first, data.consigneeProfileId);
+  const notifyParty = optionalProfile(first, data.notifyPartyProfileId);
   sheet.mergeCells(`A1:${lastColumn}1`);
   const titleCell = sheet.getCell("A1");
   titleCell.value = title;
   titleCell.font = { bold: true, color: { argb: COLORS.green }, size: 20 };
   titleCell.alignment = { horizontal: "center", vertical: "middle" };
   sheet.getRow(1).height = 34;
+  sheet.getCell("I2").value = "Data Cutoff";
+  sheet.getCell("M2").value = new Date(dataCutoffAt);
+  sheet.getCell("M2").numFmt = "yyyy-mm-dd hh:mm";
   sheet.getCell("A3").value = "Seller / Exporter";
   sheet.getCell("A4").value = safe(seller.legalName);
-  sheet.getCell("A5").value = safe(seller.address);
-  sheet.getCell("E3").value = "Buyer / Consignee";
+  sheet.getCell("A5").value = partyAddressAndDetails(company(first));
+  sheet.getCell("E3").value = "Buyer / Bill To";
   sheet.getCell("E4").value = safe(buyer.legalName);
-  sheet.getCell("E5").value = safe(buyer.address);
-  sheet.getCell("I3").value = "Data Cutoff";
-  sheet.getCell("I4").value = new Date(dataCutoffAt);
-  sheet.getCell("I4").numFmt = "yyyy-mm-dd hh:mm";
-  for (const cell of ["A3", "E3", "I3"]) {
+  sheet.getCell("E5").value = partyAddressAndDetails(customer(first));
+  sheet.getCell("I3").value = "Consignee / Ship To";
+  sheet.getCell("I4").value = safe(consignee?.data.legalName);
+  sheet.getCell("I5").value = partyAddressAndDetails(consignee);
+  sheet.getCell("M3").value = "Notify Party";
+  sheet.getCell("M4").value = safe(notifyParty?.data.legalName);
+  sheet.getCell("M5").value = partyAddressAndDetails(notifyParty);
+  for (const cell of ["I2", "A3", "E3", "I3", "M3"]) {
     sheet.getCell(cell).font = { bold: true, color: { argb: COLORS.green } };
+  }
+  for (const cell of ["A5", "E5", "I5", "M5"]) {
+    sheet.getCell(cell).alignment = { vertical: "top", wrapText: true };
   }
 }
 

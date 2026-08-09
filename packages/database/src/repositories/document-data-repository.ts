@@ -5,6 +5,7 @@ import {
   tradeProfileDataSchema,
   tradeProfileKindSchema,
 } from "@po-flow/contracts";
+import { applyCustomerProfileSelectionDefaults } from "@po-flow/domain";
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
 import type { Database } from "../client.js";
@@ -19,6 +20,7 @@ import {
   purchaseOrderVersions,
   sourceFiles,
 } from "../schema/purchase-orders.js";
+import { CustomerMasterDataRepository } from "./customer-master-data-repository.js";
 
 export class DocumentDataPurchaseOrderNotFoundError extends Error {}
 export class DocumentDataConflictError extends Error {}
@@ -72,6 +74,58 @@ function defaultsFromPurchaseOrder(record: {
 export class DocumentDataRepository {
   constructor(private readonly database: Database) {}
 
+  private async withCustomerProfileDefaults(
+    records: readonly PurchaseOrderDocumentDataRecord[],
+  ): Promise<PurchaseOrderDocumentDataRecord[]> {
+    if (records.length === 0) return [];
+    const customerIds = [
+      ...new Set(records.map(({ customerId }) => customerId)),
+    ];
+    const defaultProfiles = await this.database
+      .select({
+        customerId: tradeProfiles.customerId,
+        id: tradeProfiles.id,
+        kind: tradeProfiles.kind,
+      })
+      .from(tradeProfiles)
+      .where(
+        and(
+          eq(tradeProfiles.active, true),
+          eq(tradeProfiles.isDefault, true),
+          inArray(tradeProfiles.customerId, customerIds),
+        ),
+      );
+    const byCustomer = new Map<
+      string,
+      {
+        consigneeProfileId?: string;
+        customerProfileId?: string;
+        notifyPartyProfileId?: string;
+      }
+    >();
+    for (const profile of defaultProfiles) {
+      if (!profile.customerId) continue;
+      const defaults = byCustomer.get(profile.customerId) ?? {};
+      if (profile.kind === "customer") defaults.customerProfileId = profile.id;
+      if (profile.kind === "consignee") {
+        defaults.consigneeProfileId = profile.id;
+      }
+      if (profile.kind === "notify_party") {
+        defaults.notifyPartyProfileId = profile.id;
+      }
+      byCustomer.set(profile.customerId, defaults);
+    }
+    return records.map((record) => ({
+      ...record,
+      data: purchaseOrderDocumentDataSchema.parse(
+        applyCustomerProfileSelectionDefaults(
+          record.data,
+          byCustomer.get(record.customerId) ?? {},
+        ),
+      ),
+    }));
+  }
+
   async findByPurchaseOrderId(
     purchaseOrderId: string,
   ): Promise<PurchaseOrderDocumentDataRecord | null> {
@@ -92,13 +146,16 @@ export class DocumentDataRepository {
       .where(eq(purchaseOrders.id, purchaseOrderId))
       .limit(1);
     if (!row) return null;
-    return {
-      customerId: row.customerId,
-      data: row.data ?? defaultsFromPurchaseOrder(row),
-      purchaseOrderId,
-      updatedAt: row.updatedAt,
-      version: row.version ?? 0,
-    };
+    const [record] = await this.withCustomerProfileDefaults([
+      {
+        customerId: row.customerId,
+        data: row.data ?? defaultsFromPurchaseOrder(row),
+        purchaseOrderId,
+        updatedAt: row.updatedAt,
+        version: row.version ?? 0,
+      },
+    ]);
+    return record ?? null;
   }
 
   async listByPurchaseOrderIds(
@@ -121,13 +178,15 @@ export class DocumentDataRepository {
         eq(purchaseOrderDocumentData.purchaseOrderId, purchaseOrders.id),
       )
       .where(inArray(purchaseOrders.id, [...ids]));
-    return rows.map((row) => ({
-      customerId: row.customerId,
-      data: row.data ?? defaultsFromPurchaseOrder(row),
-      purchaseOrderId: row.purchaseOrderId,
-      updatedAt: row.updatedAt,
-      version: row.version ?? 0,
-    }));
+    return this.withCustomerProfileDefaults(
+      rows.map((row) => ({
+        customerId: row.customerId,
+        data: row.data ?? defaultsFromPurchaseOrder(row),
+        purchaseOrderId: row.purchaseOrderId,
+        updatedAt: row.updatedAt,
+        version: row.version ?? 0,
+      })),
+    );
   }
 
   async loadBusinessPurchaseOrders(ids: readonly string[]) {
@@ -149,11 +208,35 @@ export class DocumentDataRepository {
         eq(purchaseOrderDocumentData.purchaseOrderId, purchaseOrders.id),
       )
       .where(inArray(purchaseOrders.id, [...ids]));
-    return rows.map(({ currency, documentData, unitPrice, ...row }) => ({
-      ...row,
-      documentData:
-        documentData ?? defaultsFromPurchaseOrder({ currency, unitPrice }),
-    }));
+    const records = await this.withCustomerProfileDefaults(
+      rows.map(({ currency, documentData, id, unitPrice, ...row }) => ({
+        customerId: row.customerId,
+        data:
+          documentData ?? defaultsFromPurchaseOrder({ currency, unitPrice }),
+        purchaseOrderId: id,
+        updatedAt: null,
+        version: 0,
+      })),
+    );
+    const dataById = new Map(
+      records.map(({ data, purchaseOrderId }) => [purchaseOrderId, data]),
+    );
+    return rows.map(
+      ({
+        currency: _currency,
+        documentData: _data,
+        unitPrice: _unitPrice,
+        ...row
+      }) => ({
+        ...row,
+        documentData:
+          dataById.get(row.id) ??
+          defaultsFromPurchaseOrder({
+            currency: _currency,
+            unitPrice: _unitPrice,
+          }),
+      }),
+    );
   }
 
   async loadSourceArchiveSelection(ids: readonly string[]) {
@@ -353,7 +436,7 @@ export class DocumentDataRepository {
 
   async listTradeProfiles(filters: {
     customerId?: string | undefined;
-    kind?: "company" | "customer" | "consignee" | undefined;
+    kind?: "company" | "customer" | "consignee" | "notify_party" | undefined;
   }) {
     const conditions = [eq(tradeProfiles.active, true)];
     if (filters.customerId) {
@@ -371,8 +454,11 @@ export class DocumentDataRepository {
   async createTradeProfile(
     input: {
       customerId: string | null;
+      active: boolean;
       data: TradeProfileData;
-      kind: "company" | "customer" | "consignee";
+      isDefault: boolean;
+      kind: "company" | "customer" | "consignee" | "notify_party";
+      reason: string;
     },
     actor: DocumentDataActor,
   ) {
@@ -382,6 +468,20 @@ export class DocumentDataRepository {
     if ((company && input.customerId) || (!company && !input.customerId)) {
       throw new TradeProfileCustomerScopeError();
     }
+    if (!company) {
+      return new CustomerMasterDataRepository(this.database).createProfile(
+        input.customerId as string,
+        {
+          active: input.active,
+          data,
+          isDefault: input.isDefault,
+          reason: input.reason,
+          role: kind,
+        },
+        actor,
+      );
+    }
+    if (input.isDefault) throw new TradeProfileCustomerScopeError();
     return this.database.transaction(async (transaction) => {
       if (input.customerId) {
         const [customer] = await transaction
@@ -396,7 +496,9 @@ export class DocumentDataRepository {
         .values({
           createdBy: actor.id,
           customerId: input.customerId,
+          active: input.active,
           data,
+          isDefault: false,
           kind,
           updatedBy: actor.id,
         })
@@ -409,6 +511,7 @@ export class DocumentDataRepository {
         entityId: profile.id,
         entityType: "trade_profile",
         newValue: { data: redactProfileData(data), kind, version: 1 },
+        reason: input.reason,
         requestId: actor.requestId,
         sourceClient: actor.sourceClient,
       });
@@ -418,10 +521,41 @@ export class DocumentDataRepository {
 
   async updateTradeProfile(
     id: string,
-    input: { data: TradeProfileData; expectedVersion: number; reason: string },
+    input: {
+      active: boolean;
+      data: TradeProfileData;
+      expectedVersion: number;
+      isDefault: boolean;
+      reason: string;
+    },
     actor: DocumentDataActor,
   ) {
     const data = tradeProfileDataSchema.parse(input.data);
+    const [existing] = await this.database
+      .select({
+        customerId: tradeProfiles.customerId,
+        kind: tradeProfiles.kind,
+      })
+      .from(tradeProfiles)
+      .where(eq(tradeProfiles.id, id))
+      .limit(1);
+    if (!existing) throw new TradeProfileNotFoundError();
+    if (existing.kind !== "company") {
+      if (!existing.customerId) throw new TradeProfileCustomerScopeError();
+      return new CustomerMasterDataRepository(this.database).updateProfile(
+        existing.customerId,
+        id,
+        {
+          active: input.active,
+          data,
+          expectedVersion: input.expectedVersion,
+          isDefault: input.isDefault,
+          reason: input.reason,
+        },
+        actor,
+      );
+    }
+    if (input.isDefault) throw new TradeProfileCustomerScopeError();
     return this.database.transaction(async (transaction) => {
       const [current] = await transaction
         .select()
@@ -436,7 +570,9 @@ export class DocumentDataRepository {
       const [updated] = await transaction
         .update(tradeProfiles)
         .set({
+          active: input.active,
           data,
+          isDefault: false,
           updatedAt: new Date(),
           updatedBy: actor.id,
           version: current.version + 1,

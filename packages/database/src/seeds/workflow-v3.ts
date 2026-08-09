@@ -192,9 +192,6 @@ export async function seedWorkflowV3(database: Database): Promise<void> {
       }
     }
 
-    const currentFieldByKey = new Map(
-      V3_FIELDS.map((field) => [field.key, field]),
-    );
     const factoryFields = V3_FIELDS.filter((field) =>
       factoryFieldKeySet.has(field.key),
     );
@@ -212,17 +209,15 @@ export async function seedWorkflowV3(database: Database): Promise<void> {
       const missingFields = factoryFields.filter(
         (field) => !existingKeys.has(field.key),
       );
-      const refreshedFields = existingFields.map(
-        (field) => currentFieldByKey.get(field.key) ?? field,
-      );
-      const fields = [...refreshedFields, ...missingFields];
-      const changed =
-        missingFields.length > 0 ||
-        refreshedFields.some((field, index) => field !== existingFields[index]);
-      if (changed) {
+      if (missingFields.length > 0) {
         await transaction
           .update(purchaseOrderWorkflowSnapshots)
-          .set({ definition: { ...definition, fields } })
+          .set({
+            definition: {
+              ...definition,
+              fields: [...existingFields, ...missingFields],
+            },
+          })
           .where(eq(purchaseOrderWorkflowSnapshots.id, snapshot.id));
       }
       if (missingFields.length === 0) continue;

@@ -7,6 +7,10 @@ import {
   updateTradeProfileSchema,
 } from "@po-flow/contracts";
 import {
+  CustomerMasterDefaultConflictError,
+  CustomerMasterProfileConflictError,
+  CustomerMasterProfileNotFoundError,
+  CustomerMasterProfileValidationError,
   DocumentDataConflictError,
   DocumentDataPurchaseOrderNotFoundError,
   type DocumentDataRepository,
@@ -38,7 +42,7 @@ const idParamsSchema = {
 
 const profileQuerySchema = z.object({
   customerId: z.uuid().optional(),
-  kind: z.enum(["company", "customer", "consignee"]).optional(),
+  kind: z.enum(["company", "customer", "consignee", "notify_party"]).optional(),
 });
 
 function applicationError(
@@ -71,13 +75,16 @@ function actor(request: FastifyRequest) {
 function mapRepositoryError(error: unknown): never {
   if (
     error instanceof DocumentDataPurchaseOrderNotFoundError ||
-    error instanceof TradeProfileNotFoundError
+    error instanceof TradeProfileNotFoundError ||
+    error instanceof CustomerMasterProfileNotFoundError
   ) {
     throw applicationError("NOT_FOUND", "PO 或主体资料不存在。", 404);
   }
   if (
     error instanceof DocumentDataConflictError ||
-    error instanceof TradeProfileConflictError
+    error instanceof TradeProfileConflictError ||
+    error instanceof CustomerMasterProfileConflictError ||
+    error instanceof CustomerMasterDefaultConflictError
   ) {
     throw applicationError(
       "CONFLICT",
@@ -92,6 +99,13 @@ function mapRepositoryError(error: unknown): never {
       400,
     );
   }
+  if (error instanceof CustomerMasterProfileValidationError) {
+    throw applicationError(
+      "VALIDATION_ERROR",
+      "客户主体资料不能包含银行字段，且默认资料必须处于启用状态。",
+      400,
+    );
+  }
   throw error;
 }
 
@@ -103,7 +117,12 @@ export async function documentDataRoutes(
     options.guards.authenticate,
     options.guards.requirePermission("document.generate"),
   ];
-  const writeGuards = [...readGuards, options.guards.requireCsrf];
+  const documentWriteGuards = [...readGuards, options.guards.requireCsrf];
+  const profileWriteGuards = [
+    options.guards.authenticate,
+    options.guards.requirePermission("system.admin"),
+    options.guards.requireCsrf,
+  ];
 
   app.get<{ Params: { id: string } }>(
     "/purchase-orders/:id/document-data",
@@ -119,7 +138,7 @@ export async function documentDataRoutes(
 
   app.put<{ Params: { id: string }; Body: unknown }>(
     "/purchase-orders/:id/document-data",
-    { preHandler: writeGuards, schema: { params: idParamsSchema } },
+    { preHandler: documentWriteGuards, schema: { params: idParamsSchema } },
     async (request) => {
       try {
         return await options.repository.updatePurchaseOrderData(
@@ -152,7 +171,7 @@ export async function documentDataRoutes(
 
   app.post<{ Body: unknown }>(
     "/documents/data/bulk",
-    { preHandler: writeGuards },
+    { preHandler: documentWriteGuards },
     async (request) => {
       const input = parse(bulkDocumentDataSchema, request.body);
       try {
@@ -208,7 +227,7 @@ export async function documentDataRoutes(
 
   app.post<{ Body: unknown }>(
     "/trade-profiles",
-    { preHandler: writeGuards },
+    { preHandler: profileWriteGuards },
     async (request, reply) => {
       try {
         return reply
@@ -227,7 +246,7 @@ export async function documentDataRoutes(
 
   app.put<{ Params: { id: string }; Body: unknown }>(
     "/trade-profiles/:id",
-    { preHandler: writeGuards, schema: { params: idParamsSchema } },
+    { preHandler: profileWriteGuards, schema: { params: idParamsSchema } },
     async (request) => {
       try {
         return await options.repository.updateTradeProfile(

@@ -7,8 +7,10 @@ export const errorCodeSchema = z.enum([
   "UNAUTHORIZED",
   "FORBIDDEN",
   "INVALID_CREDENTIALS",
+  "PASSWORD_CHANGE_REQUIRED",
   "CSRF_INVALID",
   "RATE_LIMITED",
+  "INTERNAL_ERROR",
   "PO_CANCELLED",
   "UPSTREAM_LIMIT_EXCEEDED",
   "OVERPRODUCTION_CONFIRMATION_REQUIRED",
@@ -33,6 +35,7 @@ export const problemDetailsSchema = z.object({
   instance: z.string().optional(),
   code: errorCodeSchema,
   requestId: z.string(),
+  meta: z.record(z.string(), z.unknown()).optional(),
   errors: z
     .array(
       z.object({

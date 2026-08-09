@@ -6,6 +6,7 @@ export interface ParserFile {
   mediaType: string;
   sizeBytes: number;
   submittedAt?: Date | undefined;
+  signal?: AbortSignal | undefined;
   open(): Readable;
 }
 
@@ -73,6 +74,23 @@ export interface ParserValidationIssue {
   severity: "error" | "warning" | "review";
 }
 
+export type MasterDataCandidateRole = "customer" | "consignee" | "notify_party";
+
+export interface MasterDataCandidateFieldSource extends FieldProvenance {
+  key: string;
+  confidence: number;
+}
+
+export interface MasterDataCandidateDraft {
+  customerCode?: string | undefined;
+  customerReferences: readonly string[];
+  role: MasterDataCandidateRole;
+  proposedData: Record<string, string | null>;
+  confidence: number;
+  fieldSources: readonly MasterDataCandidateFieldSource[];
+  matchEvidence: Record<string, unknown>;
+}
+
 export interface PurchaseOrderParser {
   key: string;
   version: string;
@@ -94,5 +112,6 @@ export interface ParserRunResult {
   fields: readonly ExtractedField[];
   drafts: readonly NormalizedPurchaseOrderDraft[];
   issues: readonly ParserValidationIssue[];
+  masterDataCandidates: readonly MasterDataCandidateDraft[];
   styleImages: readonly ExtractedStyleImage[];
 }

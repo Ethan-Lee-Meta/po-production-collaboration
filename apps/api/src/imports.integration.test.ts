@@ -104,7 +104,7 @@ describeWithDatabase("source-file import API", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "customers", "audit_events", "jobs", "source_files", "workflow_templates" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "customers", "audit_events", "jobs", "source_files", "workflow_templates", "translation_entries", "missing_translations" CASCADE',
     );
     await seedRoleMatrix(connection.db);
     await seedCustomers(connection.db);

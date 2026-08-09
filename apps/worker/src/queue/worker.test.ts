@@ -1,5 +1,5 @@
-import type { ClaimedJob } from "@po-flow/database";
-import { describe, expect, it, vi } from "vitest";
+import { type ClaimedJob, JobLeaseLostError } from "@po-flow/database";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { JobHandler, JobQueue, WorkerLogger } from "./worker.js";
 import { DurableWorker } from "./worker.js";
@@ -17,6 +17,7 @@ const job: ClaimedJob = {
   lockedBy: "worker-1",
   heartbeatAt: new Date(),
   leaseExpiresAt: new Date(Date.now() + 60_000),
+  executionToken: "00000000-0000-4000-8000-000000000099",
   lastError: null,
   createdAt: new Date(),
   updatedAt: new Date(),
@@ -54,6 +55,8 @@ function setup(options: {
 }
 
 describe("DurableWorker", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("completes a successfully handled job", async () => {
     const { queue, worker } = setup({
       execute: vi.fn().mockResolvedValue({ state: "review" }),
@@ -64,6 +67,7 @@ describe("DurableWorker", () => {
       id: job.id,
       result: { state: "review" },
       workerId: "worker-1",
+      executionToken: job.executionToken,
     });
     expect(queue.fail).not.toHaveBeenCalled();
   });
@@ -82,9 +86,41 @@ describe("DurableWorker", () => {
       id: job.id,
       retryDelayMs: 1_000,
       workerId: "worker-1",
+      executionToken: job.executionToken,
     });
     expect(onDeadLetter).toHaveBeenCalledWith(job, "parse failed");
     expect(queue.complete).not.toHaveBeenCalled();
+  });
+
+  it("cancels and discards stale execution when heartbeat loses ownership", async () => {
+    vi.useFakeTimers();
+    const execute = vi.fn(
+      async (
+        _job: ClaimedJob,
+        context: Parameters<JobHandler["execute"]>[1],
+      ) => {
+        await new Promise<void>((resolve) =>
+          context.signal.addEventListener("abort", () => resolve(), {
+            once: true,
+          }),
+        );
+        context.throwIfCancelled();
+        return {};
+      },
+    );
+    const { logger, queue, worker } = setup({ execute });
+    vi.mocked(queue.heartbeat).mockRejectedValueOnce(new JobLeaseLostError());
+
+    const running = worker.runOnce();
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(running).resolves.toBe(true);
+
+    expect(queue.complete).not.toHaveBeenCalled();
+    expect(queue.fail).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ jobId: job.id }),
+      "Job lease lost; stale execution discarded",
+    );
   });
 
   it("recovers when the durable queue is temporarily unavailable", async () => {

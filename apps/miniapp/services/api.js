@@ -17,8 +17,9 @@ function authorizationHeader(accessToken) {
   };
 }
 
-function clearExpiredSession(path, statusCode) {
-  if (statusCode !== 401 || path === "/auth/miniapp/wechat") return;
+function clearExpiredSession(path, statusCode, preserveSession) {
+  if (statusCode !== 401 || path === "/auth/miniapp/wechat" || preserveSession)
+    return;
   session.clear();
   wx.reLaunch({ url: "/pages/login/index" });
 }
@@ -56,7 +57,11 @@ function request(path, options = {}) {
           resolve(response.data);
           return;
         }
-        clearExpiredSession(path, response.statusCode);
+        clearExpiredSession(
+          path,
+          response.statusCode,
+          options.preserveSessionOnUnauthorized,
+        );
         reject(responseError(response.data, response.statusCode));
       },
       fail(error) {

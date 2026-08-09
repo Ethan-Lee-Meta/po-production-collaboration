@@ -9,6 +9,7 @@ export const tradeProfileKindSchema = z.enum([
   "company",
   "customer",
   "consignee",
+  "notify_party",
 ]);
 
 export const tradeProfileDataSchema = z.object({
@@ -41,6 +42,7 @@ export const tradeProfileSchema = z.object({
   customerId: z.uuid().nullable(),
   version: z.int().positive(),
   active: z.boolean(),
+  isDefault: z.boolean(),
   data: tradeProfileDataSchema,
   updatedAt: z.iso.datetime({ offset: true }),
 });
@@ -49,7 +51,10 @@ export const createTradeProfileSchema = z
   .object({
     kind: tradeProfileKindSchema,
     customerId: z.uuid().nullable(),
+    active: z.boolean().default(true),
+    isDefault: z.boolean().default(false),
     data: tradeProfileDataSchema,
+    reason: z.string().trim().min(2).max(1_000),
   })
   .refine(
     ({ customerId, kind }) =>
@@ -60,6 +65,8 @@ export const createTradeProfileSchema = z
 export const updateTradeProfileSchema = z.object({
   expectedVersion: z.int().positive(),
   reason: z.string().trim().min(2).max(1_000),
+  active: z.boolean(),
+  isDefault: z.boolean(),
   data: tradeProfileDataSchema,
 });
 
@@ -100,6 +107,7 @@ export const purchaseOrderDocumentDataSchema = z.object({
   companyProfileId: z.uuid().nullable().default(null),
   customerProfileId: z.uuid().nullable().default(null),
   consigneeProfileId: z.uuid().nullable().default(null),
+  notifyPartyProfileId: z.uuid().nullable().default(null),
   currency: z.string().trim().length(3).toUpperCase().nullable().default(null),
   unitPrice: decimalStringSchema.nullable().default(null),
   incoterm: z.string().trim().max(30).nullable().default(null),
@@ -145,6 +153,7 @@ const commonDocumentDefaultsSchema = purchaseOrderDocumentDataSchema.pick({
   companyProfileId: true,
   customerProfileId: true,
   consigneeProfileId: true,
+  notifyPartyProfileId: true,
   currency: true,
   incoterm: true,
   paymentTerms: true,

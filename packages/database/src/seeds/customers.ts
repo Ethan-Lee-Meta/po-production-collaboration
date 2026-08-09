@@ -57,15 +57,6 @@ export async function seedCustomers(database: Database): Promise<void> {
     await database
       .insert(customers)
       .values({ ...customer, aliases: [...customer.aliases] })
-      .onConflictDoUpdate({
-        target: customers.code,
-        set: {
-          name: customer.name,
-          aliases: [...customer.aliases],
-          defaultCurrency: customer.defaultCurrency,
-          parserKey: customer.parserKey,
-          updatedAt: new Date(),
-        },
-      });
+      .onConflictDoNothing();
   }
 }

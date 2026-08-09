@@ -290,6 +290,41 @@
       </view>
     </view>
 
+    <view class="audit-timeline">
+      <view class="audit-timeline-head">
+        <view>
+          <text>操作与节点时间线</text>
+          <text>同一张 PO 的更新人员与具体时间</text>
+        </view>
+        <text>{{timeline.length}} 条</text>
+      </view>
+      <view wx:if="{{timelineLoading && !timeline.length}}" class="audit-timeline-state">正在读取时间线...</view>
+      <view wx:elif="{{timelineError}}" class="audit-timeline-state error">
+        <text>{{timelineError}}</text>
+        <button bindtap="retryTimeline">重新读取</button>
+      </view>
+      <view wx:elif="{{!timeline.length}}" class="audit-timeline-state">还没有可显示的操作记录</view>
+      <view wx:else class="audit-timeline-list">
+        <block wx:for="{{timeline}}" wx:key="id">
+          <view wx:if="{{timelineExpanded || index < 5}}" class="audit-timeline-item">
+            <view class="audit-timeline-marker"></view>
+            <view class="audit-timeline-content">
+              <view class="audit-timeline-title">
+                <text>{{item.title}}</text>
+                <text>{{item.eventKindLabel}}</text>
+              </view>
+              <text wx:if="{{item.contextLabel}}" class="audit-timeline-context">{{item.contextLabel}}</text>
+              <text wx:if="{{item.detail}}" class="audit-timeline-detail">{{item.detail}}</text>
+              <text class="audit-timeline-meta">{{item.actorLabel}} · {{item.sourceLabel}} · {{item.timeLabel}}</text>
+            </view>
+          </view>
+        </block>
+        <button wx:if="{{timeline.length > 5}}" class="audit-timeline-toggle" bindtap="toggleTimeline">
+          {{timelineExpanded ? '收起较早记录' : '查看全部 ' + timeline.length + ' 条'}}
+        </button>
+      </view>
+    </view>
+
     <text wx:if="{{error}}" class="error-line page-error">{{error}}</text>
   </block>
 </view>

@@ -89,6 +89,7 @@ const workflows = new WorkflowRepository(connection.db);
 const progress = new ProgressRepository(connection.db);
 const purchaseOrders = new PurchaseOrderRepository(connection.db);
 const personIds = new Map<string, string>();
+let administratorId: string | undefined;
 const runId = new Date()
   .toISOString()
   .replace(/[-:.TZ]/g, "")
@@ -107,6 +108,16 @@ function requiredPerson(username: string) {
   const id = personIds.get(username);
   if (!id) throw new Error(`Missing local test identity: ${username}`);
   return id;
+}
+
+function administratorActor() {
+  if (!administratorId) {
+    throw new Error("Missing local administrator identity");
+  }
+  return {
+    ...actor(administratorId),
+    isAdmin: true,
+  };
 }
 
 function textValue(field: V3FieldDefinition) {
@@ -203,7 +214,7 @@ async function createScenario(
       exFactoryDate: "2026-09-15",
       extraData: { isTest: true, localWorkflowDemo: true, scenario: suffix },
     },
-    actor(requiredPerson("liu-liang")),
+    administratorActor(),
   );
   if (!purchaseOrder)
     throw new Error("Local test PO creation did not return a record");
@@ -289,6 +300,17 @@ try {
   await seedRoleMatrix(connection.db);
   await seedCustomers(connection.db);
   await seedWorkflowV3(connection.db);
+  const [administrator] = await connection.db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .innerJoin(schema.userRoles, eq(schema.userRoles.userId, schema.users.id))
+    .innerJoin(schema.roles, eq(schema.roles.id, schema.userRoles.roleId))
+    .where(eq(schema.roles.key, "administrator"))
+    .limit(1);
+  administratorId = administrator?.id;
+  if (!administratorId) {
+    throw new Error("Run admin:create before workflow:demo");
+  }
   await provisionWorkflowUsers();
 
   const full = await createScenario(

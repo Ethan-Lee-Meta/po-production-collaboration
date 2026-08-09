@@ -1,5 +1,8 @@
 const api = require("../../services/api");
 const {
+  presentAuditTimeline,
+} = require("../../services/audit-timeline-domain");
+const {
   poStateLabels,
   progressStateLabels,
   statusValue,
@@ -23,6 +26,10 @@ Page({
     loading: true,
     savingDecision: false,
     error: "",
+    timeline: [],
+    timelineLoading: false,
+    timelineError: "",
+    timelineExpanded: false,
   },
 
   onLoad(options) {
@@ -104,11 +111,42 @@ Page({
           throw error;
         }
       }
+      await this.loadTimeline();
     } catch (error) {
       this.setData({ error: error.message });
     } finally {
       this.setData({ loading: false });
     }
+  },
+
+  async loadTimeline() {
+    this.timelineLoadId = (this.timelineLoadId || 0) + 1;
+    const loadId = this.timelineLoadId;
+    this.setData({ timelineLoading: true, timelineError: "" });
+    try {
+      const page = await api.get(
+        `/purchase-orders/${this.data.purchaseOrderId}/timeline`,
+      );
+      if (loadId !== this.timelineLoadId) return;
+      this.setData({
+        timeline: presentAuditTimeline(page.items),
+        timelineLoading: false,
+      });
+    } catch (error) {
+      if (loadId !== this.timelineLoadId) return;
+      this.setData({
+        timelineLoading: false,
+        timelineError: error.message || "操作时间线读取失败",
+      });
+    }
+  },
+
+  retryTimeline() {
+    this.loadTimeline();
+  },
+
+  toggleTimeline() {
+    this.setData({ timelineExpanded: !this.data.timelineExpanded });
   },
 
   toggleStage(event) {

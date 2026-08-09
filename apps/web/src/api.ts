@@ -8,9 +8,15 @@ import { collectCursorPages } from "./pagination.js";
 import type { PurchaseOrderInsights } from "./purchase-order-insights.js";
 import { installPurchaseOrderInsights } from "./purchase-order-insights-ui.js";
 import type {
+  AccountUser,
+  AuditLogPage,
   AuthSession,
   BusinessDocumentTemplateKey,
   Customer,
+  CommentImportStatus,
+  CustomerMasterWorkspace,
+  CustomerProfileCandidate,
+  CustomerProfileCandidateDecision,
   DocumentPreflightResult,
   DocumentTemplateKey,
   GenerationBatch,
@@ -35,6 +41,7 @@ export class ApiError extends Error {
     message: string,
     readonly code: string,
     readonly status: number,
+    readonly meta?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -72,7 +79,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   if (response.status === 204) return undefined as T;
   const payload = (await response.json().catch(() => null)) as
-    | { code?: string; detail?: string; message?: string }
+    | {
+        code?: string;
+        detail?: string;
+        message?: string;
+        meta?: Record<string, unknown>;
+      }
     | T
     | null;
   if (!response.ok) {
@@ -80,11 +92,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       code?: string;
       detail?: string;
       message?: string;
+      meta?: Record<string, unknown>;
     } | null;
     throw new ApiError(
       problem?.detail ?? problem?.message ?? "请求失败，请稍后重试。",
       problem?.code ?? "REQUEST_FAILED",
       response.status,
+      problem?.meta,
     );
   }
   return payload as T;
@@ -116,9 +130,48 @@ async function registeredImport(id: string): Promise<SourceFileRecord> {
 
 export const api = {
   session: () => request<AuthSession>("/auth/session"),
-  login: (username: string, password: string) =>
-    request<AuthSession>("/auth/login", json("POST", { username, password })),
+  login: (username: string, password: string, rememberMe = false) =>
+    request<AuthSession>(
+      "/auth/login",
+      json("POST", { password, rememberMe, username }),
+    ),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<void>(
+      "/account/password",
+      json("PUT", { currentPassword, newPassword }),
+    ),
+  accountUsers: () => request<ListResponse<AccountUser>>("/admin/users"),
+  auditEvents: (query = "") =>
+    request<AuditLogPage>(`/admin/audit-events${query}`),
+  resetAccountPassword: (
+    userId: string,
+    currentPassword: string,
+    reason: string,
+  ) =>
+    request<{ temporaryPassword: string }>(
+      `/admin/users/${userId}/reset-password`,
+      json("POST", { currentPassword, reason }),
+    ),
+  updateAccountState: (
+    userId: string,
+    state: AccountUser["state"],
+    currentPassword: string,
+    reason: string,
+  ) =>
+    request<AccountUser>(
+      `/admin/users/${userId}/state`,
+      json("PUT", { currentPassword, reason, state }),
+    ),
+  revokeAccountSessions: (
+    userId: string,
+    currentPassword: string,
+    reason: string,
+  ) =>
+    request<void>(
+      `/admin/users/${userId}/revoke-sessions`,
+      json("POST", { currentPassword, reason }),
+    ),
   customers: () => request<ListResponse<Customer>>("/customers"),
   overview: () => request<OverviewSummary>("/overview"),
   updateCustomer: (
@@ -132,6 +185,53 @@ export const api = {
       reason: string;
     },
   ) => request<Customer>(`/customers/${id}`, json("PUT", body)),
+  customerWorkspace: (customerId: string) =>
+    request<CustomerMasterWorkspace>(`/customers/${customerId}/workspace`),
+  unassignedCustomerCandidates: () =>
+    request<ListResponse<CustomerProfileCandidate>>(
+      "/customer-profile-candidates/unassigned",
+    ),
+  createCustomerProfile: (
+    customerId: string,
+    body: {
+      active: boolean;
+      customerId: string;
+      data: TradeProfileData;
+      isDefault: boolean;
+      kind: Exclude<TradeProfile["kind"], "company">;
+      reason: string;
+    },
+  ) =>
+    request<TradeProfile>(
+      `/customers/${customerId}/profiles`,
+      json("POST", body),
+    ),
+  updateCustomerProfile: (
+    customerId: string,
+    profileId: string,
+    body: {
+      active: boolean;
+      data: TradeProfileData;
+      expectedVersion: number;
+      isDefault: boolean;
+      reason: string;
+    },
+  ) =>
+    request<TradeProfile>(
+      `/customers/${customerId}/profiles/${profileId}`,
+      json("PUT", body),
+    ),
+  decideCustomerCandidate: (
+    candidateId: string,
+    body: CustomerProfileCandidateDecision,
+  ) =>
+    request<{
+      candidate: CustomerProfileCandidate;
+      profile: TradeProfile | null;
+    }>(
+      `/customer-profile-candidates/${candidateId}/decision`,
+      json("POST", body),
+    ),
   missingTranslations: (query = "") =>
     request<ListResponse<MissingTranslation>>(`/translations/missing${query}`),
   specialProcessDelegate: () =>
@@ -178,6 +278,10 @@ export const api = {
   task: (id: string) => request<WorkflowTaskDetail>(`/workflow-tasks/${id}`),
   purchaseOrderProgress: (id: string) =>
     request<PurchaseOrderProgress>(`/purchase-orders/${id}/progress`),
+  purchaseOrderTimeline: (id: string) =>
+    request<Pick<AuditLogPage, "items" | "total">>(
+      `/purchase-orders/${id}/timeline`,
+    ),
   imports: registeredImports,
   import: registeredImport,
   acceptImport: async (id: string, body: Record<string, unknown>) => {
@@ -248,20 +352,36 @@ export const api = {
     kind: TradeProfile["kind"],
     customerId: string | null,
     data: TradeProfileData,
+    reason: string,
   ) =>
     request<TradeProfile>(
       "/trade-profiles",
-      json("POST", { customerId, data, kind }),
+      json("POST", {
+        active: true,
+        customerId,
+        data,
+        isDefault: false,
+        kind,
+        reason,
+      }),
     ),
   updateTradeProfile: (
     id: string,
     data: TradeProfileData,
     expectedVersion: number,
     reason: string,
+    active: boolean,
+    isDefault: boolean,
   ) =>
     request<TradeProfile>(
       `/trade-profiles/${id}`,
-      json("PUT", { data, expectedVersion, reason }),
+      json("PUT", {
+        active,
+        data,
+        expectedVersion,
+        isDefault,
+        reason,
+      }),
     ),
   importComments: (file: File) => {
     const form = new FormData();
@@ -269,9 +389,12 @@ export const api = {
     return request<{
       duplicate: boolean;
       id: string;
-      importedCount: number;
+      importedCount: number | null;
+      state: CommentImportStatus["state"];
     }>("/documents/comments/import", { body: form, method: "POST" });
   },
+  commentImportStatus: (id: string) =>
+    request<CommentImportStatus>(`/documents/comments/imports/${id}`),
   upload: async (file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -287,6 +410,8 @@ export const api = {
   },
 };
 
-installPurchaseOrderInsights((purchaseOrderId) =>
-  api.purchaseOrderInsights(purchaseOrderId),
-);
+if (typeof document !== "undefined") {
+  installPurchaseOrderInsights((purchaseOrderId) =>
+    api.purchaseOrderInsights(purchaseOrderId),
+  );
+}

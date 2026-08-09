@@ -3,16 +3,19 @@ import type { FastifyError, FastifyInstance, FastifyRequest } from "fastify";
 
 export class ApplicationError extends Error {
   readonly code: ErrorCode;
+  readonly meta: Record<string, unknown> | undefined;
   readonly statusCode: number;
 
   constructor(options: {
     code: ErrorCode;
     message: string;
+    meta?: Record<string, unknown> | undefined;
     statusCode: number;
   }) {
     super(options.message);
     this.name = "ApplicationError";
     this.code = options.code;
+    this.meta = options.meta;
     this.statusCode = options.statusCode;
   }
 }
@@ -25,6 +28,7 @@ function problemDetails(
     status: number;
     title: string;
     errors?: ProblemDetails["errors"];
+    meta?: ProblemDetails["meta"];
   },
 ): ProblemDetails {
   return {
@@ -35,6 +39,7 @@ function problemDetails(
     instance: request.url,
     code: options.code,
     requestId: request.id,
+    ...(options.meta ? { meta: options.meta } : {}),
     ...(options.errors ? { errors: options.errors } : {}),
   };
 }
@@ -90,6 +95,7 @@ export function registerErrorHandlers(app: FastifyInstance): void {
           problemDetails(request, {
             code: error.code,
             detail: error.message,
+            meta: error.meta,
             status: error.statusCode,
             title: error.name,
           }),
@@ -125,13 +131,54 @@ export function registerErrorHandlers(app: FastifyInstance): void {
         );
     }
 
+    if (
+      hasStatusCode(error) &&
+      error.statusCode >= 400 &&
+      error.statusCode < 500
+    ) {
+      const clientError: Pick<ProblemDetails, "code" | "detail" | "title"> =
+        error.statusCode === 401
+          ? {
+              code: "UNAUTHORIZED",
+              detail: "Authentication is required.",
+              title: "Unauthorized",
+            }
+          : error.statusCode === 403
+            ? {
+                code: "FORBIDDEN",
+                detail: "You are not allowed to perform this action.",
+                title: "Forbidden",
+              }
+            : error.statusCode === 404
+              ? {
+                  code: "NOT_FOUND",
+                  detail: "The requested resource does not exist.",
+                  title: "Not found",
+                }
+              : {
+                  code: "VALIDATION_ERROR",
+                  detail: "The request contains invalid data.",
+                  title: "Validation error",
+                };
+
+      return reply
+        .status(error.statusCode)
+        .type("application/problem+json")
+        .send(
+          problemDetails(request, {
+            ...clientError,
+            status: error.statusCode,
+          }),
+        );
+    }
+
     request.log.error({ err: error }, "Unhandled request error");
     return reply
       .status(500)
       .type("application/problem+json")
       .send(
         problemDetails(request, {
-          code: "CONFLICT",
+          code: "INTERNAL_ERROR",
           detail: "An unexpected error occurred.",
           status: 500,
           title: "Internal server error",

@@ -42,6 +42,11 @@ export interface SourceFileStorage {
     knownStorageKeys: ReadonlySet<string>,
     olderThan: Date,
   ): Promise<number>;
+  cleanupOrphanedFiles(
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+    maxFiles?: number,
+  ): Promise<number>;
   storeGeneratedFile(
     input: StoreGeneratedFileInput,
   ): Promise<StoredGeneratedFile>;
@@ -102,6 +107,13 @@ export class UnsupportedSourceFileError extends Error {
   constructor() {
     super("Only valid PDF and XLSX source files are supported.");
     this.name = "UnsupportedSourceFileError";
+  }
+}
+
+export class FileSecurityScanUnavailableError extends Error {
+  constructor() {
+    super("File security scanning is temporarily unavailable.");
+    this.name = "FileSecurityScanUnavailableError";
   }
 }
 

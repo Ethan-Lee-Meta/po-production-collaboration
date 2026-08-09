@@ -1,6 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
 
-import type { ClaimedJob } from "@po-flow/database";
+import {
+  type ClaimedJob,
+  type JobExecutionFence,
+  JobLeaseLostError,
+} from "@po-flow/database";
 
 export interface JobQueue {
   claimNext(options: {
@@ -11,24 +15,36 @@ export interface JobQueue {
   heartbeat(options: {
     id: string;
     workerId: string;
+    executionToken: string;
     leaseSeconds: number;
   }): Promise<void>;
   complete(options: {
     id: string;
     workerId: string;
+    executionToken: string;
     result: Record<string, unknown>;
   }): Promise<void>;
   fail(options: {
     id: string;
     workerId: string;
+    executionToken: string;
     error: string;
     retryDelayMs: number;
   }): Promise<"queued" | "dead_letter">;
 }
 
 export interface JobHandler {
-  execute(job: ClaimedJob): Promise<Record<string, unknown>>;
+  execute(
+    job: ClaimedJob,
+    context: JobExecutionContext,
+  ): Promise<Record<string, unknown>>;
   onDeadLetter?(job: ClaimedJob, error: string): Promise<void>;
+}
+
+export interface JobExecutionContext {
+  fence: JobExecutionFence;
+  signal: AbortSignal;
+  throwIfCancelled(): void;
 }
 
 export interface WorkerLogger {
@@ -69,6 +85,7 @@ export class DurableWorker {
       handlers: ReadonlyMap<string, JobHandler>;
       leaseSeconds: number;
       logger: WorkerLogger;
+      onJobChange?: ((job: ClaimedJob | null) => void) | undefined;
       pollMilliseconds: number;
       queue: JobQueue;
       workerId: string;
@@ -77,7 +94,7 @@ export class DurableWorker {
     this.jobTypes = [...options.handlers.keys()];
   }
 
-  async runOnce(): Promise<boolean> {
+  async runOnce(parentSignal?: AbortSignal): Promise<boolean> {
     const job = await this.options.queue.claimNext({
       workerId: this.options.workerId,
       types: this.jobTypes,
@@ -86,35 +103,65 @@ export class DurableWorker {
     if (!job) {
       return false;
     }
+    this.options.onJobChange?.(job);
     const handler = this.options.handlers.get(job.type);
     if (!handler) {
       throw new Error(`No handler registered for ${job.type}`);
     }
 
+    const executionController = new AbortController();
+    let leaseFailure: unknown;
+    const abortFromParent = () =>
+      executionController.abort(parentSignal?.reason);
+    if (parentSignal?.aborted) abortFromParent();
+    parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+    const fence: JobExecutionFence = {
+      executionToken: job.executionToken,
+      jobId: job.id,
+      workerId: this.options.workerId,
+    };
+    const context: JobExecutionContext = {
+      fence,
+      signal: executionController.signal,
+      throwIfCancelled: () => executionController.signal.throwIfAborted(),
+    };
+    const pendingHeartbeats = new Set<Promise<void>>();
     const heartbeat = setInterval(
       () => {
-        void this.options.queue
+        if (pendingHeartbeats.size > 0 || executionController.signal.aborted) {
+          return;
+        }
+        const operation = this.options.queue
           .heartbeat({
             id: job.id,
             workerId: this.options.workerId,
+            executionToken: job.executionToken,
             leaseSeconds: this.options.leaseSeconds,
           })
           .catch((error: unknown) => {
+            leaseFailure = error;
+            executionController.abort(error);
             this.options.logger.error(
               { error: errorMessage(error), jobId: job.id },
               "Job heartbeat failed",
             );
-          });
+          })
+          .finally(() => pendingHeartbeats.delete(operation));
+        pendingHeartbeats.add(operation);
       },
       Math.max(1_000, Math.floor((this.options.leaseSeconds * 1_000) / 3)),
     );
     heartbeat.unref();
 
     try {
-      const result = await handler.execute(job);
+      const result = await handler.execute(job, context);
+      clearInterval(heartbeat);
+      await Promise.all(pendingHeartbeats);
+      context.throwIfCancelled();
       await this.options.queue.complete({
         id: job.id,
         workerId: this.options.workerId,
+        executionToken: job.executionToken,
         result,
       });
       this.options.logger.info(
@@ -123,12 +170,32 @@ export class DurableWorker {
       );
     } catch (error) {
       const message = errorMessage(error);
-      const nextState = await this.options.queue.fail({
-        id: job.id,
-        workerId: this.options.workerId,
-        error: message,
-        retryDelayMs: retryDelay(job.attempts),
-      });
+      if (leaseFailure || error instanceof JobLeaseLostError) {
+        this.options.logger.error(
+          { error: message, jobId: job.id, type: job.type },
+          "Job lease lost; stale execution discarded",
+        );
+        return true;
+      }
+      let nextState: "queued" | "dead_letter";
+      try {
+        nextState = await this.options.queue.fail({
+          id: job.id,
+          workerId: this.options.workerId,
+          executionToken: job.executionToken,
+          error: message,
+          retryDelayMs: retryDelay(job.attempts),
+        });
+      } catch (failureError) {
+        if (failureError instanceof JobLeaseLostError) {
+          this.options.logger.error(
+            { error: message, jobId: job.id, type: job.type },
+            "Job lease lost before failure could be recorded",
+          );
+          return true;
+        }
+        throw failureError;
+      }
       if (nextState === "dead_letter") {
         await handler.onDeadLetter?.(job, message);
       }
@@ -138,6 +205,8 @@ export class DurableWorker {
       );
     } finally {
       clearInterval(heartbeat);
+      parentSignal?.removeEventListener("abort", abortFromParent);
+      this.options.onJobChange?.(null);
     }
     return true;
   }
@@ -147,7 +216,7 @@ export class DurableWorker {
     while (!signal.aborted) {
       let processed: boolean;
       try {
-        processed = await this.runOnce();
+        processed = await this.runOnce(signal);
         consecutiveFailures = 0;
       } catch (error) {
         if (signal.aborted) {

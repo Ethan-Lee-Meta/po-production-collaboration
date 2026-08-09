@@ -140,7 +140,7 @@ NODE_ENV=development
 ROLE_PREVIEW_ENABLED=true
 ```
 
-开发源码目录保留 `pages/role-preview`；正式 `.release` 目录会物理剔除该页面。旧小程序账号密码入口也只在 development + role preview 模式注册。正式人员权限始终以管理员绑定的后台人员及其服务端角色为准。
+开发源码目录保留 `pages/role-preview-login` 和 `pages/role-preview`。前者只用于本机管理员登录并建立测试会话，后者用于切换服务端返回的测试身份；正式 `.release` 目录会物理剔除这两个页面。旧小程序账号密码入口也只在 development + role preview 模式注册。正式人员权限始终以管理员绑定的后台人员及其服务端角色为准。
 
 ## 页面和角色验收
 

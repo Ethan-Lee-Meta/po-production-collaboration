@@ -1,16 +1,17 @@
 # 建意 PO 生产协同项目交接说明
 
-更新日期：2026-08-06（UTC+8）
+更新日期：2026-08-09（UTC+8）
 
 本文是新电脑、新维护人员、新 Codex 会话或后续开发人员接手项目的首要入口。
 
 开始工作前依次阅读：
 
-1. `HANDOFF.md`
-2. `AGENTS.md`
-3. `README.md`
-4. `docs/po-status-update-2026-08-06.md`
-5. `docs/integration-hardening-roadmap.md`
+1. HANDOFF.md
+2. AGENTS.md
+3. README.md
+4. docs/operations/production-readiness.md
+5. docs/po-status-update-2026-08-06.md
+6. docs/integration-hardening-roadmap.md
 
 ## 1. 状态口径
 
@@ -29,9 +30,9 @@
 | --- | --- | --- |
 | GitHub | `https://github.com/Ethan-Lee-Meta/po-production-collaboration` | 私有主仓库 |
 | 默认分支 | `main` | 新工作必须从最新 `main` 建独立分支 |
-| 当前代码基线 | `f3b76501d2c23e7d6dc840b2b0568a7aedf5b37d` | PR #29 合并后的基线 |
-| 最近完整 CI | Run #755 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
-| 线上地址 | `http://47.120.61.170/` | 仅 HTTP/IP，不能用于正式小程序 |
+| 当前代码基线 | `3767eba9151e1c79e57803574e9384b948cc1a87` | PR #42 squash merge 后的基线 |
+| 最近完整 CI | Run #1154 | 工作区、PostgreSQL/API、生产镜像和容器路由通过 |
+| 线上部署状态 | 当前 main 没有最新生产服务器部署证据 | 不得把 CI 成功视为线上状态 |
 | 最后一次有部署证据的提交 | `f5f23f4adcc445231c164aa69ef9bc1229c65b20` | 2026-08-04 部署记录 |
 | 最后一次有部署证据的 Release | `/srv/po-flow/releases/f5f23f4adcc4` | 服务器发布目录 |
 | 最后一次有部署证据的镜像 | `po-flow:f5f23f4adcc4` | API 与 Worker 镜像 |
@@ -39,7 +40,9 @@
 | Windows 项目目录 | `E:\Jianyi\po-flow-local` | 历史本地工作目录 |
 | WSL 项目目录 | `/mnt/e/Jianyi/po-flow-local` | WSL2 访问路径 |
 
-当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。
+当前开发工作位于 Mac 的 `codex/production-hardening` 分支。该分支加入迁移 `0017_security_runtime`、登录/账号生命周期、上传隔离与扫描、Worker fencing/心跳、保留期清理、安全响应头、依赖审计和隔离 Playwright E2E；尚未创建 PR、未合并 `main`、未部署生产。
+
+当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。当前生产门禁见 docs/operations/production-readiness.md。
 
 确认本地代码：
 
@@ -54,7 +57,7 @@ git rev-parse HEAD
 
 ```bash
 git merge-base --is-ancestor \
-  f3b76501d2c23e7d6dc840b2b0568a7aedf5b37d \
+  3767eba9151e1c79e57803574e9384b948cc1a87 \
   HEAD && echo "已包含当前交接基线"
 ```
 
@@ -82,6 +85,7 @@ git merge-base --is-ancestor \
 | `packages/po-parsers` | 客户专用解析器 |
 | `packages/document-engine` | Excel、业务文件和原始 PO ZIP |
 | `packages/file-storage` | 文件限额、签名、哈希、原子落盘和清理 |
+| `packages/file-security` | OOXML 结构限制、活跃内容拒绝和 ClamAV 扫描 |
 | `infra/scripts` | 部署、备份、监控和恢复演练 |
 | `infra/systemd` | 定时任务 service/timer |
 
@@ -100,6 +104,9 @@ git merge-base --is-ancestor \
 - 正式 PO 只能取消；只有明确标记的测试 PO 可以由管理员永久删除。
 - 工厂名称与数量必须使用独立字段，不再塞入备注。
 - 网页和小程序共用相同 API、数据库、权限和审计记录。
+- 客户资料包含账单主体、收货方和通知方；每个客户/角色最多一条启用默认资料，所有更新要求原因并采用乐观版本校验。
+- PO 导入只提出带来源证据的客户资料候选，不自动修改正式资料；客户资料禁止吸收供应商银行字段。
+- 文件生成排队时冻结所选客户角色资料及版本，之后的资料更新只影响未来文件。
 
 ## 5. 已完成功能
 
@@ -114,7 +121,8 @@ git merge-base --is-ancestor \
 - 服务器聚合总览；
 - 按服务器筛选条件生成完整进度表；
 - 文件中心“选择本页 / 选择全部筛选结果 / 清空选择”；
-- 中英文词库、测试 PO、特殊工序授权、主体资料和客户资料后台入口。
+- 中英文词库、测试 PO、特殊工序授权和主体资料后台入口；
+- 完整客户资料工作台：基础资料、账单、收货/通知、贸易设置、待审核候选和修改历史。
 
 ### 小程序
 
@@ -125,7 +133,7 @@ git merge-base --is-ancestor \
 - 继续加载及“已加载 / 总数”；
 - Bearer Token 会话。
 
-正式微信登录和人员绑定尚未实现。
+正式登录代码路径已具备；真实微信凭据、合法域名、绑定运营流程和真机验收仍是外部上线门禁。
 
 ### 文件与导出
 
@@ -153,65 +161,46 @@ git merge-base --is-ancestor \
 
 ## 6. 本地环境
 
-历史验证环境：
+历史 Windows/WSL 验证记录仍保留；当前推荐在 macOS 使用 Docker Desktop、Node.js 22 和 pnpm 11.18.0。
 
-- Windows 11；
-- PowerShell 7.6.x；
-- WSL2 Ubuntu 24.04；
-- Docker Desktop；
-- Node.js 22（CI 标准）；
-- pnpm 11.18.0。
-
-由于端口冲突，历史本地约定：
+当前一键启动约定：
 
 | 服务 | 地址 |
 | --- | --- |
-| PostgreSQL | `127.0.0.1:55432` |
-| API | `127.0.0.1:18081` |
+| PostgreSQL | `127.0.0.1:5432` |
+| API | `127.0.0.1:8080` |
 | 网页 | `127.0.0.1:4173` |
-
-示例 `.env.local`：
-
-```bash
-export NODE_ENV=development
-export LOG_LEVEL=debug
-export HOST=0.0.0.0
-export PORT=18081
-export DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:55432/po_flow
-export STORAGE_ROOT="/mnt/e/Jianyi/po-flow-local/.data/storage"
-export PUBLIC_ORIGIN=http://127.0.0.1:4173
-export SESSION_COOKIE_SECURE=false
-export ROLE_PREVIEW_ENABLED=true
-```
 
 `ROLE_PREVIEW_ENABLED=true` 只能用于本机开发。生产配置会强制关闭开发角色预览。
 
 ## 7. 本地启动与验证
 
 ```bash
-cd /mnt/e/Jianyi/po-flow-local
+cd <local-repository>
 git fetch origin --prune
-git switch main
-git pull --ff-only origin main
-pnpm install --frozen-lockfile
+git status --short --branch
+corepack pnpm local:up
 ```
 
-启动 PostgreSQL：
+`local:up` 会完成依赖、PostgreSQL、迁移、参考数据、本地管理员、API、Worker 和网页代理的完整启动，并等待 API 与 Worker 心跳都健康。首次生成的管理员密码会显示一次，并保存到 Git 忽略的 `.data/local/admin-password`。Mac 需要先启动 Docker Desktop。本地文件使用结构检查；生产必须使用 ClamAV，扫描器不可用时失败关闭。
+
+Mac Finder 中选中文件或文件夹后按 `Option + Command + C` 复制完整路径；按 `Command + Shift + G` 可粘贴路径前往。路径含空格或中文时在终端中使用双引号。客户资料的管理员流程和文件快照规则见 `docs/operations/customer-master-data.md`。
+
+按 `Ctrl+C` 停止本地应用进程，但保留 PostgreSQL。需要停止 PostgreSQL 时运行：
+
+```bash
+corepack pnpm local:down
+```
+
+`local:down` 不删除命名数据卷。只有明确需要重置测试数据时才应另行执行带 `--volumes` 的 Docker Compose 操作。
+
+如需手工分步调试，可使用：
 
 ```bash
 docker compose -f infra/docker/compose.dev.yml up -d --wait
-```
-
-初始化管理员：
-
-```bash
+pnpm --filter @po-flow/api reference-data:sync
 ADMIN_PASSWORD='replace-with-a-strong-password' \
   pnpm --filter @po-flow/api admin:create
-```
-
-启动 API 和 Worker：
-
-```bash
 pnpm --filter @po-flow/api dev
 pnpm --filter @po-flow/worker dev
 ```
@@ -230,6 +219,8 @@ CI 还会额外执行：
 - 干净生产镜像构建；
 - 镜像提交号和网页资源检查；
 - API、Worker、PostgreSQL 和路由冒烟测试。
+- 隔离 PostgreSQL 的 Playwright 登录、客户编辑和恶意上传回归测试；
+- TLS Nginx 安全响应头、ClamAV 就绪和 Worker 数据库心跳冒烟。
 
 ## 8. 小程序
 
@@ -246,7 +237,7 @@ cd E:\Jianyi\po-flow-local\apps\miniapp
 powershell -ExecutionPolicy Bypass `
   -File .\scripts\open-local-devtools.ps1 `
   -AppId "<本机测试 AppID>" `
-  -ApiBaseUrl "http://127.0.0.1:18081/api/v1"
+  -ApiBaseUrl "http://127.0.0.1:8080/api/v1"
 ```
 
 正式配置必须满足：
@@ -257,7 +248,7 @@ powershell -ExecutionPolicy Bypass `
 - 关闭测试角色切换；
 - AppID、域名和密钥只写入 Git 忽略的本机配置。
 
-当前仍未完成微信 `code` 换取身份、微信用户绑定、管理员人员分配和真机正式验收。
+正式 wx.login → 服务端身份交换代码已具备；真实 AppID/AppSecret、微信用户绑定与管理员人员分配运营流程、合法域名和真机正式验收仍是外部上线门禁。
 
 ## 9. 生产部署边界
 
@@ -314,10 +305,10 @@ powershell -ExecutionPolicy Bypass `
 4. 原始 PDF/XLSX 内嵌图片提取与 `import` 来源关联。
 5. PO 操作记录、版本历史和关联文件页签。
 6. 微信正式登录、用户绑定和人员分配。
-7. 独立测试环境和全流程 E2E。
+7. 小程序真机全流程 E2E。
 8. 网页显式加载更多交互和大数据量验收数据集。
-9. 主页面模块化、Biome CSS specificity 等警告清理。
-10. 当前 `main` 的生产备份、迁移演练、部署和回滚验收。
-11. 仓库管理员人工确认 `main` 分支保护、必需状态检查和禁止直接推送；当前 GitHub 集成无权读取该设置。
+9. 主页面进一步模块化、Biome CSS specificity 等警告清理。
+10. 当前 `main` 的生产备份、迁移 `0017` 演练、ClamAV 首次病毒库同步、部署和回滚验收。
+11. 仓库管理员人工确认 `main` 分支保护、必需状态检查和禁止直接推送；当前 GitHub 计划也限制通过 API 为私有仓库创建该保护；详见 docs/operations/production-readiness.md。
 
 详细状态见 `docs/po-status-update-2026-08-06.md` 和 `docs/integration-hardening-roadmap.md`。

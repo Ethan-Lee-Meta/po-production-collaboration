@@ -1,5 +1,3 @@
-import "./import-style-image-review.css";
-
 import {
   excludeImportStyleImage,
   importStyleImageCandidatesForDraft,

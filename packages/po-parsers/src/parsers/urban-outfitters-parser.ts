@@ -6,6 +6,7 @@ import type {
   ParserValidationIssue,
   PurchaseOrderParser,
 } from "../contracts.js";
+import { extractExplicitPdfMasterDataFields } from "../master-data-candidates.js";
 import {
   extractedField,
   fieldValue,
@@ -43,8 +44,102 @@ function add(
   );
 }
 
+const URBAN_CONSIGNEE_CONFIDENCE = 0.9;
+
+function stripAdjacentMetadata(value: string): string {
+  return normalizeText(
+    value.split(
+      /\s+(?:Season|Booking\s+PO#?|Channel|Pre-Ticket|VAT\s+Code)\s*:/i,
+    )[0] ?? "",
+  );
+}
+
+function extractUrbanConsigneeFields(
+  content: PdfContent,
+): readonly ExtractedField[] {
+  const shipToIndex = content.lines.findIndex((line) =>
+    /\bShip To\s*:/i.test(line.text),
+  );
+  if (shipToIndex < 0) return [];
+  const shipTo = content.lines[shipToIndex];
+  if (!shipTo) return [];
+  const block = content.lines
+    .slice(shipToIndex + 1)
+    .filter((line) => line.page === shipTo.page)
+    .slice(0, 10);
+  const nameIndex = block.findIndex((line) =>
+    /\bURBN\b.+?\bFULFIL(?:L)?MENT CENTER\b/i.test(line.text),
+  );
+  if (nameIndex < 0) return [];
+  const nameLine = block[nameIndex];
+  if (!nameLine) return [];
+  const legalName = stripAdjacentMetadata(
+    nameLine.text.match(/\b(URBN\b.+?\bFULFIL(?:L)?MENT CENTER)\b/i)?.[1] ?? "",
+  );
+  const followingLines = block.slice(nameIndex + 1);
+  const addressLines: typeof followingLines = [];
+  for (const line of followingLines) {
+    if (
+      /^(?:Row\s+Vendor\s+Ticket\s+Extended|Pack Type\s+Vendor Style\s+Item Number)/i.test(
+        line.text,
+      )
+    ) {
+      break;
+    }
+    const cleaned = stripAdjacentMetadata(line.text);
+    if (!cleaned || /^URBN REVISION$/i.test(cleaned)) continue;
+    addressLines.push({ ...line, text: cleaned });
+  }
+  if (!legalName || addressLines.length === 0) return [];
+  const address = addressLines.map((line) => line.text).join("\n");
+  const countryCode = addressLines
+    .at(-1)
+    ?.text.match(/(?:,|\s)([A-Z]{2})$/)?.[1];
+  const groupKey = `master:urban-ship-to:page-${shipTo.page}`;
+  const fields: ExtractedField[] = [
+    extractedField({
+      confidence: URBAN_CONSIGNEE_CONFIDENCE,
+      groupKey,
+      key: "consigneeLegalName",
+      normalizedValue: legalName,
+      originalValue: legalName,
+      provenance: { page: nameLine.page, sourceText: nameLine.text },
+    }),
+    extractedField({
+      confidence: URBAN_CONSIGNEE_CONFIDENCE,
+      groupKey,
+      key: "consigneeAddress",
+      normalizedValue: address,
+      originalValue: address,
+      provenance: {
+        page: shipTo.page,
+        sourceText: addressLines.map((line) => line.text).join(" | "),
+      },
+    }),
+  ];
+  if (countryCode) {
+    fields.push(
+      extractedField({
+        confidence: URBAN_CONSIGNEE_CONFIDENCE,
+        groupKey,
+        key: "consigneeCountryCode",
+        normalizedValue: countryCode,
+        originalValue: countryCode,
+        provenance: {
+          page: addressLines.at(-1)?.page,
+          sourceText: addressLines.at(-1)?.text,
+        },
+      }),
+    );
+  }
+  return fields;
+}
+
 export function extractUrbanOutfittersFields(content: PdfContent) {
-  const fields: ExtractedField[] = [];
+  const fields: ExtractedField[] = [
+    ...extractExplicitPdfMasterDataFields(content),
+    ...extractUrbanConsigneeFields(content),
+  ];
   add(fields, "customerCode", "Urban Outfitters", "URBAN_OUTFITTERS");
   add(
     fields,
@@ -124,7 +219,7 @@ export function extractUrbanOutfittersFields(content: PdfContent) {
 
 export class UrbanOutfittersPurchaseOrderParser implements PurchaseOrderParser {
   readonly key = "urban-outfitters-po-pdf";
-  readonly version = "1.0.0";
+  readonly version = "1.0.1";
   readonly priority = 20;
 
   async detect(file: ParserFile): Promise<DetectionResult> {
@@ -140,6 +235,7 @@ export class UrbanOutfittersPurchaseOrderParser implements PurchaseOrderParser {
     ].filter((pattern) => pattern.test(content.text)).length;
     return {
       confidence: labels === 4 ? 0.99 : labels / 5,
+      ...(labels >= 3 ? { customerCode: "URBAN_OUTFITTERS" } : {}),
       reasons: [`Matched ${labels} of 4 Urban Outfitters labels.`],
     };
   }

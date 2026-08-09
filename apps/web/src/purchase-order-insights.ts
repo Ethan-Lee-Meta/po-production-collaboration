@@ -1,3 +1,5 @@
+import type { AuditLogItem } from "./types.js";
+
 export interface PurchaseOrderVersionInsight {
   changeReason: string | null;
   changedFields: string[];
@@ -9,16 +11,7 @@ export interface PurchaseOrderVersionInsight {
   version: number;
 }
 
-export interface PurchaseOrderHistoryInsight {
-  action: string;
-  actorId: string | null;
-  actorName: string | null;
-  createdAt: string;
-  entityType: string;
-  id: string;
-  reason: string | null;
-  sourceClient: string | null;
-}
+export type PurchaseOrderHistoryInsight = AuditLogItem;
 
 export interface PurchaseOrderSourceFileInsight {
   createdAt: string;
@@ -61,8 +54,18 @@ export interface PurchaseOrderInsights {
 
 const actionLabels: Record<string, string> = {
   "purchase_order.cancelled": "取消 PO",
+  "purchase_order.completed": "完成 PO",
   "purchase_order.created": "创建 PO",
   "purchase_order.version_created": "保存新版本",
+  "status.image_import_replaced": "替换导入款式图片",
+  "status.image_imported": "导入款式图片",
+  "status.image_replaced": "替换款式图片",
+  "status.image_uploaded": "上传款式图片",
+  "status.manually_completed": "手工完成状态",
+  "status.quantity_added": "增加完成数量",
+  "status.value_updated": "更新节点状态",
+  "workflow.activated": "激活生产流程",
+  "workflow.special_process_decided": "决定特殊工序",
 };
 
 const fieldLabels: Record<string, string> = {
@@ -126,7 +129,7 @@ function formatInsightDateTime(value: string): string {
   );
 }
 
-function actorLabel(name: string | null, sourceClient: string | null): string {
+function actorLabel(name: string | null, sourceClient: string): string {
   const actor = name?.trim() || "系统";
   const source =
     sourceClient === "miniapp"
@@ -135,6 +138,22 @@ function actorLabel(name: string | null, sourceClient: string | null): string {
         ? "网页"
         : null;
   return source ? `${actor} · ${source}` : actor;
+}
+
+function historyDetail(event: PurchaseOrderHistoryInsight): string {
+  const parts = [event.reason];
+  if (event.quantityDelta !== null) parts.push(`本次 +${event.quantityDelta}`);
+  if (event.cumulativeQuantity !== null) {
+    parts.push(`累计 ${event.cumulativeQuantity}`);
+  }
+  if (event.releasedQuantity !== null) {
+    parts.push(`节点放行 ${event.releasedQuantity}`);
+  }
+  return parts.filter(Boolean).join(" · ");
+}
+
+function historyContext(event: PurchaseOrderHistoryInsight): string {
+  return [event.stageLabel, event.fieldLabel].filter(Boolean).join(" · ");
 }
 
 function renderVersions(insights: PurchaseOrderInsights): string {
@@ -162,10 +181,11 @@ function renderHistory(insights: PurchaseOrderInsights): string {
     return '<p class="po-insights-empty">暂无操作记录。</p>';
   }
   return `<div class="po-insights-timeline">${insights.history
-    .map(
-      (event) =>
-        `<article class="po-insights-timeline-item"><span class="po-insights-dot" aria-hidden="true"></span><div><div class="po-insights-item-head"><b>${escapeHtml(purchaseOrderActionLabel(event.action))}</b><time>${formatInsightDateTime(event.createdAt)}</time></div>${event.reason ? `<p>${escapeHtml(event.reason)}</p>` : ""}<span class="po-insights-muted">${escapeHtml(actorLabel(event.actorName, event.sourceClient))}</span></div></article>`,
-    )
+    .map((event) => {
+      const detail = historyDetail(event);
+      const context = historyContext(event);
+      return `<article class="po-insights-timeline-item"><span class="po-insights-dot" aria-hidden="true"></span><div><div class="po-insights-item-head"><b>${escapeHtml(purchaseOrderActionLabel(event.action))}</b><time>${formatInsightDateTime(event.createdAt)}</time></div>${context ? `<span class="po-insights-context">${escapeHtml(context)}</span>` : ""}${detail ? `<p>${escapeHtml(detail)}</p>` : ""}<span class="po-insights-muted">${escapeHtml(actorLabel(event.actorName, event.sourceClient))}</span></div></article>`;
+    })
     .join("")}</div>`;
 }
 

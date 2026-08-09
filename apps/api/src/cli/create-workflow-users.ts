@@ -1,12 +1,11 @@
 import { randomBytes } from "node:crypto";
-
+import { SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY } from "@po-flow/contracts";
 import {
   createDatabase,
   migrateDatabase,
   schema,
   seedWorkflowV3,
 } from "@po-flow/database";
-import { SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY } from "@po-flow/contracts";
 import { eq } from "drizzle-orm";
 
 import { hashPassword } from "../auth/password.js";
@@ -100,6 +99,7 @@ try {
               username: definition.username,
               displayName: definition.displayName,
               passwordHash: passwordHash as string,
+              mustChangePassword: true,
             })
             .returning({ id: schema.users.id });
       const [role] = await transaction

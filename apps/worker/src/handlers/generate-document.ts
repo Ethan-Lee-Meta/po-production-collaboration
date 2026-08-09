@@ -12,7 +12,7 @@ import {
 } from "@po-flow/document-engine";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 
-import type { JobHandler } from "../queue/worker.js";
+import type { JobExecutionContext, JobHandler } from "../queue/worker.js";
 
 const MAX_EXPORT_STYLE_IMAGE_BYTES = 8 * 1_024 * 1_024;
 const EXPORT_STYLE_IMAGE_MEDIA_TYPES = new Set([
@@ -96,15 +96,21 @@ export class GenerateDocumentHandler implements JobHandler {
     private readonly styleImages: StyleImageRepository,
   ) {}
 
-  async execute(job: ClaimedJob): Promise<Record<string, unknown>> {
+  async execute(
+    job: ClaimedJob,
+    context: JobExecutionContext,
+  ): Promise<Record<string, unknown>> {
+    context.throwIfCancelled();
     const id = generationBatchId(job);
     const existing = await this.documents.findById(id);
     if (!existing) throw new Error("Generation batch no longer exists");
     if (existing.state === "completed" && existing.fileId) {
       return { fileId: existing.fileId, generationBatchId: id, reused: true };
     }
-    await this.documents.markProcessing(id);
+    await this.documents.markProcessing(id, context.fence);
+    context.throwIfCancelled();
     const generation = await this.documents.loadGeneration(id);
+    context.throwIfCancelled();
     const common = {
       batchId: id,
       dataCutoffAt: generation.dataCutoffAt.toISOString(),
@@ -128,18 +134,23 @@ export class GenerateDocumentHandler implements JobHandler {
       let stored: Awaited<typeof storePromise>;
       try {
         [stored] = await Promise.all([storePromise, output.completion]);
+        context.throwIfCancelled();
       } catch (error) {
         const partial = await storePromise.catch(() => null);
         if (partial) await this.storage.delete(partial.storageKey);
         throw error;
       }
       try {
-        await this.documents.markCompleted(id, {
-          customerId: null,
-          filename: output.filename,
-          mediaType: output.mediaType,
-          ...stored,
-        });
+        await this.documents.markCompleted(
+          id,
+          {
+            customerId: null,
+            filename: output.filename,
+            mediaType: output.mediaType,
+            ...stored,
+          },
+          context.fence,
+        );
       } catch (error) {
         await this.storage.delete(stored.storageKey);
         throw error;
@@ -175,15 +186,20 @@ export class GenerateDocumentHandler implements JobHandler {
       extension: ".xlsx",
     });
     try {
-      await this.documents.markCompleted(id, {
-        customerId:
-          generation.templateKey === "internal-progress-v1"
-            ? null
-            : (generation.purchaseOrders[0]?.customerId ?? null),
-        filename: output.filename,
-        mediaType: output.mediaType,
-        ...stored,
-      });
+      context.throwIfCancelled();
+      await this.documents.markCompleted(
+        id,
+        {
+          customerId:
+            generation.templateKey === "internal-progress-v1"
+              ? null
+              : (generation.purchaseOrders[0]?.customerId ?? null),
+          filename: output.filename,
+          mediaType: output.mediaType,
+          ...stored,
+        },
+        context.fence,
+      );
     } catch (error) {
       await this.storage.delete(stored.storageKey);
       throw error;

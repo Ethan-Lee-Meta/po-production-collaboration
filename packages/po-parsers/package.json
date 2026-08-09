@@ -14,6 +14,7 @@
     "dist"
   ],
   "dependencies": {
+    "@po-flow/file-security": "workspace:*",
     "exceljs": "catalog:",
     "pdfjs-dist": "catalog:"
   },

@@ -301,7 +301,9 @@ describeWithDatabase("style image API", () => {
       headers: { cookie: viewerAuth.cookie },
     });
     expect(content.statusCode).toBe(200);
+    expect(content.headers["cache-control"]).toBe("private, no-store");
     expect(content.headers["content-type"]).toContain("image/png");
+    expect(content.headers["x-content-type-options"]).toBe("nosniff");
     expect(content.rawPayload).toEqual(png("first"));
 
     const operatorHistory = await app.inject({
@@ -325,6 +327,100 @@ describeWithDatabase("style image API", () => {
       "purchase_order.style_image.replaced",
       "purchase_order.style_image.uploaded",
     ]);
+  });
+
+  it("deletes persisted style images and their files with an explicitly marked test PO", async () => {
+    const uploaded = await upload(adminAuth, imageVersion);
+    expect(uploaded.statusCode).toBe(201);
+    expect(await storedImageCount()).toBe(1);
+
+    await connection.db
+      .update(schema.purchaseOrders)
+      .set({ extraData: { isTest: true } })
+      .where(eq(schema.purchaseOrders.id, purchaseOrderId));
+    const [currentPurchaseOrder] = await connection.db
+      .select({ rowVersion: schema.purchaseOrders.rowVersion })
+      .from(schema.purchaseOrders)
+      .where(eq(schema.purchaseOrders.id, purchaseOrderId));
+    if (!currentPurchaseOrder) {
+      throw new Error("Expected test purchase order");
+    }
+
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/test`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        rowVersion: currentPurchaseOrder.rowVersion,
+        confirmationPoNumber: "PO-STYLE-IMAGE",
+        reason: "清理带款式图片的测试 PO",
+      },
+    });
+
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toMatchObject({
+      deleted: true,
+      deletedFileCount: 1,
+      poNumber: "PO-STYLE-IMAGE",
+    });
+    expect(await storedImageCount()).toBe(0);
+    const images = await connection.db
+      .select()
+      .from(schema.styleImages)
+      .where(eq(schema.styleImages.purchaseOrderId, purchaseOrderId));
+    expect(images).toHaveLength(0);
+  });
+
+  it("keeps a content-addressed image file referenced by an import candidate", async () => {
+    const uploaded = await upload(adminAuth, imageVersion);
+    expect(uploaded.statusCode).toBe(201);
+    const [styleImage] = await connection.db
+      .select({ storageKey: schema.styleImages.storageKey })
+      .from(schema.styleImages)
+      .where(eq(schema.styleImages.purchaseOrderId, purchaseOrderId));
+    if (!styleImage) throw new Error("Expected uploaded style image");
+    await connection.db.insert(schema.sourceFiles).values({
+      customerId: wallisId,
+      sha256: "f".repeat(64),
+      originalName: "pending-import.xlsx",
+      storedName: "pending-import.xlsx",
+      storageKey: "source-files/pending-import.xlsx",
+      mediaType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      sizeBytes: 1_024,
+      state: "review",
+      metadata: { styleImages: [{ storageKey: styleImage.storageKey }] },
+    });
+    await connection.db
+      .update(schema.purchaseOrders)
+      .set({ extraData: { isTest: true } })
+      .where(eq(schema.purchaseOrders.id, purchaseOrderId));
+    const [currentPurchaseOrder] = await connection.db
+      .select({ rowVersion: schema.purchaseOrders.rowVersion })
+      .from(schema.purchaseOrders)
+      .where(eq(schema.purchaseOrders.id, purchaseOrderId));
+    if (!currentPurchaseOrder) throw new Error("Expected test purchase order");
+
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/purchase-orders/${purchaseOrderId}/test`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        rowVersion: currentPurchaseOrder.rowVersion,
+        confirmationPoNumber: "PO-STYLE-IMAGE",
+        reason: "保留导入候选图片文件",
+      },
+    });
+
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toMatchObject({ deletedFileCount: 0 });
+    expect(await storedImageCount()).toBe(1);
   });
 
   it("preflights query versions before reading miniapp upload files", async () => {

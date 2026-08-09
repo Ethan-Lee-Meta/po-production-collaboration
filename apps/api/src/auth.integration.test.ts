@@ -62,7 +62,7 @@ describeWithDatabase("authentication API", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "audit_events" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "audit_events", "login_throttle_buckets" CASCADE',
     );
     await seedRoleMatrix(connection.db);
   });
@@ -72,6 +72,7 @@ describeWithDatabase("authentication API", () => {
   });
 
   async function createUser(options?: {
+    mustChangePassword?: boolean;
     role?: (typeof ROLE_MATRIX)[number]["key"];
     state?: "active" | "disabled";
     username?: string;
@@ -83,6 +84,7 @@ describeWithDatabase("authentication API", () => {
         username,
         displayName: "测试用户",
         passwordHash: await hashPassword("correct-password"),
+        mustChangePassword: options?.mustChangePassword ?? false,
         state: options?.state ?? "active",
       })
       .returning({ id: schema.users.id });
@@ -129,6 +131,71 @@ describeWithDatabase("authentication API", () => {
     });
     expect(sessionResponse.statusCode).toBe(200);
     expect(sessionResponse.json().user.username).toBe("admin");
+  });
+
+  it("uses an eight-hour standard session when rememberMe is omitted", async () => {
+    await createUser();
+    const before = Date.now();
+    const response = await login("127.0.0.18");
+    const [session] = await connection.db.select().from(schema.sessions);
+
+    expect(response.statusCode).toBe(200);
+    expect(session?.kind).toBe("standard");
+    expect(session?.expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + 8 * 60 * 60 * 1_000,
+    );
+    expect(session?.expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 8 * 60 * 60 * 1_000,
+    );
+  });
+
+  it("creates a thirty-day remembered web session with persistent cookies", async () => {
+    await createUser();
+    const before = Date.now();
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "127.0.0.19",
+      payload: {
+        username: "admin",
+        password: "correct-password",
+        rememberMe: true,
+      },
+    });
+    const [session] = await connection.db.select().from(schema.sessions);
+
+    expect(response.statusCode).toBe(200);
+    expect(session?.kind).toBe("remembered");
+    expect(session?.expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + 30 * 24 * 60 * 60 * 1_000,
+    );
+    expect(session?.expiresAt.getTime()).toBeLessThanOrEqual(
+      Date.now() + 30 * 24 * 60 * 60 * 1_000,
+    );
+    const setCookie = response.headers["set-cookie"];
+    expect(JSON.stringify(setCookie)).toMatch(/Max-Age=(259199[89]|2592000)/);
+  });
+
+  it("persists username throttling across requests from different IPs", async () => {
+    await createUser();
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const failed = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        remoteAddress: `198.51.100.${attempt + 1}`,
+        payload: { username: "admin", password: "wrong-password" },
+      });
+      expect(failed.statusCode).toBe(401);
+    }
+
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "198.51.100.100",
+      payload: { username: "admin", password: "correct-password" },
+    });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json()).toMatchObject({ code: "RATE_LIMITED" });
   });
 
   it("uses the same generic rejection for invalid and disabled accounts", async () => {
@@ -236,12 +303,70 @@ describeWithDatabase("authentication API", () => {
     }
   });
 
-  it("rate limits repeated login attempts by source IP", async () => {
+  it("lets an administrator preview a forced-change workflow identity", async () => {
+    await createUser();
+    const targetUserId = await createUser({
+      mustChangePassword: true,
+      role: "front_finishing",
+      username: "preview-target",
+    });
+    const previewConnection = createDatabase(testDatabaseUrl as string, 4);
+    const previewApp = await buildApp({
+      config: { ...config, rolePreviewEnabled: true },
+      databaseConnection: previewConnection,
+    });
+
+    try {
+      const loginResponse = await previewApp.inject({
+        method: "POST",
+        url: "/api/v1/auth/miniapp/login",
+        payload: { username: "admin", password: "correct-password" },
+      });
+      expect(loginResponse.statusCode).toBe(200);
+
+      const previewResponse = await previewApp.inject({
+        method: "POST",
+        url: "/api/v1/auth/miniapp/test-session",
+        headers: {
+          authorization: `Bearer ${loginResponse.json().accessToken}`,
+        },
+        payload: { userId: targetUserId },
+      });
+      expect(previewResponse.statusCode).toBe(200);
+      expect(previewResponse.json().user).toMatchObject({
+        mustChangePassword: false,
+        roles: ["front_finishing"],
+      });
+
+      const tasksResponse = await previewApp.inject({
+        method: "GET",
+        url: "/api/v1/workflow-tasks?scope=mine&bucket=ready",
+        headers: {
+          authorization: `Bearer ${previewResponse.json().accessToken}`,
+        },
+      });
+      expect(tasksResponse.statusCode).toBe(200);
+
+      const disabledPreviewResponse = await app.inject({
+        method: "GET",
+        url: "/api/v1/auth/session",
+        headers: {
+          authorization: `Bearer ${previewResponse.json().accessToken}`,
+        },
+      });
+      expect(disabledPreviewResponse.statusCode).toBe(401);
+    } finally {
+      await previewApp.close();
+    }
+  });
+
+  it("rate limits the forwarded client IP only through a trusted proxy", async () => {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const response = await app.inject({
         method: "POST",
         url: "/api/v1/auth/login",
-        remoteAddress: "127.0.0.15",
+        remoteAddress: "127.0.0.1",
+        headers: { "x-forwarded-for": "203.0.113.15" },
         payload: { username: "unknown", password: "wrong-password" },
       });
       expect(response.statusCode).toBe(401);
@@ -249,11 +374,42 @@ describeWithDatabase("authentication API", () => {
     const blocked = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
-      remoteAddress: "127.0.0.15",
+      remoteAddress: "127.0.0.1",
+      headers: { "x-forwarded-for": "203.0.113.15" },
       payload: { username: "unknown", password: "wrong-password" },
     });
     expect(blocked.statusCode).toBe(429);
     expect(blocked.json().code).toBe("RATE_LIMITED");
+
+    const otherClient = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "127.0.0.1",
+      headers: { "x-forwarded-for": "203.0.113.16" },
+      payload: { username: "unknown", password: "wrong-password" },
+    });
+    expect(otherClient.statusCode).toBe(401);
+  });
+
+  it("does not accept a forwarded client IP from an untrusted direct source", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/auth/login",
+        remoteAddress: "198.18.0.1",
+        headers: { "x-forwarded-for": `203.0.113.${20 + attempt}` },
+        payload: { username: "unknown", password: "wrong-password" },
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    const blocked = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/login",
+      remoteAddress: "198.18.0.1",
+      headers: { "x-forwarded-for": "203.0.113.99" },
+      payload: { username: "unknown", password: "wrong-password" },
+    });
+    expect(blocked.statusCode).toBe(429);
   });
 
   it("records successful authentication without storing raw tokens", async () => {

@@ -1,5 +1,3 @@
-import "./purchase-order-insights.css";
-
 import {
   renderPurchaseOrderInsights,
   type PurchaseOrderInsights,

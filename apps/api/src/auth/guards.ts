@@ -28,9 +28,16 @@ function unauthorized(): ApplicationError {
   });
 }
 
+const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
+  "/api/v1/account/password",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/session",
+]);
+
 export function createAuthGuards(options: {
   csrfCookieName: string;
   repository: IdentityRepository;
+  rolePreviewEnabled: boolean;
   sessionCookieName: string;
   toPublicUser: (record: SessionIdentityRecord) => AuthenticatedUser;
 }) {
@@ -51,6 +58,9 @@ export function createAuthGuards(options: {
     if (!record) {
       throw unauthorized();
     }
+    if (record.kind === "role_preview" && !options.rolePreviewEnabled) {
+      throw unauthorized();
+    }
 
     request.authContext = {
       authenticationMethod: bearerToken ? "bearer" : "cookie",
@@ -58,6 +68,19 @@ export function createAuthGuards(options: {
       user: options.toPublicUser(record),
     };
     await options.repository.touchSession(record.sessionId);
+    const requestPath = request.url.split("?", 1)[0];
+    if (
+      record.mustChangePassword &&
+      record.kind !== "role_preview" &&
+      requestPath &&
+      !PASSWORD_CHANGE_ALLOWED_PATHS.has(requestPath)
+    ) {
+      throw new ApplicationError({
+        code: "PASSWORD_CHANGE_REQUIRED",
+        message: "首次使用或密码重置后必须先修改密码。",
+        statusCode: 403,
+      });
+    }
   };
 
   const requireCsrf: preHandlerHookHandler = async (request) => {

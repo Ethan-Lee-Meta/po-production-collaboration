@@ -1,4 +1,6 @@
-import { and, eq, gte, lte, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+
+import { and, eq, gt, gte, lte, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { jobs } from "../schema/jobs.js";
@@ -10,7 +12,41 @@ export class JobLeaseLostError extends Error {
   }
 }
 
-export type ClaimedJob = typeof jobs.$inferSelect;
+export interface JobExecutionFence {
+  executionToken: string;
+  jobId: string;
+  workerId: string;
+}
+
+export type ClaimedJob = Omit<
+  typeof jobs.$inferSelect,
+  "executionToken" | "lockedBy"
+> & {
+  executionToken: string;
+  lockedBy: string;
+};
+
+export async function assertJobExecution(
+  database: Pick<Database, "select">,
+  fence: JobExecutionFence,
+  now = new Date(),
+): Promise<void> {
+  const [record] = await database
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.id, fence.jobId),
+        eq(jobs.state, "processing"),
+        eq(jobs.lockedBy, fence.workerId),
+        eq(jobs.executionToken, fence.executionToken),
+        gt(jobs.leaseExpiresAt, now),
+      ),
+    )
+    .for("update")
+    .limit(1);
+  if (!record) throw new JobLeaseLostError();
+}
 
 export class JobRepository {
   constructor(private readonly database: Database) {}
@@ -36,6 +72,7 @@ export class JobRepository {
     );
     const nowIso = now.toISOString();
     const leaseExpiresAtIso = leaseExpiresAt.toISOString();
+    const executionToken = randomUUID();
 
     return this.database.transaction(async (transaction) => {
       await transaction
@@ -47,6 +84,7 @@ export class JobRepository {
           lockedBy: null,
           heartbeatAt: null,
           leaseExpiresAt: null,
+          executionToken: null,
           updatedAt: now,
           lastError: "Worker lease expired after maximum attempts.",
         })
@@ -82,6 +120,7 @@ export class JobRepository {
             locked_by = ${options.workerId},
             heartbeat_at = ${nowIso},
             lease_expires_at = ${leaseExpiresAtIso},
+            execution_token = ${executionToken},
             last_error = null,
             updated_at = ${nowIso}
           from candidate
@@ -98,13 +137,17 @@ export class JobRepository {
         .from(jobs)
         .where(eq(jobs.id, claimedId))
         .limit(1);
-      return claimed ?? null;
+      if (!claimed?.executionToken || !claimed.lockedBy) {
+        throw new Error("Claimed job has no execution ownership tuple");
+      }
+      return claimed as ClaimedJob;
     });
   }
 
   async heartbeat(options: {
     id: string;
     workerId: string;
+    executionToken: string;
     leaseSeconds: number;
     now?: Date | undefined;
   }): Promise<void> {
@@ -121,6 +164,8 @@ export class JobRepository {
           eq(jobs.id, options.id),
           eq(jobs.state, "processing"),
           eq(jobs.lockedBy, options.workerId),
+          eq(jobs.executionToken, options.executionToken),
+          gt(jobs.leaseExpiresAt, now),
         ),
       )
       .returning({ id: jobs.id });
@@ -132,6 +177,7 @@ export class JobRepository {
   async complete(options: {
     id: string;
     workerId: string;
+    executionToken: string;
     result: Record<string, unknown>;
     now?: Date | undefined;
   }): Promise<void> {
@@ -146,6 +192,7 @@ export class JobRepository {
         lockedBy: null,
         heartbeatAt: null,
         leaseExpiresAt: null,
+        executionToken: null,
         updatedAt: now,
       })
       .where(
@@ -153,6 +200,8 @@ export class JobRepository {
           eq(jobs.id, options.id),
           eq(jobs.state, "processing"),
           eq(jobs.lockedBy, options.workerId),
+          eq(jobs.executionToken, options.executionToken),
+          gt(jobs.leaseExpiresAt, now),
         ),
       )
       .returning({ id: jobs.id });
@@ -164,6 +213,7 @@ export class JobRepository {
   async fail(options: {
     id: string;
     workerId: string;
+    executionToken: string;
     error: string;
     retryDelayMs: number;
     now?: Date | undefined;
@@ -178,6 +228,8 @@ export class JobRepository {
             eq(jobs.id, options.id),
             eq(jobs.state, "processing"),
             eq(jobs.lockedBy, options.workerId),
+            eq(jobs.executionToken, options.executionToken),
+            gt(jobs.leaseExpiresAt, now),
           ),
         )
         .for("update")
@@ -199,6 +251,7 @@ export class JobRepository {
           lockedBy: null,
           heartbeatAt: null,
           leaseExpiresAt: null,
+          executionToken: null,
           lastError: options.error.slice(0, 4_000),
           updatedAt: now,
         })
@@ -207,7 +260,11 @@ export class JobRepository {
     });
   }
 
-  async release(id: string, workerId: string): Promise<void> {
+  async release(
+    id: string,
+    workerId: string,
+    executionToken: string,
+  ): Promise<void> {
     const now = new Date();
     await this.database
       .update(jobs)
@@ -218,6 +275,7 @@ export class JobRepository {
         lockedBy: null,
         heartbeatAt: null,
         leaseExpiresAt: null,
+        executionToken: null,
         updatedAt: now,
       })
       .where(
@@ -225,6 +283,8 @@ export class JobRepository {
           eq(jobs.id, id),
           eq(jobs.state, "processing"),
           eq(jobs.lockedBy, workerId),
+          eq(jobs.executionToken, executionToken),
+          gt(jobs.leaseExpiresAt, now),
         ),
       );
   }

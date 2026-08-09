@@ -1,7 +1,6 @@
 import { desc, eq, inArray, or } from "drizzle-orm";
 
 import type { Database } from "../client.js";
-import { auditEvents } from "../schema/audit.js";
 import {
   documentTemplates,
   generatedFiles,
@@ -14,6 +13,7 @@ import {
   purchaseOrderVersions,
   sourceFiles,
 } from "../schema/purchase-orders.js";
+import { AuditLogRepository } from "./audit-log-repository.js";
 
 export interface PurchaseOrderInsightsAccess {
   includeGeneratedFiles: boolean;
@@ -34,7 +34,11 @@ export function changedSnapshotFields(
 }
 
 export class PurchaseOrderInsightsRepository {
-  constructor(private readonly database: Database) {}
+  private readonly auditLogs: AuditLogRepository;
+
+  constructor(private readonly database: Database) {
+    this.auditLogs = new AuditLogRepository(database);
+  }
 
   async findByPurchaseOrderId(
     purchaseOrderId: string,
@@ -87,22 +91,10 @@ export class PurchaseOrderInsightsRepository {
     }));
     const versions = versionsChronological.reverse();
 
-    const history = await this.database
-      .select({
-        action: auditEvents.action,
-        actorId: auditEvents.actorId,
-        actorName: users.displayName,
-        createdAt: auditEvents.createdAt,
-        entityType: auditEvents.entityType,
-        id: auditEvents.id,
-        reason: auditEvents.reason,
-        sourceClient: auditEvents.sourceClient,
-      })
-      .from(auditEvents)
-      .leftJoin(users, eq(auditEvents.actorId, users.id))
-      .where(eq(auditEvents.purchaseOrderId, purchaseOrderId))
-      .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
-      .limit(100);
+    const { items: history } = await this.auditLogs.listPurchaseOrderTimeline(
+      purchaseOrderId,
+      100,
+    );
 
     const versionSourceFileRows = access.includeSourceFiles
       ? await this.database

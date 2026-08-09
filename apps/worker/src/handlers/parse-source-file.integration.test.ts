@@ -4,6 +4,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 
 import {
+  type ClaimedJob,
+  CustomerMasterDataRepository,
   createDatabase,
   type DatabaseConnection,
   ImportRepository,
@@ -21,7 +23,11 @@ import {
 } from "@po-flow/po-parsers";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { DurableWorker, type WorkerLogger } from "../queue/worker.js";
+import {
+  DurableWorker,
+  type JobExecutionContext,
+  type WorkerLogger,
+} from "../queue/worker.js";
 import { ParseSourceFileHandler } from "./parse-source-file.js";
 
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -95,6 +101,7 @@ describeWithDatabase("parse-source-file worker journey", () => {
             storage,
             new ParserRegistry([], new ManualReviewParser()),
             new TranslationRepository(connection.db),
+            new CustomerMasterDataRepository(connection.db),
           ),
         ],
       ]),
@@ -192,7 +199,44 @@ describeWithDatabase("parse-source-file worker journey", () => {
         customerCode: "WALLIS",
         reasons: ["test fixture"],
       }),
-      extract: async () => [],
+      extract: async () => [
+        {
+          confidence: 0.99,
+          groupKey: "master:page-1",
+          key: "customerCode",
+          normalizedValue: "WALLIS",
+          originalValue: "Wallis",
+          provenance: { page: 1, sourceText: "Customer: Wallis" },
+        },
+        {
+          confidence: 0.96,
+          groupKey: "master:page-1",
+          key: "billToLegalName",
+          originalValue: "Wallis Retail Limited",
+          provenance: {
+            page: 1,
+            sourceText: "Bill To: Wallis Retail Limited",
+          },
+        },
+        {
+          confidence: 0.96,
+          groupKey: "master:page-1",
+          key: "billToAddress",
+          originalValue: "10 Example Street, London",
+          provenance: {
+            page: 1,
+            sourceText: "Bill To Address: 10 Example Street, London",
+          },
+        },
+        {
+          confidence: 0.96,
+          groupKey: "master:page-1",
+          key: "billToCountryCode",
+          normalizedValue: "GB",
+          originalValue: "GB",
+          provenance: { page: 1, sourceText: "Bill To Country: GB" },
+        },
+      ],
       normalize: async () => [
         {
           colorOriginal: "Black",
@@ -203,18 +247,15 @@ describeWithDatabase("parse-source-file worker journey", () => {
       ],
       validate: () => [],
     };
+    const parseHandler = new ParseSourceFileHandler(
+      imports,
+      storage,
+      new ParserRegistry([wallisParser], new ManualReviewParser()),
+      translations,
+      new CustomerMasterDataRepository(connection.db),
+    );
     const worker = new DurableWorker({
-      handlers: new Map([
-        [
-          "parse_source_file",
-          new ParseSourceFileHandler(
-            imports,
-            storage,
-            new ParserRegistry([wallisParser], new ManualReviewParser()),
-            translations,
-          ),
-        ],
-      ]),
+      handlers: new Map([["parse_source_file", parseHandler]]),
       leaseSeconds: 30,
       logger: { info: () => undefined, error: () => undefined },
       pollMilliseconds: 100,
@@ -240,5 +281,69 @@ describeWithDatabase("parse-source-file worker journey", () => {
         },
       },
     );
+    const firstCandidates = await connection.db
+      .select()
+      .from(schema.customerProfileCandidates);
+    expect(firstCandidates).toHaveLength(1);
+    expect(firstCandidates[0]).toMatchObject({
+      customerCode: "WALLIS",
+      customerId: expect.any(String),
+      proposedData: {
+        address: "10 Example Street, London",
+        countryCode: "GB",
+        legalName: "Wallis Retail Limited",
+      },
+      role: "customer",
+      sourceFileId: queued.sourceFile.id,
+      status: "pending",
+    });
+    expect(await connection.db.select().from(schema.tradeProfiles)).toEqual([]);
+
+    const executionToken = "80000000-0000-4000-8000-000000000099";
+    await connection.db.update(schema.jobs).set({
+      executionToken,
+      heartbeatAt: new Date(),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      lockedAt: new Date(),
+      lockedBy: "test-worker",
+      state: "processing",
+    });
+    const context: JobExecutionContext = {
+      fence: {
+        executionToken,
+        jobId: queued.jobId,
+        workerId: "test-worker",
+      },
+      signal: new AbortController().signal,
+      throwIfCancelled() {
+        this.signal.throwIfAborted();
+      },
+    };
+    await parseHandler.execute(
+      {
+        executionToken,
+        id: queued.jobId,
+        lockedBy: "test-worker",
+        payload: { sourceFileId: queued.sourceFile.id },
+      } as unknown as ClaimedJob,
+      context,
+    );
+    expect(
+      await connection.db.select().from(schema.customerProfileCandidates),
+    ).toHaveLength(1);
+  });
+
+  it("resolves exact code, name, or alias only when they identify one customer", async () => {
+    const imports = new ImportRepository(connection.db);
+
+    await expect(
+      imports.resolveCustomerReferences(["  wallis  "]),
+    ).resolves.toMatchObject({ code: "WALLIS" });
+    await expect(
+      imports.resolveCustomerReferences(["Wallis", "NEXT UK"]),
+    ).resolves.toBeNull();
+    await expect(
+      imports.resolveCustomerReferences(["Unknown Retailer"]),
+    ).resolves.toBeNull();
   });
 });

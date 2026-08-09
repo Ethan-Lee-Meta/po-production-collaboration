@@ -113,6 +113,34 @@
       "when": 1786102200000,
       "tag": "0015_wechat_miniapp_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1786236150752,
+      "tag": "0016_customer_master_data",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1786247807153,
+      "tag": "0017_security_runtime",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1786259502510,
+      "tag": "0018_needy_sunset_bain",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1786269062324,
+      "tag": "0019_overrated_the_renegades",
+      "breakpoints": true
     }
   ]
 }

@@ -232,6 +232,49 @@ describeWithDatabase("permission boundaries", () => {
     expect(administration.json().code).toBe("FORBIDDEN");
   });
 
+  it("reserves trade-profile mutations for administrators", async () => {
+    const delegate = requiredAuth("delegate");
+    const profilePayload = {
+      active: true,
+      customerId: null,
+      data: {
+        address: "Dongguan, China",
+        countryCode: "CN",
+        legalName: "Factory Ltd",
+      },
+      isDefault: false,
+      kind: "company",
+      reason: "建立我方主体",
+    };
+    const readable = await app.inject({
+      method: "GET",
+      url: "/api/v1/trade-profiles?kind=company",
+      headers: { cookie: delegate.cookie },
+    });
+    expect(readable.statusCode).toBe(200);
+
+    const forbidden = await app.inject({
+      method: "POST",
+      url: "/api/v1/trade-profiles",
+      headers: {
+        cookie: delegate.cookie,
+        "x-csrf-token": delegate.csrf,
+      },
+      payload: profilePayload,
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json().code).toBe("FORBIDDEN");
+
+    const admin = requiredAuth("admin");
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/trade-profiles",
+      headers: { cookie: admin.cookie, "x-csrf-token": admin.csrf },
+      payload: profilePayload,
+    });
+    expect(created.statusCode).toBe(201);
+  });
+
   it("allows both administrators and the assigned delegate to decide special processes", async () => {
     const purchaseOrder = await createAndActivate();
 

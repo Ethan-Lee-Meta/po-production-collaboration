@@ -1,5 +1,6 @@
 import { hasGlobalProgressScope } from "@po-flow/contracts";
 import {
+  type AsyncMutualExclusion,
   StyleImageNotFoundError,
   StyleImagePermissionError,
   StyleImagePurchaseOrderLockedError,
@@ -9,6 +10,7 @@ import {
 } from "@po-flow/database";
 import {
   EmptySourceFileError,
+  FileSecurityScanUnavailableError,
   InvalidStyleImageFilenameError,
   type SourceFileStorage,
   StyleImageTooLargeError,
@@ -25,6 +27,7 @@ interface StyleImageRoutesOptions {
   maxBytes: number;
   repository: StyleImageRepository;
   storage: SourceFileStorage;
+  styleImageMutationLock: AsyncMutualExclusion;
 }
 
 const idParamsSchema = z.object({ id: z.uuid() });
@@ -98,6 +101,13 @@ function multipartErrorCode(error: unknown): string | undefined {
 }
 
 function mapError(error: unknown): never {
+  if (error instanceof FileSecurityScanUnavailableError) {
+    throw applicationError(
+      "INTERNAL_ERROR",
+      "文件安全扫描暂不可用，请稍后重试。",
+      503,
+    );
+  }
   if (error instanceof StyleImageNotFoundError) {
     throw applicationError("NOT_FOUND", "款式图片或对应 PO 不存在。", 404);
   }
@@ -225,7 +235,7 @@ export async function styleImageRoutes(
           options.repository,
         );
         return reply
-          .header("Cache-Control", "private, max-age=86400, immutable")
+          .header("Cache-Control", "private, no-store")
           .header("ETag", `"${image.sha256}"`)
           .header(
             "Content-Disposition",
@@ -253,78 +263,80 @@ export async function styleImageRoutes(
           400,
         );
       }
-      const taskId = parseId(request.params);
-      const currentActor = actor(request);
-      let expectedVersion = parseExpectedVersionQuery(request.query);
-      let preflightComplete = false;
-      let stored: Awaited<
-        ReturnType<SourceFileStorage["storeStyleImage"]>
-      > | null = null;
       try {
-        if (expectedVersion !== undefined) {
-          await options.repository.assertCanReplace(
-            taskId,
-            expectedVersion,
-            currentActor,
-          );
-          preflightComplete = true;
-        }
-        for await (const part of request.parts({
-          limits: { fields: 1, fileSize: maxBytes, files: 1, parts: 2 },
-        })) {
-          if (part.type === "file") {
-            if (!preflightComplete) {
-              throw applicationError(
-                "VALIDATION_ERROR",
-                "请先提交最新图片字段版本，再提交图片文件。",
-                400,
-              );
-            }
-            stored = await options.storage.storeStyleImage({
-              stream: part.file,
-              originalName: part.filename,
-              declaredMediaType: part.mimetype,
-              maxBytes,
-            });
-          } else if (part.fieldname === "expectedVersion") {
-            const multipartVersion = parseExpectedVersion(part.value);
-            if (
-              expectedVersion !== undefined &&
-              expectedVersion !== multipartVersion
-            ) {
-              throw applicationError(
-                "VALIDATION_ERROR",
-                "查询参数与表单中的图片字段版本不一致。",
-                400,
-              );
-            }
-            expectedVersion = multipartVersion;
-            if (!preflightComplete) {
-              await options.repository.assertCanReplace(
-                taskId,
-                expectedVersion,
-                currentActor,
-              );
-              preflightComplete = true;
+        return await options.styleImageMutationLock.runExclusive(async () => {
+          const taskId = parseId(request.params);
+          const currentActor = actor(request);
+          let expectedVersion = parseExpectedVersionQuery(request.query);
+          let preflightComplete = false;
+          let stored: Awaited<
+            ReturnType<SourceFileStorage["storeStyleImage"]>
+          > | null = null;
+          if (expectedVersion !== undefined) {
+            await options.repository.assertCanReplace(
+              taskId,
+              expectedVersion,
+              currentActor,
+            );
+            preflightComplete = true;
+          }
+          for await (const part of request.parts({
+            limits: { fields: 1, fileSize: maxBytes, files: 1, parts: 2 },
+          })) {
+            if (part.type === "file") {
+              if (!preflightComplete) {
+                throw applicationError(
+                  "VALIDATION_ERROR",
+                  "请先提交最新图片字段版本，再提交图片文件。",
+                  400,
+                );
+              }
+              stored = await options.storage.storeStyleImage({
+                stream: part.file,
+                originalName: part.filename,
+                declaredMediaType: part.mimetype,
+                maxBytes,
+              });
+            } else if (part.fieldname === "expectedVersion") {
+              const multipartVersion = parseExpectedVersion(part.value);
+              if (
+                expectedVersion !== undefined &&
+                expectedVersion !== multipartVersion
+              ) {
+                throw applicationError(
+                  "VALIDATION_ERROR",
+                  "查询参数与表单中的图片字段版本不一致。",
+                  400,
+                );
+              }
+              expectedVersion = multipartVersion;
+              if (!preflightComplete) {
+                await options.repository.assertCanReplace(
+                  taskId,
+                  expectedVersion,
+                  currentActor,
+                );
+                preflightComplete = true;
+              }
             }
           }
-        }
-        if (!stored || expectedVersion === undefined) {
-          throw applicationError(
-            "VALIDATION_ERROR",
-            "请选择图片并提交最新字段版本。",
-            400,
+          if (!stored || expectedVersion === undefined) {
+            throw applicationError(
+              "VALIDATION_ERROR",
+              "请选择图片并提交最新字段版本。",
+              400,
+            );
+          }
+          const result = await options.repository.replace(
+            taskId,
+            expectedVersion,
+            stored,
+            currentActor,
           );
-        }
-        const result = await options.repository.replace(
-          taskId,
-          expectedVersion,
-          stored,
-          currentActor,
-        );
-        return reply.status(201).send({
-          ...result,
-          image: withContentUrl(result.image),
+          return reply.status(201).send({
+            ...result,
+            image: withContentUrl(result.image),
+          });
         });
       } catch (error) {
         return mapError(error);

@@ -36,8 +36,24 @@ done
   sha256sum --check SHA256SUMS
 )
 
+validate_storage_archive() {
+  local archive_path
+
+  while IFS= read -r archive_path; do
+    case "$archive_path" in
+      storage|storage/) ;;
+      storage/*) ;;
+      *) fail "storage archive contains an unexpected path: $archive_path" ;;
+    esac
+
+    case "$archive_path" in
+      /*|../*|*/../*|*/..) fail "storage archive contains an unsafe path: $archive_path" ;;
+    esac
+  done < <(tar --list --gzip --file "$backup_directory/storage.tar.gz")
+}
+
 gzip --test "$backup_directory/storage.tar.gz"
-tar --list --gzip --file "$backup_directory/storage.tar.gz" >/dev/null
+validate_storage_archive
 
 docker inspect "$postgres_container" >/dev/null 2>&1 || \
   fail "PostgreSQL container is not available: $postgres_container"

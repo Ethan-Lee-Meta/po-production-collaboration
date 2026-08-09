@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,6 +35,7 @@ const excludedRelativePaths = new Set([
   "scripts",
   "test",
   "pages/role-preview",
+  "pages/role-preview-login",
   "services/role-preview-api.js",
 ]);
 
@@ -75,7 +76,9 @@ for (const entry of await readdir(sourceDirectory, { withFileTypes: true })) {
 const appJsonPath = path.join(outputDirectory, "app.json");
 const appJson = JSON.parse(await readFile(appJsonPath, "utf8"));
 appJson.pages = appJson.pages.filter(
-  (page) => page !== "pages/role-preview/index",
+  (page) =>
+    page !== "pages/role-preview/index" &&
+    page !== "pages/role-preview-login/index",
 );
 await writeFile(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`, "utf8");
 

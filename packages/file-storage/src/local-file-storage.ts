@@ -15,24 +15,34 @@ import { Transform, type TransformCallback } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import {
+  type FileScanner,
+  FileScanUnavailableError,
+  inspectOoxmlFile,
+  MalwareDetectedError,
+  OoxmlPolicyError,
+  StructureOnlyFileScanner,
+} from "@po-flow/file-security";
+
+import {
   EmptySourceFileError,
+  FileSecurityScanUnavailableError,
   GeneratedFileTooLargeError,
   InvalidSourceFilenameError,
   InvalidStyleImageFilenameError,
   type SourceFileStorage,
   SourceFileTooLargeError,
   type StagedStorageDeletion,
-  StyleImageTooLargeError,
   StorageCollisionError,
   StorageKeyError,
   type StoredCommentImportFile,
   type StoredGeneratedFile,
   type StoredSourceFile,
+  type StoredStyleImage,
   type StoreGeneratedFileInput,
   type StoreGeneratedStreamInput,
   type StoreSourceFileInput,
-  type StoredStyleImage,
   type StoreStyleImageInput,
+  StyleImageTooLargeError,
   UnsupportedSourceFileError,
   UnsupportedStyleImageError,
 } from "./types.js";
@@ -257,16 +267,23 @@ export class LocalFileStorage implements SourceFileStorage {
   private readonly sourceRoot: string;
   private readonly generatedRoot: string;
   private readonly styleImageRoot: string;
+  private readonly commentImportRoot: string;
+  private readonly quarantineRoot: string;
   private readonly temporaryRoot: string;
   private readonly trashRoot: string;
 
-  constructor(root: string) {
+  private readonly scanner: FileScanner;
+
+  constructor(root: string, options: { scanner?: FileScanner } = {}) {
     this.root = path.resolve(root);
     this.sourceRoot = path.join(this.root, "source-files");
     this.generatedRoot = path.join(this.root, "generated-files");
     this.styleImageRoot = path.join(this.root, "style-images");
+    this.commentImportRoot = path.join(this.root, "comment-imports");
+    this.quarantineRoot = path.join(this.root, ".quarantine");
     this.temporaryRoot = path.join(this.root, ".tmp");
     this.trashRoot = path.join(this.root, ".trash");
+    this.scanner = options.scanner ?? new StructureOnlyFileScanner();
   }
 
   async initialize(): Promise<void> {
@@ -274,9 +291,33 @@ export class LocalFileStorage implements SourceFileStorage {
       mkdir(this.sourceRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.generatedRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.styleImageRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.commentImportRoot, { recursive: true, mode: 0o750 }),
+      mkdir(this.quarantineRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.temporaryRoot, { recursive: true, mode: 0o750 }),
       mkdir(this.trashRoot, { recursive: true, mode: 0o750 }),
     ]);
+  }
+
+  private async inspectQuarantinedFile(
+    filePath: string,
+    kind: "source-pdf" | "source-xlsx" | "style-image",
+  ): Promise<void> {
+    try {
+      if (kind === "source-xlsx") await inspectOoxmlFile(filePath);
+      await this.scanner.scan(filePath);
+    } catch (error) {
+      if (error instanceof FileScanUnavailableError) {
+        throw new FileSecurityScanUnavailableError();
+      }
+      if (kind === "style-image") throw new UnsupportedStyleImageError();
+      if (
+        error instanceof OoxmlPolicyError ||
+        error instanceof MalwareDetectedError
+      ) {
+        throw new UnsupportedSourceFileError();
+      }
+      throw new FileSecurityScanUnavailableError();
+    }
   }
 
   async storeSourceFile(
@@ -291,7 +332,7 @@ export class LocalFileStorage implements SourceFileStorage {
     );
     await this.initialize();
 
-    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    const temporaryPath = path.join(this.quarantineRoot, randomUUID());
     const inspector = new InspectingTransform(input.maxBytes);
     try {
       await pipeline(
@@ -311,6 +352,15 @@ export class LocalFileStorage implements SourceFileStorage {
     if (!sourceType.signatureMatches(inspector.prefix)) {
       await unlink(temporaryPath).catch(() => undefined);
       throw new UnsupportedSourceFileError();
+    }
+    try {
+      await this.inspectQuarantinedFile(
+        temporaryPath,
+        sourceType.extension === ".xlsx" ? "source-xlsx" : "source-pdf",
+      );
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
     }
 
     const sha256 = inspector.hash.digest("hex");
@@ -360,7 +410,7 @@ export class LocalFileStorage implements SourceFileStorage {
       input.declaredMediaType,
     );
     await this.initialize();
-    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    const temporaryPath = path.join(this.quarantineRoot, randomUUID());
     const inspector = new InspectingTransform(
       input.maxBytes,
       (maxBytes) => new StyleImageTooLargeError(maxBytes),
@@ -382,6 +432,12 @@ export class LocalFileStorage implements SourceFileStorage {
     if (!imageType.signatureMatches(inspector.prefix)) {
       await unlink(temporaryPath).catch(() => undefined);
       throw new UnsupportedStyleImageError();
+    }
+    try {
+      await this.inspectQuarantinedFile(temporaryPath, "style-image");
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
     }
 
     const sha256 = inspector.hash.digest("hex");
@@ -492,17 +548,17 @@ export class LocalFileStorage implements SourceFileStorage {
 
   async cleanupTemporaryFiles(olderThan: Date): Promise<number> {
     await this.initialize();
-    const entries = await readdir(this.temporaryRoot, { withFileTypes: true });
     let removed = 0;
-    for (const entry of entries) {
-      if (!entry.isFile()) {
-        continue;
-      }
-      const temporaryPath = path.join(this.temporaryRoot, entry.name);
-      const details = await stat(temporaryPath);
-      if (details.mtime < olderThan) {
-        await unlink(temporaryPath);
-        removed += 1;
+    for (const directory of [this.temporaryRoot, this.quarantineRoot]) {
+      const entries = await readdir(directory, { withFileTypes: true });
+      for (const entry of entries) {
+        if (!entry.isFile()) continue;
+        const temporaryPath = path.join(directory, entry.name);
+        const details = await stat(temporaryPath);
+        if (details.mtime < olderThan) {
+          await unlink(temporaryPath);
+          removed += 1;
+        }
       }
     }
     return removed;
@@ -512,23 +568,61 @@ export class LocalFileStorage implements SourceFileStorage {
     knownStorageKeys: ReadonlySet<string>,
     olderThan: Date,
   ): Promise<number> {
+    return this.cleanupNamespace(
+      this.sourceRoot,
+      "source-files",
+      knownStorageKeys,
+      olderThan,
+      Number.MAX_SAFE_INTEGER,
+    );
+  }
+
+  async cleanupOrphanedFiles(
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+    maxFiles = 1_000,
+  ): Promise<number> {
+    if (!Number.isSafeInteger(maxFiles) || maxFiles < 1 || maxFiles > 10_000) {
+      throw new RangeError("maxFiles must be between 1 and 10000");
+    }
     await this.initialize();
-    const directories = await readdir(this.sourceRoot, { withFileTypes: true });
+    let removed = 0;
+    for (const [root, prefix] of [
+      [this.sourceRoot, "source-files"],
+      [this.generatedRoot, "generated-files"],
+      [this.styleImageRoot, "style-images"],
+      [this.commentImportRoot, "comment-imports"],
+    ] as const) {
+      if (removed >= maxFiles) break;
+      removed += await this.cleanupNamespace(
+        root,
+        prefix,
+        knownStorageKeys,
+        olderThan,
+        maxFiles - removed,
+      );
+    }
+    return removed;
+  }
+
+  private async cleanupNamespace(
+    root: string,
+    prefix: string,
+    knownStorageKeys: ReadonlySet<string>,
+    olderThan: Date,
+    maxFiles: number,
+  ): Promise<number> {
+    await this.initialize();
+    const directories = await readdir(root, { withFileTypes: true });
     let removed = 0;
     for (const directory of directories) {
-      if (!directory.isDirectory()) {
-        continue;
-      }
-      const directoryPath = path.join(this.sourceRoot, directory.name);
+      if (!directory.isDirectory() || removed >= maxFiles) continue;
+      const directoryPath = path.join(root, directory.name);
       const files = await readdir(directoryPath, { withFileTypes: true });
       for (const file of files) {
-        if (!file.isFile()) {
-          continue;
-        }
-        const storageKey = `source-files/${directory.name}/${file.name}`;
-        if (knownStorageKeys.has(storageKey)) {
-          continue;
-        }
+        if (!file.isFile() || removed >= maxFiles) continue;
+        const storageKey = `${prefix}/${directory.name}/${file.name}`;
+        if (knownStorageKeys.has(storageKey)) continue;
         const filePath = path.join(directoryPath, file.name);
         const details = await stat(filePath);
         if (details.mtime < olderThan) {
@@ -624,9 +718,15 @@ export class LocalFileStorage implements SourceFileStorage {
     const storageKey = `${directoryKey}/${sha256}.xlsx`;
     const destinationDirectory = this.resolveStorageKey(directoryKey);
     const destinationPath = this.resolveStorageKey(storageKey);
-    const temporaryPath = path.join(this.temporaryRoot, randomUUID());
+    const temporaryPath = path.join(this.quarantineRoot, randomUUID());
     await mkdir(destinationDirectory, { recursive: true, mode: 0o750 });
-    await writeFile(temporaryPath, buffer, { flag: "wx", mode: 0o640 });
+    try {
+      await writeFile(temporaryPath, buffer, { flag: "wx", mode: 0o640 });
+      await this.inspectQuarantinedFile(temporaryPath, "source-xlsx");
+    } catch (error) {
+      await unlink(temporaryPath).catch(() => undefined);
+      throw error;
+    }
     let created = true;
     try {
       await link(temporaryPath, destinationPath);

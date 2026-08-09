@@ -19,6 +19,10 @@ import {
 } from "./purchase-order-versioning.js";
 import { isTestPurchaseOrderExtraData } from "./test-purchase-order-deletion-repository.js";
 import { TranslationRepository } from "./translation-repository.js";
+import {
+  assertJobExecution,
+  type JobExecutionFence,
+} from "./job-repository.js";
 
 export class DuplicateSourceFileError extends Error {
   constructor(readonly sourceFileId: string | null) {
@@ -152,6 +156,35 @@ export class ImportRepository {
     return record ?? null;
   }
 
+  async resolveCustomerReferences(
+    references: readonly string[],
+  ): Promise<{ code: string; id: string } | null> {
+    const normalizedReferences = new Set(
+      references
+        .map((value) => value.trim().replace(/\s+/g, " ").toLowerCase())
+        .filter(Boolean),
+    );
+    if (normalizedReferences.size === 0) return null;
+    const activeCustomers = await this.database
+      .select({
+        aliases: customers.aliases,
+        code: customers.code,
+        id: customers.id,
+        name: customers.name,
+      })
+      .from(customers)
+      .where(eq(customers.active, true));
+    const matches = activeCustomers.filter((customer) =>
+      [customer.code, customer.name, ...customer.aliases].some((value) =>
+        normalizedReferences.has(
+          value.trim().replace(/\s+/g, " ").toLowerCase(),
+        ),
+      ),
+    );
+    const match = matches.length === 1 ? matches[0] : undefined;
+    return match ? { code: match.code, id: match.id } : null;
+  }
+
   async listStorageKeys(): Promise<ReadonlySet<string>> {
     const records = await this.database
       .select({ storageKey: sourceFiles.storageKey })
@@ -270,15 +303,16 @@ export class ImportRepository {
     return { jobId: queued.jobId, sourceFile };
   }
 
-  async markProcessing(id: string): Promise<void> {
-    const [record] = await this.database
-      .update(sourceFiles)
-      .set({ state: "processing", updatedAt: new Date() })
-      .where(eq(sourceFiles.id, id))
-      .returning({ id: sourceFiles.id });
-    if (!record) {
-      throw new SourceFileNotFoundError();
-    }
+  async markProcessing(id: string, fence?: JobExecutionFence): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
+      const [record] = await transaction
+        .update(sourceFiles)
+        .set({ state: "processing", updatedAt: new Date() })
+        .where(eq(sourceFiles.id, id))
+        .returning({ id: sourceFiles.id });
+      if (!record) throw new SourceFileNotFoundError();
+    });
   }
 
   async markReview(
@@ -288,7 +322,9 @@ export class ImportRepository {
       parserVersion: string;
       metadata: Record<string, unknown>;
       customerCode?: string | undefined;
+      customerReferences?: readonly string[] | undefined;
     },
+    fence?: JobExecutionFence,
   ): Promise<void> {
     const parsedDrafts = importReviewDraftSchema
       .array()
@@ -299,8 +335,13 @@ export class ImportRepository {
           drafts: await this.translations.translateDrafts(parsedDrafts.data),
         }
       : result.metadata;
+    const customerMatch = await this.resolveCustomerReferences([
+      ...(result.customerCode ? [result.customerCode] : []),
+      ...(result.customerReferences ?? []),
+    ]);
 
     await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
       const [sourceFile] = await transaction
         .select({ customerId: sourceFiles.customerId })
         .from(sourceFiles)
@@ -311,19 +352,7 @@ export class ImportRepository {
       }
 
       let customerId = sourceFile.customerId;
-      if (!customerId && result.customerCode) {
-        const [customer] = await transaction
-          .select({ id: customers.id })
-          .from(customers)
-          .where(
-            and(
-              eq(customers.code, result.customerCode),
-              eq(customers.active, true),
-            ),
-          )
-          .limit(1);
-        customerId = customer?.id ?? null;
-      }
+      customerId ??= customerMatch?.id ?? null;
 
       const [record] = await transaction
         .update(sourceFiles)

@@ -213,6 +213,34 @@
   color: #708184;
 }
 
+.admin-customer-row {
+  cursor: pointer;
+}
+
+.admin-customer-row td {
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.admin-customer-row:hover td,
+.admin-customer-row:focus-visible td {
+  background: #edf4f3;
+}
+
+.admin-customer-row:focus-visible {
+  outline: none;
+}
+
+.admin-customer-row:focus-visible td:first-child,
+.admin-customer-row.is-editing td:first-child {
+  box-shadow: inset 4px 0 #2d7277;
+}
+
+.admin-customer-row.is-editing td {
+  background: #e3efee;
+}
+
 .admin-empty {
   align-items: center;
   display: flex;

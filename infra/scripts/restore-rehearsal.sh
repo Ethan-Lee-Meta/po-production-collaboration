@@ -28,11 +28,24 @@ postgres_image=$(docker inspect --format '{{.Config.Image}}' "$postgres_containe
 
 rehearsal_container="po-flow-restore-rehearsal-$$"
 rehearsal_password="restore-rehearsal-only-$$"
+storage_rehearsal_root=""
 
 cleanup() {
   docker rm --force "$rehearsal_container" >/dev/null 2>&1 || true
+  if [[ -n "$storage_rehearsal_root" && -d "$storage_rehearsal_root" ]]; then
+    case "$storage_rehearsal_root" in
+      /tmp/po-flow-storage-restore.*) rm -rf -- "$storage_rehearsal_root" ;;
+      *) printf "Refusing to remove an unexpected restore directory: %s\n" "$storage_rehearsal_root" >&2 ;;
+    esac
+  fi
 }
 trap cleanup EXIT
+
+storage_rehearsal_root=$(mktemp -d /tmp/po-flow-storage-restore.XXXXXX)
+tar --extract --gzip --file "$backup_directory/storage.tar.gz" --directory "$storage_rehearsal_root" --no-same-owner --no-same-permissions
+[[ -d "$storage_rehearsal_root/storage" ]] || fail "storage archive did not contain a storage directory"
+unsafe_storage_entry=$(find "$storage_rehearsal_root/storage" ! -type d ! -type f -print -quit)
+[[ -z "$unsafe_storage_entry" ]] || fail "storage archive extracted an unsafe entry: $unsafe_storage_entry"
 
 printf 'Starting isolated PostgreSQL container %s using %s\n' \
   "$rehearsal_container" "$postgres_image"
@@ -73,6 +86,18 @@ public_table_count=$(docker exec "$rehearsal_container" psql \
 public_table_count=${public_table_count//[[:space:]]/}
 [[ "$public_table_count" =~ ^[0-9]+$ ]] || fail "could not count restored public tables"
 (( public_table_count > 0 )) || fail "restore completed without any public tables"
+
+storage_keys=$(docker exec "$rehearsal_container" psql --username=po_flow --dbname=po_flow --tuples-only --no-align --command="select storage_key from source_files union select storage_key from generated_files union select storage_key from comment_import_batches union select storage_key from style_images order by 1;")
+storage_key_count=0
+while IFS= read -r storage_key; do
+  [[ -z "$storage_key" ]] && continue
+  case "$storage_key" in
+    ""|/*|..|../*|*/../*|*/..) fail "database references an unsafe storage key: $storage_key" ;;
+  esac
+  [[ -f "$storage_rehearsal_root/storage/$storage_key" ]] || fail "referenced storage object is missing from the archive: $storage_key"
+  storage_key_count=$((storage_key_count + 1))
+done <<< "$storage_keys"
+printf "Storage restore verification passed: %s object references matched the archive.\n" "$storage_key_count"
 
 printf 'Restore rehearsal passed: %s public tables restored from %s.\n' \
   "$public_table_count" "$backup_directory"

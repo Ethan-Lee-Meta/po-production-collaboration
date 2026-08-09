@@ -4,6 +4,8 @@ import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import {
+  AuditLogRepository,
+  CustomerMasterDataRepository,
   CustomerRepository,
   type DatabaseConnection,
   DocumentDataRepository,
@@ -11,7 +13,9 @@ import {
   IdentityRepository,
   ImportedStyleImageRepository,
   ImportRepository,
+  LoginThrottleRepository,
   OverviewRepository,
+  PostgresAdvisoryLock,
   ProgressRepository,
   PurchaseOrderInsightsRepository,
   PurchaseOrderListPaginationRepository,
@@ -26,14 +30,19 @@ import {
 } from "@po-flow/database";
 import type { SourceFileStorage } from "@po-flow/file-storage";
 import { LOGGER_REDACT_PATHS } from "@po-flow/observability";
-import Fastify, { type FastifyInstance, LogController } from "fastify";
+import Fastify, {
+  type FastifyInstance,
+  LogController,
+  type preHandlerHookHandler,
+} from "fastify";
+import { AccountService } from "./auth/account-service.js";
 import { createAuthGuards } from "./auth/guards.js";
 import { AuthService } from "./auth/service.js";
-import { WechatMiniappAuthService } from "./auth/wechat-miniapp-auth-service.js";
 import {
   createWechatMiniappCodeExchange,
   type WechatMiniappCodeExchange,
 } from "./auth/wechat-miniapp.js";
+import { WechatMiniappAuthService } from "./auth/wechat-miniapp-auth-service.js";
 import type { AppConfig } from "./config.js";
 import {
   createDatabaseReadinessCheck,
@@ -42,7 +51,10 @@ import {
 import { registerErrorHandlers } from "./plugins/error-handler.js";
 import { registerRequestContext } from "./plugins/request-context.js";
 import type { ReadinessCheck } from "./readiness.js";
+import { accountRoutes } from "./routes/account.js";
+import { auditLogRoutes } from "./routes/audit-logs.js";
 import { authCookieNames, authRoutes } from "./routes/auth.js";
+import { customerMasterDataRoutes } from "./routes/customer-master-data.js";
 import { customerRoutes } from "./routes/customers.js";
 import { documentDataRoutes } from "./routes/document-data.js";
 import { documentRoutes } from "./routes/documents.js";
@@ -82,13 +94,17 @@ export async function buildApp(
               censor: "[REDACTED]",
             },
           },
-    requestIdHeader: "x-request-id",
+    trustProxy: [
+      ...(options.config.trustedProxyCidrs ?? ["loopback", "uniquelocal"]),
+    ],
   });
 
   registerRequestContext(app);
   registerErrorHandlers(app);
 
   const readinessChecks = [...(options.readinessChecks ?? [])];
+  let openApiPreHandlers: preHandlerHookHandler[] | null =
+    options.config.nodeEnv === "production" ? null : [];
   if (options.databaseConnection) {
     registerDatabase(app, options.databaseConnection);
     readinessChecks.unshift(
@@ -128,6 +144,10 @@ export async function buildApp(
   });
 
   if (options.databaseConnection) {
+    const styleImageMutationLock = new PostgresAdvisoryLock(
+      options.databaseConnection.client,
+      "style-image-mutations",
+    );
     const identityRepository = new IdentityRepository(
       options.databaseConnection.db,
     );
@@ -139,17 +159,37 @@ export async function buildApp(
     );
     const workflowTaskPaginationRepository =
       new WorkflowTaskPaginationRepository(options.databaseConnection.db);
+    const auditLogRepository = new AuditLogRepository(
+      options.databaseConnection.db,
+    );
     const authService = new AuthService(
       identityRepository,
       options.config.sessionTtlHours,
+      {
+        loginThrottle: new LoginThrottleRepository(
+          options.databaseConnection.db,
+        ),
+        ...(options.config.rememberedSessionTtlDays
+          ? {
+              rememberedSessionTtlDays: options.config.rememberedSessionTtlDays,
+            }
+          : {}),
+      },
     );
     const cookieNames = authCookieNames(options.config.sessionCookieSecure);
     const authGuards = createAuthGuards({
       csrfCookieName: cookieNames.csrf,
       repository: identityRepository,
+      rolePreviewEnabled: options.config.rolePreviewEnabled,
       sessionCookieName: cookieNames.session,
       toPublicUser: (record) => authService.toPublicUser(record),
     });
+    if (options.config.nodeEnv === "production") {
+      openApiPreHandlers = [
+        authGuards.authenticate,
+        authGuards.requirePermission("system.admin"),
+      ];
+    }
     const wechatCodeExchange =
       options.wechatMiniappCodeExchange ??
       (options.config.wechatMiniappAppId &&
@@ -177,6 +217,11 @@ export async function buildApp(
       service: authService,
       ...(wechatMiniappAuth ? { wechatMiniappAuth } : {}),
     });
+    await app.register(accountRoutes, {
+      prefix: "/api/v1",
+      guards: authGuards,
+      service: new AccountService(identityRepository),
+    });
     await app.register(miniappIdentityRoutes, {
       prefix: "/api/v1/admin/miniapp-identities",
       ...(options.config.wechatMiniappAppId
@@ -185,10 +230,22 @@ export async function buildApp(
       guards: authGuards,
       repository: wechatIdentityRepository,
     });
+    await app.register(auditLogRoutes, {
+      prefix: "/api/v1/admin/audit-events",
+      guards: authGuards,
+      repository: auditLogRepository,
+    });
     await app.register(customerRoutes, {
       prefix: "/api/v1/customers",
       guards: authGuards,
       repository: new CustomerRepository(options.databaseConnection.db),
+    });
+    await app.register(customerMasterDataRoutes, {
+      prefix: "/api/v1",
+      guards: authGuards,
+      repository: new CustomerMasterDataRepository(
+        options.databaseConnection.db,
+      ),
     });
     await app.register(overviewRoutes, {
       prefix: "/api/v1/overview",
@@ -209,9 +266,11 @@ export async function buildApp(
       ),
       repository: new PurchaseOrderRepository(options.databaseConnection.db),
       storage: options.fileStorage,
+      styleImageMutationLock,
     });
     await app.register(progressRoutes, {
       prefix: "/api/v1",
+      auditLogRepository,
       guards: authGuards,
       identityRepository,
       progressRepository: new ProgressRepository(options.databaseConnection.db),
@@ -242,6 +301,7 @@ export async function buildApp(
           options.databaseConnection.db,
         ),
         storage: options.fileStorage,
+        styleImageMutationLock,
         workflows: new WorkflowRepository(options.databaseConnection.db),
       });
       await app.register(styleImageRoutes, {
@@ -250,6 +310,7 @@ export async function buildApp(
         maxBytes: options.config.uploadMaxBytes,
         repository: new StyleImageRepository(options.databaseConnection.db),
         storage: options.fileStorage,
+        styleImageMutationLock,
       });
       await app.register(documentRoutes, {
         prefix: "/api/v1/documents",
@@ -263,11 +324,13 @@ export async function buildApp(
     }
   }
 
-  app.get(
-    "/api/v1/openapi.json",
-    { schema: { hide: true } },
-    async (_request, reply) => reply.send(app.swagger()),
-  );
+  if (openApiPreHandlers) {
+    app.get(
+      "/api/v1/openapi.json",
+      { preHandler: openApiPreHandlers, schema: { hide: true } },
+      async (_request, reply) => reply.send(app.swagger()),
+    );
+  }
 
   return app;
 }

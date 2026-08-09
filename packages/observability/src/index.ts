@@ -2,9 +2,14 @@ export const LOGGER_REDACT_PATHS = [
   "req.headers.authorization",
   "req.headers.cookie",
   "req.body.password",
+  "req.body.currentPassword",
+  "req.body.newPassword",
   "req.body.token",
   "res.headers.set-cookie",
   "password",
+  "currentPassword",
+  "newPassword",
+  "temporaryPassword",
   "token",
 ] as const;
 

@@ -1,0 +1,17 @@
+@import "../login/index.wxss";
+
+.login-field {
+  display: block;
+  margin-top: 24rpx;
+}
+
+.login-field > text {
+  color: #75807d;
+  font-size: 22rpx;
+}
+
+.login-field input {
+  height: 88rpx;
+  border-bottom: 2rpx solid #cfc9ba;
+  font-size: 31rpx;
+}

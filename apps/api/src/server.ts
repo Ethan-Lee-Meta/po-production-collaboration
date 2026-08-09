@@ -1,6 +1,10 @@
 import { mkdir } from "node:fs/promises";
 
 import { createDatabase } from "@po-flow/database";
+import {
+  ClamAvFileScanner,
+  StructureOnlyFileScanner,
+} from "@po-flow/file-security";
 import { LocalFileStorage } from "@po-flow/file-storage";
 
 import { buildApp } from "./app.js";
@@ -11,7 +15,15 @@ import { createStorageReadinessCheck } from "./readiness.js";
 const config = loadConfig(process.env);
 await mkdir(config.storageRoot, { recursive: true, mode: 0o750 });
 const databaseConnection = createDatabase(config.databaseUrl);
-const fileStorage = new LocalFileStorage(config.storageRoot);
+const scanner =
+  config.fileScanMode === "clamav"
+    ? new ClamAvFileScanner({
+        host: config.clamavHost ?? "clamav",
+        port: config.clamavPort ?? 3310,
+        timeoutMilliseconds: config.clamavTimeoutMilliseconds ?? 30_000,
+      })
+    : new StructureOnlyFileScanner();
+const fileStorage = new LocalFileStorage(config.storageRoot, { scanner });
 await fileStorage.initialize();
 await prepareApplicationDatabase(databaseConnection.db);
 

@@ -10,6 +10,7 @@ export interface AuthenticatedUser {
   id: string;
   username: string;
   displayName: string;
+  mustChangePassword: boolean;
   roles: string[];
   permissions: string[];
 }
@@ -17,6 +18,26 @@ export interface AuthenticatedUser {
 export interface AuthSession {
   user: AuthenticatedUser;
   expiresAt: string;
+}
+
+export interface AccountUser {
+  id: string;
+  username: string;
+  displayName: string;
+  state: "active" | "disabled";
+  mustChangePassword: boolean;
+  passwordChangedAt: string | null;
+  roles: string[];
+  activeSessionCount: number;
+}
+
+export interface CommentImportStatus {
+  id: string;
+  state: "queued" | "processing" | "completed" | "failed";
+  importedCount: number | null;
+  failureMessage: string | null;
+  createdAt: string;
+  completedAt: string | null;
 }
 
 export interface Customer {
@@ -27,6 +48,20 @@ export interface Customer {
   defaultCurrency: string | null;
   active: boolean;
   version: number;
+  profileCount?: number;
+  pendingCandidateCount?: number;
+  completeness?: CustomerMasterCompleteness;
+}
+
+export interface CustomerMasterCompleteness {
+  score: number;
+  missing: string[];
+}
+
+export interface CustomerMasterSummary extends Customer {
+  profileCount: number;
+  pendingCandidateCount: number;
+  completeness: CustomerMasterCompleteness;
 }
 
 export interface MissingTranslation {
@@ -364,6 +399,7 @@ export interface PurchaseOrderDocumentData {
   companyProfileId: string | null;
   customerProfileId: string | null;
   consigneeProfileId: string | null;
+  notifyPartyProfileId: string | null;
   currency: string | null;
   unitPrice: string | null;
   incoterm: string | null;
@@ -415,13 +451,112 @@ export interface TradeProfileData {
 
 export interface TradeProfile {
   id: string;
-  kind: "company" | "customer" | "consignee";
+  kind: "company" | "customer" | "consignee" | "notify_party";
   customerId: string | null;
   version: number;
   active: boolean;
+  isDefault: boolean;
   data: TradeProfileData;
   updatedAt: string;
 }
+
+export type CustomerProfileRole = Exclude<TradeProfile["kind"], "company">;
+
+export type CustomerCandidateData = Partial<
+  Pick<
+    TradeProfileData,
+    | "legalName"
+    | "address"
+    | "countryCode"
+    | "contactName"
+    | "contactEmail"
+    | "contactPhone"
+    | "registrationNumber"
+    | "taxNumber"
+    | "defaultCurrency"
+    | "defaultIncoterm"
+    | "defaultPaymentTerms"
+  >
+>;
+
+export interface CustomerProfileCandidate {
+  id: string;
+  customerId: string | null;
+  customerCode: string | null;
+  role: CustomerProfileRole;
+  proposedData: CustomerCandidateData;
+  deduplicationKey: string;
+  confidence: number;
+  status: "pending" | "accepted" | "merged" | "rejected";
+  sourceFileId: string | null;
+  sourceOriginalName: string | null;
+  parserKey: string | null;
+  parserVersion: string | null;
+  fieldSources: Array<{
+    key: string;
+    confidence: number;
+    page?: number;
+    sheet?: string;
+    cell?: string;
+    sourceText?: string;
+  }>;
+  matchEvidence: Record<string, unknown>;
+  targetProfileId: string | null;
+  decisionReason: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerAuditEntry {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  actorName: string | null;
+  oldValue: unknown;
+  newValue: unknown;
+  reason: string | null;
+  createdAt: string;
+}
+
+export interface CustomerMasterWorkspace {
+  customer: CustomerMasterSummary;
+  profiles: TradeProfile[];
+  candidates: CustomerProfileCandidate[];
+  history: CustomerAuditEntry[];
+}
+
+export type CustomerProfileCandidateDecision =
+  | {
+      action: "assign";
+      customerId: string;
+      expectedCandidateVersion: number;
+      reason: string;
+    }
+  | {
+      action: "accept";
+      customerId: string;
+      expectedCandidateVersion: number;
+      isDefault: boolean;
+      reason: string;
+    }
+  | {
+      action: "merge";
+      customerId: string;
+      targetProfileId: string;
+      expectedProfileVersion: number;
+      expectedCandidateVersion: number;
+      isDefault?: boolean;
+      reason: string;
+    }
+  | {
+      action: "reject";
+      expectedCandidateVersion: number;
+      reason: string;
+    };
 
 export interface DocumentPreflightIssue {
   code: string;
@@ -433,4 +568,37 @@ export interface DocumentPreflightIssue {
 export interface DocumentPreflightResult {
   issues: DocumentPreflightIssue[];
   ready: boolean;
+}
+
+export interface AuditLogItem {
+  action: string;
+  actorId: string | null;
+  actorName: string | null;
+  actorUsername: string | null;
+  createdAt: string;
+  customerCode: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  cumulativeQuantity: number | null;
+  entityId: string | null;
+  entityType: string;
+  eventSource: "audit" | "status";
+  fieldKey: string | null;
+  fieldLabel: string | null;
+  id: string;
+  poNumber: string | null;
+  purchaseOrderId: string | null;
+  quantityDelta: number | null;
+  reason: string | null;
+  releasedQuantity: number | null;
+  requestId: string | null;
+  sourceClient: string;
+  stageKey: string | null;
+  stageLabel: string | null;
+}
+
+export interface AuditLogPage {
+  items: AuditLogItem[];
+  nextCursor: string | null;
+  total: number;
 }

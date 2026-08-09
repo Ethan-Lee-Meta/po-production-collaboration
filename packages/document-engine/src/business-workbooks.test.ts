@@ -23,9 +23,11 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
   documentData: purchaseOrderDocumentDataSchema.parse({
     cartonCount: 10,
     companyProfileId: "50000000-0000-4000-8000-000000000001",
+    consigneeProfileId: "50000000-0000-4000-8000-000000000003",
     countryOfOrigin: "CN",
     currency: "GBP",
     customerProfileId: "50000000-0000-4000-8000-000000000002",
+    notifyPartyProfileId: "50000000-0000-4000-8000-000000000004",
     customsCurrency: "USD",
     customsDescription: "Ladies knitted cardigan",
     customsUnitPrice: "8.50",
@@ -99,6 +101,50 @@ const purchaseOrder: DocumentPurchaseOrderSnapshot = {
     },
     {
       data: {
+        address: "Warehouse 2, London, United Kingdom",
+        bankAccountName: null,
+        bankAccountNumber: null,
+        bankName: null,
+        contactEmail: "warehouse@example.test",
+        contactName: "Receiving Desk",
+        contactPhone: "+44 0000 000000",
+        countryCode: "GB",
+        defaultCurrency: "GBP",
+        defaultIncoterm: null,
+        defaultPaymentTerms: null,
+        legalName: "Wallis Distribution Centre",
+        registrationNumber: null,
+        swiftCode: null,
+        taxNumber: null,
+      },
+      id: "50000000-0000-4000-8000-000000000003",
+      kind: "consignee",
+      version: 2,
+    },
+    {
+      data: {
+        address: "Forwarder House, London, United Kingdom",
+        bankAccountName: null,
+        bankAccountNumber: null,
+        bankName: null,
+        contactEmail: "notify@example.test",
+        contactName: "Forwarding Team",
+        contactPhone: null,
+        countryCode: "GB",
+        defaultCurrency: null,
+        defaultIncoterm: null,
+        defaultPaymentTerms: null,
+        legalName: "Example Freight Limited",
+        registrationNumber: null,
+        swiftCode: null,
+        taxNumber: null,
+      },
+      id: "50000000-0000-4000-8000-000000000004",
+      kind: "notify_party",
+      version: 1,
+    },
+    {
+      data: {
         address: "London, United Kingdom",
         bankAccountName: null,
         bankAccountNumber: null,
@@ -143,6 +189,9 @@ describe("business workbooks", () => {
     expect(output.filename).toContain("Commercial-Invoice-WALLIS");
     const sheet = parsed.getWorksheet("Commercial Invoice");
     expect(sheet?.getCell("A1").value).toBe("COMMERCIAL INVOICE");
+    expect(sheet?.getCell("E3").value).toBe("Buyer / Bill To");
+    expect(sheet?.getCell("I4").value).toBe("Wallis Distribution Centre");
+    expect(sheet?.getCell("M4").value).toBe("Example Freight Limited");
     expect(sheet?.getCell("J11").value).toMatchObject({
       formula: "H11*I11",
       result: 3137.5,

@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "admin:create": "NODE_OPTIONS=--conditions=development tsx src/cli/create-admin.ts",
+    "reference-data:sync": "NODE_OPTIONS=--conditions=development tsx src/cli/sync-reference-data.ts",
     "workflow:demo": "NODE_OPTIONS=--conditions=development tsx src/cli/seed-workflow-demo.ts",
     "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist coverage",
     "dev": "NODE_OPTIONS=--conditions=development tsx watch src/server.ts",
+    "e2e:reset": "NODE_OPTIONS=--conditions=development tsx src/cli/reset-e2e-database.ts",
     "start": "node dist/server.js",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit"
@@ -24,6 +26,7 @@
     "@po-flow/document-engine": "workspace:*",
     "@po-flow/domain": "workspace:*",
     "@po-flow/file-storage": "workspace:*",
+    "@po-flow/file-security": "workspace:*",
     "@po-flow/observability": "workspace:*",
     "@po-flow/po-parsers": "workspace:*",
     "drizzle-orm": "catalog:",

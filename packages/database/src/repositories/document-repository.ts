@@ -13,6 +13,7 @@ import type {
   ImportedCustomerComment,
 } from "@po-flow/document-engine";
 import {
+  applyCustomerProfileSelectionDefaults,
   type BusinessDocumentPreflightIssue,
   preflightBusinessDocument,
   preflightSourceArchiveFiles,
@@ -41,6 +42,10 @@ import {
   purchaseOrderVersions,
   sourceFiles,
 } from "../schema/purchase-orders.js";
+import {
+  assertJobExecution,
+  type JobExecutionFence,
+} from "./job-repository.js";
 import { purchaseOrderStageTasks, statusValues } from "../schema/workflow.js";
 
 export class DocumentTemplateNotFoundError extends Error {}
@@ -206,18 +211,68 @@ export class DocumentRepository {
       const documentDataByPo = new Map(
         documentDataRows.map((row) => [row.purchaseOrderId, row]),
       );
+      const defaultProfileRows = await transaction
+        .select({
+          customerId: tradeProfiles.customerId,
+          id: tradeProfiles.id,
+          kind: tradeProfiles.kind,
+        })
+        .from(tradeProfiles)
+        .where(
+          and(
+            eq(tradeProfiles.active, true),
+            eq(tradeProfiles.isDefault, true),
+            inArray(tradeProfiles.customerId, customerScope),
+          ),
+        );
+      const defaultsByCustomer = new Map<
+        string,
+        {
+          consigneeProfileId?: string;
+          customerProfileId?: string;
+          notifyPartyProfileId?: string;
+        }
+      >();
+      for (const profile of defaultProfileRows) {
+        if (!profile.customerId) continue;
+        const defaults = defaultsByCustomer.get(profile.customerId) ?? {};
+        if (profile.kind === "customer") {
+          defaults.customerProfileId = profile.id;
+        }
+        if (profile.kind === "consignee") {
+          defaults.consigneeProfileId = profile.id;
+        }
+        if (profile.kind === "notify_party") {
+          defaults.notifyPartyProfileId = profile.id;
+        }
+        defaultsByCustomer.set(profile.customerId, defaults);
+      }
+      const resolvedDocumentDataByPo = new Map(
+        poRows.map((row) => {
+          const stored = documentDataByPo.get(row.id)?.data;
+          const base = purchaseOrderDocumentDataSchema.parse(
+            stored ?? { currency: row.currency, unitPrice: row.unitPrice },
+          );
+          return [
+            row.id,
+            purchaseOrderDocumentDataSchema.parse(
+              applyCustomerProfileSelectionDefaults(
+                base,
+                defaultsByCustomer.get(row.customerId) ?? {},
+              ),
+            ),
+          ];
+        }),
+      );
       const profileIds = new Set<string>();
       for (const row of poRows) {
-        const data =
-          documentDataByPo.get(row.id)?.data ??
-          purchaseOrderDocumentDataSchema.parse({
-            currency: row.currency,
-            unitPrice: row.unitPrice,
-          });
+        const data = resolvedDocumentDataByPo.get(row.id);
+        if (!data) throw new Error("Document data resolution failed");
         for (const id of [
           data.companyProfileId,
           data.customerProfileId,
           data.consigneeProfileId,
+          data.notifyPartyProfileId,
         ]) {
           if (id) profileIds.add(id);
         }
@@ -279,20 +334,16 @@ export class DocumentRepository {
         )
         .map((row) => {
           const storedData = documentDataByPo.get(row.id);
-          const baseData =
-            storedData?.data ??
-            purchaseOrderDocumentDataSchema.parse({
-              currency: row.currency,
-              unitPrice: row.unitPrice,
-            });
+          const baseData = resolvedDocumentDataByPo.get(row.id);
+          if (!baseData) throw new Error("Document data resolution failed");
           const validProfile = (
             id: string | null,
-            kind: "company" | "customer" | "consignee",
+            kind: "company" | "customer" | "consignee" | "notify_party",
           ) => {
             if (!id) return null;
             const candidate = profileById.get(id);
+            if (!candidate) return null;
             if (
-              !candidate ||
               !candidate.active ||
               candidate.kind !== kind ||
               (kind === "company"
@@ -317,11 +368,16 @@ export class DocumentRepository {
               baseData.customerProfileId,
               "customer",
             ),
+            notifyPartyProfileId: validProfile(
+              baseData.notifyPartyProfileId,
+              "notify_party",
+            ),
           });
           const referencedProfiles = [
             documentData.companyProfileId,
             documentData.customerProfileId,
             documentData.consigneeProfileId,
+            documentData.notifyPartyProfileId,
           ].flatMap((id) => {
             const candidate = id ? profileById.get(id) : undefined;
             return candidate
@@ -332,7 +388,8 @@ export class DocumentRepository {
                     kind: candidate.kind as
                       | "company"
                       | "customer"
-                      | "consignee",
+                      | "consignee"
+                      | "notify_party",
                     version: candidate.version,
                   },
                 ]
@@ -608,13 +665,16 @@ export class DocumentRepository {
     };
   }
 
-  async markProcessing(id: string): Promise<void> {
-    const [record] = await this.database
-      .update(generationBatches)
-      .set({ state: "processing" })
-      .where(eq(generationBatches.id, id))
-      .returning({ id: generationBatches.id });
-    if (!record) throw new GenerationBatchNotFoundError();
+  async markProcessing(id: string, fence?: JobExecutionFence): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
+      const [record] = await transaction
+        .update(generationBatches)
+        .set({ state: "processing" })
+        .where(eq(generationBatches.id, id))
+        .returning({ id: generationBatches.id });
+      if (!record) throw new GenerationBatchNotFoundError();
+    });
   }
 
   async markCompleted(
@@ -627,8 +687,10 @@ export class DocumentRepository {
       sizeBytes: number;
       storageKey: string;
     },
+    fence?: JobExecutionFence,
   ): Promise<void> {
     await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
       const [batch] = await transaction
         .select({ id: generationBatches.id })
         .from(generationBatches)
@@ -681,6 +743,8 @@ export class DocumentRepository {
       storageKey: string;
     },
     actor: DocumentActor,
+    queuedBatchId?: string,
+    fence?: JobExecutionFence,
   ) {
     if (input.comments.length === 0) {
       throw new CommentImportValidationError("没有填写 New Comments。");
@@ -690,6 +754,7 @@ export class DocumentRepository {
       throw new CommentImportValidationError("工作簿包含多个导出批次。");
     }
     return this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
       const [duplicate] = await transaction
         .select({
           id: commentImportBatches.id,
@@ -699,14 +764,18 @@ export class DocumentRepository {
         .where(eq(commentImportBatches.sha256, input.sha256))
         .limit(1);
       if (duplicate) {
-        return {
-          duplicate: true,
-          id: duplicate.id,
-          importedCount:
-            typeof duplicate.result.importedCount === "number"
-              ? duplicate.result.importedCount
-              : 0,
-        };
+        if (queuedBatchId && duplicate.id === queuedBatchId) {
+          // The Worker is completing the batch created by the upload request.
+        } else {
+          return {
+            duplicate: true,
+            id: duplicate.id,
+            importedCount:
+              typeof duplicate.result.importedCount === "number"
+                ? duplicate.result.importedCount
+                : 0,
+          };
+        }
       }
 
       const generationBatchId = batchIds[0];
@@ -784,18 +853,32 @@ export class DocumentRepository {
           ),
         );
       }
-      const [importBatch] = await transaction
-        .insert(commentImportBatches)
-        .values({
-          generationBatchId,
-          importedBy: actor.id,
-          originalName: input.originalName,
-          result: { importedCount: input.comments.length },
-          sha256: input.sha256,
-          sizeBytes: input.sizeBytes,
-          storageKey: input.storageKey,
-        })
-        .returning({ id: commentImportBatches.id });
+      const [importBatch] = queuedBatchId
+        ? await transaction
+            .update(commentImportBatches)
+            .set({
+              completedAt: new Date(),
+              failureMessage: null,
+              generationBatchId,
+              result: { importedCount: input.comments.length },
+              state: "completed",
+            })
+            .where(eq(commentImportBatches.id, queuedBatchId))
+            .returning({ id: commentImportBatches.id })
+        : await transaction
+            .insert(commentImportBatches)
+            .values({
+              completedAt: new Date(),
+              generationBatchId,
+              importedBy: actor.id,
+              originalName: input.originalName,
+              result: { importedCount: input.comments.length },
+              sha256: input.sha256,
+              sizeBytes: input.sizeBytes,
+              state: "completed",
+              storageKey: input.storageKey,
+            })
+            .returning({ id: commentImportBatches.id });
       if (!importBatch) {
         throw new Error("Comment import insert returned no row");
       }
@@ -830,5 +913,115 @@ export class DocumentRepository {
         importedCount: input.comments.length,
       };
     });
+  }
+
+  async queueCommentImport(
+    input: {
+      originalName: string;
+      sha256: string;
+      sizeBytes: number;
+      storageKey: string;
+    },
+    actor: DocumentActor,
+  ) {
+    return this.database.transaction(async (transaction) => {
+      const [existing] = await transaction
+        .select({
+          id: commentImportBatches.id,
+          result: commentImportBatches.result,
+          state: commentImportBatches.state,
+        })
+        .from(commentImportBatches)
+        .where(eq(commentImportBatches.sha256, input.sha256))
+        .limit(1);
+      if (existing) {
+        return { ...existing, duplicate: true };
+      }
+      const [created] = await transaction
+        .insert(commentImportBatches)
+        .values({
+          importedBy: actor.id,
+          originalName: input.originalName,
+          sha256: input.sha256,
+          sizeBytes: input.sizeBytes,
+          state: "queued",
+          storageKey: input.storageKey,
+        })
+        .onConflictDoNothing({ target: commentImportBatches.sha256 })
+        .returning({ id: commentImportBatches.id });
+      if (!created) {
+        const [winner] = await transaction
+          .select({
+            id: commentImportBatches.id,
+            result: commentImportBatches.result,
+            state: commentImportBatches.state,
+          })
+          .from(commentImportBatches)
+          .where(eq(commentImportBatches.sha256, input.sha256))
+          .limit(1);
+        if (!winner) throw new Error("Comment import race has no winner");
+        return { ...winner, duplicate: true };
+      }
+      await transaction.insert(jobs).values({
+        maxAttempts: 3,
+        payload: { commentImportBatchId: created.id },
+        type: "import_customer_comments",
+      });
+      await transaction.insert(auditEvents).values({
+        action: "comments.import_queued",
+        actorId: actor.id,
+        entityId: created.id,
+        entityType: "comment_import_batch",
+        newValue: {
+          originalName: input.originalName,
+          sizeBytes: input.sizeBytes,
+        },
+        requestId: actor.requestId,
+        sourceClient: actor.sourceClient,
+      });
+      return { duplicate: false, id: created.id, result: {}, state: "queued" };
+    });
+  }
+
+  async findCommentImport(id: string) {
+    const [record] = await this.database
+      .select()
+      .from(commentImportBatches)
+      .where(eq(commentImportBatches.id, id))
+      .limit(1);
+    return record ?? null;
+  }
+
+  async markCommentImportProcessing(
+    id: string,
+    fence?: JobExecutionFence,
+  ): Promise<void> {
+    await this.database.transaction(async (transaction) => {
+      if (fence) await assertJobExecution(transaction, fence);
+      const [record] = await transaction
+        .update(commentImportBatches)
+        .set({ failureMessage: null, state: "processing" })
+        .where(
+          and(
+            eq(commentImportBatches.id, id),
+            inArray(commentImportBatches.state, ["queued", "processing"]),
+          ),
+        )
+        .returning({ id: commentImportBatches.id });
+      if (!record) {
+        throw new CommentImportValidationError("批注导入任务不可用。");
+      }
+    });
+  }
+
+  async markCommentImportFailed(id: string, message: string): Promise<void> {
+    await this.database
+      .update(commentImportBatches)
+      .set({
+        completedAt: new Date(),
+        failureMessage: message.slice(0, 4_000),
+        state: "failed",
+      })
+      .where(eq(commentImportBatches.id, id));
   }
 }

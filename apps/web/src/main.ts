@@ -1,18 +1,14 @@
+import { mountPasswordChange } from "./account-security.js";
 import { renderAdminPage } from "./admin-page.js";
 import { ApiError, api } from "./api.js";
+import { bootstrapApplication } from "./bootstrap.js";
 import {
   documentSelectionPage,
   selectAllDocumentResults,
   updateDocumentSelection,
 } from "./document-selection.js";
 import {
-  progressEditReasonLabel,
-  progressScopeForRoles,
-  progressScopeNotice,
-} from "./progress-access.js";
-import {
   buildQuery,
-  canAccessRoute,
   daysUntil,
   escapeHtml,
   formatDate,
@@ -20,11 +16,21 @@ import {
   formatQuantity,
   poStateLabel,
   progressStateLabel,
-  routeFromHash,
   routes,
   routesForPermissions,
   taskPercent,
 } from "./domain.js";
+import {
+  progressEditReasonLabel,
+  progressScopeForRoles,
+  progressScopeNotice,
+} from "./progress-access.js";
+import { resolveSessionRoute } from "./router.js";
+import {
+  closeSession,
+  createPasswordSession,
+  restoreSession,
+} from "./session-controller.js";
 import type {
   AuthSession,
   BusinessDocumentTemplateKey,
@@ -34,9 +40,9 @@ import type {
   GenerationBatch,
   ImportReviewIssue,
   ParsedImportDraft,
+  ProgressExportFilters,
   PurchaseOrder,
   PurchaseOrderDocumentData,
-  ProgressExportFilters,
   RouteKey,
   SourceFileRecord,
   TradeProfile,
@@ -62,7 +68,7 @@ const state: {
 } = {
   session: null,
   customers: [],
-  route: routeFromHash(window.location.hash),
+  route: "overview",
   tasks: [],
   purchaseOrders: [],
   progressFilters: { bucket: "all" },
@@ -128,7 +134,7 @@ function icon(name: RouteKey): string {
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
 }
 
-function renderLogin(message = ""): void {
+function renderLogin(message = "", showRetry = false): void {
   document.title = "登录 · 建意";
   appRoot.innerHTML = `
     <main class="login-screen">
@@ -149,8 +155,13 @@ function renderLogin(message = ""): void {
           <p>使用管理员或已分配角色的账号登录。</p>
           <label><span>账号</span><input name="username" autocomplete="username" required maxlength="100" autofocus /></label>
           <label><span>密码</span><input name="password" type="password" autocomplete="current-password" required maxlength="128" /></label>
+          <div class="login-remember-group">
+            <label class="login-remember"><input name="rememberMe" type="checkbox" aria-describedby="login-remember-note" /><span>记住此设备 30 天</span></label>
+            <small id="login-remember-note" class="login-remember-note">仅建议本人使用的电脑上勾选。</small>
+          </div>
           <p class="form-error" role="alert">${escapeHtml(message)}</p>
           <button class="button button-primary login-button" type="submit">登录系统 <span>→</span></button>
+          ${showRetry ? '<button class="button button-secondary" data-action="retry-start" type="button">重试连接</button>' : ""}
           <small>账号权限决定可见客户、PO 与可更新节点。</small>
         </form>
       </section>
@@ -169,22 +180,36 @@ function renderLogin(message = ""): void {
         button.textContent = "正在验证...";
       }
       try {
-        state.session = await api.login(
-          String(data.get("username") ?? ""),
-          String(data.get("password") ?? ""),
-        );
-        await loadCustomers();
-        renderShell();
-        await renderRoute();
+        state.session = await createPasswordSession(api.login, {
+          password: String(data.get("password") ?? ""),
+          rememberMe: data.get("rememberMe") === "on",
+          username: String(data.get("username") ?? ""),
+        });
+        await continueAfterAuthentication();
       } catch (error) {
         renderLogin(errorMessage(error));
       }
     });
+  document
+    .querySelector("[data-action=retry-start]")
+    ?.addEventListener("click", () => void start());
 }
 
 async function loadCustomers(): Promise<void> {
   const response = await api.customers();
   state.customers = response.items;
+}
+
+async function waitForCommentImport(id: string): Promise<number> {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const status = await api.commentImportStatus(id);
+    if (status.state === "completed") return status.importedCount ?? 0;
+    if (status.state === "failed") {
+      throw new Error(status.failureMessage ?? "批注导入失败。");
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 1_000));
+  }
+  throw new Error("批注仍在后台处理中，请稍后刷新查看。");
 }
 
 function renderShell(): void {
@@ -214,7 +239,7 @@ function renderShell(): void {
         <header class="topbar">
           <button class="mobile-menu" data-action="toggle-menu" aria-label="打开导航">菜单</button>
           <div><span class="live-dot"></span>生产数据实时连接</div>
-          <p>${formatDate(new Date().toISOString())}</p>
+          <p><button type="button" data-action="change-password">修改密码</button><span>${formatDate(new Date().toISOString())}</span></p>
         </header>
         <main id="workspace" class="workspace" tabindex="-1"></main>
       </div>
@@ -244,11 +269,26 @@ function bindGlobalActions(): void {
     .forEach((button) => {
       button.addEventListener("click", async () => {
         try {
-          await api.logout();
+          await closeSession(api.logout);
         } finally {
           state.session = null;
           renderLogin();
         }
+      });
+    });
+  document
+    .querySelectorAll<HTMLElement>("[data-action=change-password]")
+    .forEach((button) => {
+      button.addEventListener("click", () => {
+        mountPasswordChange({
+          forced: false,
+          onCancel: () => void renderRoute(),
+          onSuccess: () => {
+            state.session = null;
+            renderLogin("密码修改成功，请使用新密码重新登录。");
+          },
+          root: workspace(),
+        });
       });
     });
   document
@@ -1851,10 +1891,15 @@ async function renderDocuments(): Promise<void> {
       }
       try {
         const result = await api.importComments(file);
+        if (button) button.textContent = "后台处理中...";
+        const importedCount =
+          result.state === "completed"
+            ? (result.importedCount ?? 0)
+            : await waitForCommentImport(result.id);
         toast(
           result.duplicate
-            ? "该文件已经导入过，本次未重复写入。"
-            : `已为 ${result.importedCount} 张 PO 追加 Comments。`,
+            ? "该文件已经处理过，本次未重复写入。"
+            : `已为 ${importedCount} 张 PO 追加 Comments。`,
         );
         form.reset();
       } catch (error) {
@@ -2224,18 +2269,26 @@ async function showBusinessDataModal(
   const ids = selected.map(({ id }) => id);
   const customerId = selected[0]?.customerId;
   if (!customerId) return;
-  const [selection, companyResponse, customerResponse] = await Promise.all([
-    api.documentDataSelection(ids),
-    api.tradeProfiles("?kind=company"),
-    api.tradeProfiles(
-      `?kind=customer&customerId=${encodeURIComponent(customerId)}`,
-    ),
-  ]);
+  const [selection, companyResponse, customerPartyResponse] = await Promise.all(
+    [
+      api.documentDataSelection(ids),
+      api.tradeProfiles("?kind=company"),
+      api.tradeProfiles(`?customerId=${encodeURIComponent(customerId)}`),
+    ],
+  );
   const records = new Map(
     selection.items.map((record) => [record.purchaseOrderId, record]),
   );
   let companies = companyResponse.items;
-  let customerProfiles = customerResponse.items;
+  const customerProfiles = customerPartyResponse.items.filter(
+    ({ kind }) => kind === "customer",
+  );
+  const consigneeProfiles = customerPartyResponse.items.filter(
+    ({ kind }) => kind === "consignee",
+  );
+  const notifyPartyProfiles = customerPartyResponse.items.filter(
+    ({ kind }) => kind === "notify_party",
+  );
   let activeId = selected[0]?.id ?? "";
   let issues = [...initialIssues];
 
@@ -2247,8 +2300,8 @@ async function showBusinessDataModal(
     const root =
       modal(`<section class="business-modal" id="business-data-panel"><header><div><p class="section-code">DOCUMENT DATA · 文件资料</p><h2>${businessDocumentTitles[template]}</h2><span>${selected.length} 张 PO · 先补共用资料，再逐张保存明细</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
       <div class="business-status ${issues.length ? "has-issues" : "ready"}"><b>${issues.length ? `仍有 ${issues.length} 项需要处理` : "资料检查已通过"}</b><span>${issues.length ? escapeHtml([...new Set(issues.map(({ message }) => message))].join("；")) : "可以生成正式文件"}</span></div>
-      <section class="business-common"><div><p class="section-code">01 · COMMON</p><h3>所有已选 PO 的共用资料</h3></div><form id="business-common-form"><div class="business-form-grid"><label><span>我方主体 *</span><select name="companyProfileId">${profileOptions(companies, data.companyProfileId, "请选择我方主体")}</select></label><label><span>客户主体 *</span><select name="customerProfileId">${profileOptions(customerProfiles, data.customerProfileId, "请选择客户主体")}</select></label>${template === "customs-invoice-v1" ? `<label><span>清关币种 *</span><input name="customsCurrency" minlength="3" maxlength="3" value="${escapeHtml(data.customsCurrency ?? "")}" /></label>` : template !== "packing-list-v1" && template !== "yarn-calculation-v1" ? `<label><span>币种 *</span><input name="currency" minlength="3" maxlength="3" value="${escapeHtml(data.currency ?? "")}" /></label><label><span>贸易条款 *</span><input name="incoterm" value="${escapeHtml(data.incoterm ?? "")}" placeholder="FOB" /></label>` : ""}${template !== "yarn-calculation-v1" ? `<label><span>原产国 *</span><input name="countryOfOrigin" minlength="2" maxlength="2" value="${escapeHtml(data.countryOfOrigin ?? "")}" placeholder="CN" /></label>` : ""}<label><span>付款条款</span><input name="paymentTerms" value="${escapeHtml(data.paymentTerms ?? "")}" /></label></div><button class="button button-secondary" type="button" data-action="apply-document-defaults">应用到全部 ${selected.length} 张 PO</button></form>
-        <div class="profile-creators"><details><summary>+ 新增我方主体</summary>${profileCreateFields("company")}</details><details><summary>+ 新增客户主体</summary>${profileCreateFields("customer")}</details></div>
+      <section class="business-common"><div><p class="section-code">01 · COMMON</p><h3>所有已选 PO 的共用资料</h3></div><form id="business-common-form"><div class="business-form-grid"><label><span>我方主体 *</span><select name="companyProfileId">${profileOptions(companies, data.companyProfileId, "请选择我方主体")}</select></label><label><span>账单主体 *</span><select name="customerProfileId">${profileOptions(customerProfiles, data.customerProfileId, "请选择账单主体")}</select></label><label><span>收货方</span><select name="consigneeProfileId">${profileOptions(consigneeProfiles, data.consigneeProfileId, "不指定收货方")}</select></label><label><span>通知方</span><select name="notifyPartyProfileId">${profileOptions(notifyPartyProfiles, data.notifyPartyProfileId, "不指定通知方")}</select></label>${template === "customs-invoice-v1" ? `<label><span>清关币种 *</span><input name="customsCurrency" minlength="3" maxlength="3" value="${escapeHtml(data.customsCurrency ?? "")}" /></label>` : template !== "packing-list-v1" && template !== "yarn-calculation-v1" ? `<label><span>币种 *</span><input name="currency" minlength="3" maxlength="3" value="${escapeHtml(data.currency ?? "")}" /></label><label><span>贸易条款 *</span><input name="incoterm" value="${escapeHtml(data.incoterm ?? "")}" placeholder="FOB" /></label>` : ""}${template !== "yarn-calculation-v1" ? `<label><span>原产国 *</span><input name="countryOfOrigin" minlength="2" maxlength="2" value="${escapeHtml(data.countryOfOrigin ?? "")}" placeholder="CN" /></label>` : ""}<label><span>付款条款</span><input name="paymentTerms" value="${escapeHtml(data.paymentTerms ?? "")}" /></label></div><button class="button button-secondary" type="button" data-action="apply-document-defaults">应用到全部 ${selected.length} 张 PO</button></form>
+        <div class="profile-creators">${hasPermission("system.admin") ? `<details><summary>+ 新增我方主体</summary>${profileCreateFields()}</details><a class="button button-secondary" href="#admin">到后台管理维护客户资料</a>` : "<p>客户、收货方与通知方资料由管理员在“后台管理 → 客户资料”中维护。</p>"}</div>
       </section>
       <form class="business-po" id="business-po-form"><div class="business-po-head"><div><p class="section-code">02 · PO DETAIL</p><h3>逐张填写明细</h3></div><label><span>当前 PO</span><select name="activePurchaseOrder">${selected.map((po) => `<option value="${po.id}" ${po.id === activePo.id ? "selected" : ""}>${escapeHtml(po.customerCode)} · ${escapeHtml(po.poNumber)} · ${escapeHtml(po.batchNumber)}</option>`).join("")}</select></label></div><div class="business-po-meta">${poImagePlaceholder("small")}<span>${escapeHtml(activePo.customerStyle)}</span><span>${formatQuantity(activePo.orderedQuantity)} 件</span><span>版本 ${record.version}</span></div>${businessSpecificFields(template, data)}<button class="button button-primary" type="submit">保存当前 PO 资料</button></form>
       <footer><button class="button button-secondary" type="button" data-action="business-preflight">重新检查</button><button class="button button-primary" type="button" data-action="business-generate">检查并生成</button></footer></section>`);
@@ -2270,7 +2323,9 @@ async function showBusinessDataModal(
         const values = new FormData(commonForm);
         const defaults: Partial<PurchaseOrderDocumentData> = {
           companyProfileId: nullableValue(values, "companyProfileId"),
+          consigneeProfileId: nullableValue(values, "consigneeProfileId"),
           customerProfileId: nullableValue(values, "customerProfileId"),
+          notifyPartyProfileId: nullableValue(values, "notifyPartyProfileId"),
           paymentTerms: nullableValue(values, "paymentTerms"),
         };
         if (template === "customs-invoice-v1") {
@@ -2309,15 +2364,15 @@ async function showBusinessDataModal(
           event.preventDefault();
           const values = new FormData(profileForm);
           const kind = profileForm.dataset.profileCreate;
-          if (kind !== "company" && kind !== "customer") return;
+          if (kind !== "company") return;
           try {
             const created = await api.createTradeProfile(
               kind,
               kind === "company" ? null : customerId,
               profileDataFromForm(values),
+              "文件生成前维护主体资料",
             );
-            if (kind === "company") companies = [...companies, created];
-            else customerProfiles = [...customerProfiles, created];
+            companies = [...companies, created];
             toast("主体资料已保存，请在上方选择后应用到 PO。");
             render();
           } catch (error) {
@@ -2378,8 +2433,8 @@ async function showBusinessDataModal(
   render();
 }
 
-function profileCreateFields(kind: "company" | "customer"): string {
-  return `<form data-profile-create="${kind}"><div class="business-form-grid"><label><span>法定名称 *</span><input name="legalName" required /></label><label><span>国家代码 *</span><input name="countryCode" minlength="2" maxlength="2" required placeholder="${kind === "company" ? "CN" : "GB"}" /></label><label class="span-2"><span>完整地址 *</span><textarea name="address" required></textarea></label><label><span>联系人</span><input name="contactName" /></label><label><span>邮箱</span><input name="contactEmail" type="email" /></label><label><span>默认币种</span><input name="defaultCurrency" minlength="3" maxlength="3" /></label><label><span>默认贸易条款</span><input name="defaultIncoterm" /></label></div><button class="button button-secondary" type="submit">保存${kind === "company" ? "我方" : "客户"}主体</button></form>`;
+function profileCreateFields(): string {
+  return '<form data-profile-create="company"><div class="business-form-grid"><label><span>法定名称 *</span><input name="legalName" required /></label><label><span>国家代码 *</span><input name="countryCode" minlength="2" maxlength="2" required placeholder="CN" /></label><label class="span-2"><span>完整地址 *</span><textarea name="address" required></textarea></label><label><span>联系人</span><input name="contactName" /></label><label><span>邮箱</span><input name="contactEmail" type="email" /></label><label><span>默认币种</span><input name="defaultCurrency" minlength="3" maxlength="3" /></label><label><span>默认贸易条款</span><input name="defaultIncoterm" /></label></div><button class="button button-secondary" type="submit">保存我方主体</button></form>';
 }
 
 async function prepareSelectedDocument(
@@ -2428,16 +2483,29 @@ async function prepareSelectedDocument(
 }
 
 async function renderRoute(): Promise<void> {
-  if (!state.session) {
+  const decision = resolveSessionRoute(state.session, window.location.hash);
+  if (decision.kind === "login") {
     renderLogin();
     return;
   }
-  const requestedRoute = routeFromHash(window.location.hash);
-  state.route = canAccessRoute(requestedRoute, state.session.user.permissions)
-    ? requestedRoute
-    : "overview";
-  if (state.route !== requestedRoute)
-    window.history.replaceState(null, "", "#overview");
+  if (decision.kind === "password-change") {
+    mountPasswordChange({
+      forced: true,
+      onSuccess: () => {
+        state.session = null;
+        renderLogin("密码修改成功，请使用新密码重新登录。");
+      },
+      root: workspace(),
+    });
+    return;
+  }
+  const activeSession = state.session;
+  if (!activeSession) {
+    renderLogin();
+    return;
+  }
+  state.route = decision.route;
+  if (decision.redirected) window.history.replaceState(null, "", "#overview");
   updateActiveNavigation();
   document.title = `${routes.find((route) => route.key === state.route)?.label ?? "建意"} · 建意`;
   try {
@@ -2460,8 +2528,10 @@ async function renderRoute(): Promise<void> {
       case "admin":
         await renderAdminPage({
           customers: state.customers,
+          openPurchaseOrder: (purchaseOrderId) =>
+            void showPurchaseOrder(purchaseOrderId),
           root: workspace(),
-          session: state.session,
+          session: activeSession,
           toast,
         });
         break;
@@ -2471,21 +2541,33 @@ async function renderRoute(): Promise<void> {
   }
 }
 
-async function start(): Promise<void> {
-  try {
-    state.session = await api.session();
-    await loadCustomers();
-    renderShell();
+async function continueAfterAuthentication(): Promise<void> {
+  renderShell();
+  if (state.session?.user.mustChangePassword) {
     await renderRoute();
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) renderLogin();
-    else renderLogin(errorMessage(error));
+    return;
   }
+  await loadCustomers();
+  await renderRoute();
 }
 
-window.addEventListener("hashchange", () => void renderRoute());
-window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeModal();
-});
+async function start(): Promise<void> {
+  const restored = await restoreSession(
+    api.session,
+    (error) => error instanceof ApiError && error.status === 401,
+  );
+  if (restored.kind === "authenticated") {
+    state.session = restored.session;
+    await continueAfterAuthentication();
+    return;
+  }
+  if (restored.kind === "unauthenticated") renderLogin();
+  else renderLogin(errorMessage(restored.error), true);
+}
 
-void start();
+bootstrapApplication({
+  onEscape: closeModal,
+  onHashChange: renderRoute,
+  start,
+  window,
+});

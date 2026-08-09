@@ -21,6 +21,7 @@ export interface TestPurchaseOrderDeletionPlan {
   batchNumber: string;
   rowVersion: number;
   sourceFileIds: string[];
+  styleImageIds: string[];
   generationBatchIds: string[];
   storageKeys: string[];
 }
@@ -143,9 +144,41 @@ export class TestPurchaseOrderDeletionRepository {
       where purchase_order_id = ${id}
     `);
 
+    const styleImages = await this.database.execute<ResourceRow>(sql`
+      select id, storage_key as "storageKey"
+      from style_images
+      where purchase_order_id = ${id}
+    `);
+
     const storageKeys = new Set(
       sourceFiles.map(({ storageKey }) => storageKey),
     );
+    for (const styleImage of styleImages) {
+      const shared = await this.database.execute<IdRow>(sql`
+        select purchase_order_id as id
+        from style_images
+        where storage_key = ${styleImage.storageKey}
+          and purchase_order_id <> ${id}
+        union all
+        select sf.id
+        from source_files sf
+        where exists (
+          select 1
+          from jsonb_array_elements(
+            case
+              when jsonb_typeof(sf.metadata -> 'styleImages') = 'array'
+                then sf.metadata -> 'styleImages'
+              else '[]'::jsonb
+            end
+          ) as candidate
+          where candidate ->> 'storageKey' = ${styleImage.storageKey}
+        )
+        limit 1
+      `);
+      if (shared.length === 0) {
+        storageKeys.add(styleImage.storageKey);
+      }
+    }
     for (const batch of generationBatches) {
       const shared = await this.database.execute<IdRow>(sql`
         select purchase_order_id as id
@@ -181,6 +214,7 @@ export class TestPurchaseOrderDeletionRepository {
       batchNumber: record.batchNumber,
       rowVersion: record.rowVersion,
       sourceFileIds: sourceFiles.map(({ id: sourceFileId }) => sourceFileId),
+      styleImageIds: styleImages.map(({ id: styleImageId }) => styleImageId),
       generationBatchIds: generationBatches.map(({ id: batchId }) => batchId),
       storageKeys: [...storageKeys],
     };
@@ -221,6 +255,25 @@ export class TestPurchaseOrderDeletionRepository {
       await transaction.execute(
         sql`delete from status_events where purchase_order_id = ${plan.id}`,
       );
+      if (plan.styleImageIds.length > 0) {
+        await transaction.execute(sql`
+          delete from style_images
+          where purchase_order_id = ${plan.id}
+            and id in (${sql.join(
+              plan.styleImageIds.map((styleImageId) => sql`${styleImageId}`),
+              sql`, `,
+            )})
+        `);
+      }
+      const remainingStyleImages = await transaction.execute<IdRow>(sql`
+        select id
+        from style_images
+        where purchase_order_id = ${plan.id}
+        limit 1
+      `);
+      if (remainingStyleImages.length > 0) {
+        throw new TestPurchaseOrderDeletionConflictError();
+      }
       await transaction.execute(
         sql`delete from status_values where purchase_order_id = ${plan.id}`,
       );
@@ -296,6 +349,7 @@ export class TestPurchaseOrderDeletionRepository {
         deletedFileCount: plan.storageKeys.length,
         deletedSourceFileCount: plan.sourceFileIds.length,
         deletedGenerationBatchCount: plan.generationBatchIds.length,
+        deletedStyleImageCount: plan.styleImageIds.length,
       };
       await transaction.execute(sql`
         insert into audit_events (

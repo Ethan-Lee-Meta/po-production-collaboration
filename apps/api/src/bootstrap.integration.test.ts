@@ -1,11 +1,21 @@
 import {
+  CUSTOMER_SEEDS,
   createDatabase,
   type DatabaseConnection,
+  DOCUMENT_TEMPLATE_SEEDS,
   migrateDatabase,
   schema,
 } from "@po-flow/database";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 
 import { ALL_PERMISSIONS } from "@po-flow/contracts";
 
@@ -25,7 +35,13 @@ describeWithDatabase("application database bootstrap", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "customers" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "customers", "document_templates" CASCADE',
+    );
+  });
+
+  afterEach(async () => {
+    await connection.client.unsafe(
+      'TRUNCATE TABLE "users", "roles", "customers", "document_templates" CASCADE',
     );
   });
 
@@ -66,7 +82,9 @@ describeWithDatabase("application database bootstrap", () => {
       roleId: legacyRoleId,
     });
 
-    await prepareApplicationDatabase(connection.db);
+    await prepareApplicationDatabase(connection.db, {
+      synchronizeReferenceData: true,
+    });
 
     const [administrator] = await connection.db
       .select()
@@ -89,5 +107,88 @@ describeWithDatabase("application database bootstrap", () => {
       [...ALL_PERMISSIONS].sort(),
     );
     expect(assignment?.roleId).toBe(legacyRoleId);
+  });
+
+  it("only runs migrations during normal API startup", async () => {
+    const builtInCustomer = CUSTOMER_SEEDS[0];
+    if (!builtInCustomer) {
+      throw new Error("Built-in customer seed is missing");
+    }
+    await connection.db.insert(schema.customers).values({
+      ...builtInCustomer,
+      aliases: ["custom alias"],
+      defaultCurrency: "CNY",
+      name: "已编辑客户",
+      parserKey: "custom-parser",
+    });
+
+    await prepareApplicationDatabase(connection.db);
+
+    const [customer] = await connection.db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.code, builtInCustomer.code));
+    const roles = await connection.db.select().from(schema.roles);
+
+    expect(customer).toMatchObject({
+      aliases: ["custom alias"],
+      defaultCurrency: "CNY",
+      name: "已编辑客户",
+      parserKey: "custom-parser",
+    });
+    expect(roles).toHaveLength(0);
+  });
+
+  it("does not overwrite edited built-in customers during explicit synchronization", async () => {
+    const builtInCustomer = CUSTOMER_SEEDS[0];
+    if (!builtInCustomer) {
+      throw new Error("Built-in customer seed is missing");
+    }
+    await connection.db.insert(schema.customers).values({
+      ...builtInCustomer,
+      aliases: ["custom alias"],
+      name: "已编辑客户",
+    });
+
+    await prepareApplicationDatabase(connection.db, {
+      synchronizeReferenceData: true,
+    });
+
+    const [customer] = await connection.db
+      .select()
+      .from(schema.customers)
+      .where(eq(schema.customers.code, builtInCustomer.code));
+
+    expect(customer).toMatchObject({
+      aliases: ["custom alias"],
+      name: "已编辑客户",
+    });
+  });
+
+  it("does not overwrite edited built-in document templates", async () => {
+    const builtInTemplate = DOCUMENT_TEMPLATE_SEEDS[0];
+    if (!builtInTemplate) {
+      throw new Error("Built-in document template seed is missing");
+    }
+    await connection.db.insert(schema.documentTemplates).values({
+      ...builtInTemplate,
+      active: false,
+      title: "管理员自定义模板",
+      rules: { customerPolicy: "single", format: "xlsx", maxPurchaseOrders: 5 },
+    });
+
+    await prepareApplicationDatabase(connection.db, {
+      synchronizeReferenceData: true,
+    });
+
+    const [template] = await connection.db
+      .select()
+      .from(schema.documentTemplates)
+      .where(eq(schema.documentTemplates.key, builtInTemplate.key));
+    expect(template).toMatchObject({
+      active: false,
+      title: "管理员自定义模板",
+      rules: { customerPolicy: "single", format: "xlsx", maxPurchaseOrders: 5 },
+    });
   });
 });

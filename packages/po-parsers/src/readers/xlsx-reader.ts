@@ -1,6 +1,12 @@
+import { inspectOoxmlBuffer } from "@po-flow/file-security";
 import ExcelJS from "exceljs";
 import { readParserFile } from "../content-cache.js";
 import type { ParserFile } from "../contracts.js";
+import {
+  assertParserActive,
+  parserDeadline,
+  withinParserDeadline,
+} from "./parser-deadline.js";
 
 export const MAX_XLSX_CELLS = 200_000;
 export const MAX_XLSX_ROWS = 20_000;
@@ -57,9 +63,16 @@ async function loadWorkbook(file: ParserFile): Promise<ExcelJS.Workbook> {
   const existing = workbooks.get(file);
   if (existing) return existing;
   const pending = (async () => {
+    const deadline = parserDeadline();
     const buffer = await readParserFile(file);
+    assertParserActive(file, deadline);
+    inspectOoxmlBuffer(buffer);
     const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(Uint8Array.from(buffer).buffer);
+    await withinParserDeadline(
+      workbook.xlsx.load(Uint8Array.from(buffer).buffer),
+      file,
+      deadline,
+    );
     if (workbook.worksheets.length > MAX_XLSX_SHEETS) {
       throw new Error(`Workbook exceeds the ${MAX_XLSX_SHEETS}-sheet limit.`);
     }
@@ -70,15 +83,18 @@ async function loadWorkbook(file: ParserFile): Promise<ExcelJS.Workbook> {
 }
 
 async function extract(file: ParserFile): Promise<XlsxContent> {
+  const deadline = parserDeadline();
   const workbook = await loadWorkbook(file);
   let totalCells = 0;
   const sheets: XlsxSheet[] = [];
   for (const worksheet of workbook.worksheets) {
+    assertParserActive(file, deadline);
     if (worksheet.actualRowCount > MAX_XLSX_ROWS) {
       throw new Error(`Worksheet exceeds the ${MAX_XLSX_ROWS}-row limit.`);
     }
     const cells: XlsxCell[] = [];
     worksheet.eachRow({ includeEmpty: false }, (row) => {
+      assertParserActive(file, deadline);
       row.eachCell({ includeEmpty: false }, (cell, column) => {
         totalCells += 1;
         if (totalCells > MAX_XLSX_CELLS) {
@@ -151,9 +167,11 @@ function numericProperty(value: unknown, key: string): number | undefined {
 async function extractEmbeddedImages(
   file: ParserFile,
 ): Promise<readonly XlsxEmbeddedImage[]> {
+  const deadline = parserDeadline();
   const workbook = await loadWorkbook(file);
   const images: XlsxEmbeddedImage[] = [];
   for (const worksheet of workbook.worksheets) {
+    assertParserActive(file, deadline);
     for (const placement of worksheet.getImages()) {
       const model = workbook.getImage(Number(placement.imageId));
       const type = normalizedImageType(model);

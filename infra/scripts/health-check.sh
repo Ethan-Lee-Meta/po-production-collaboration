@@ -45,7 +45,14 @@ fi
 
 check_container "${PO_FLOW_POSTGRES_CONTAINER:-po-flow-postgres-1}" healthy
 check_container "${PO_FLOW_API_CONTAINER:-po-flow-api-1}" healthy
-check_container "${PO_FLOW_WORKER_CONTAINER:-po-flow-worker-1}"
+worker_container=${PO_FLOW_WORKER_CONTAINER:-po-flow-worker-1}
+check_container "$worker_container" healthy
+check_container "${PO_FLOW_CLAMAV_CONTAINER:-po-flow-clamav-1}" healthy
+
+if ! queue_health=$(docker exec "$worker_container" \
+  node /opt/po-flow-worker/dist/healthcheck.js --operations 2>&1); then
+  record_failure "Worker/queue health failed: $queue_health"
+fi
 
 if [[ ! -L /srv/po-flow/current ]]; then
   record_failure "/srv/po-flow/current is not a release symlink"
@@ -53,7 +60,7 @@ elif [[ ! -d "$(readlink -f /srv/po-flow/current)" ]]; then
   record_failure "current release target does not exist"
 fi
 
-for directory in /srv/po-flow/postgres /srv/po-flow/storage "$backup_root"; do
+for directory in /srv/po-flow/postgres /srv/po-flow/storage /srv/po-flow/clamav "$backup_root"; do
   [[ -d "$directory" ]] || record_failure "required directory is missing: $directory"
 done
 

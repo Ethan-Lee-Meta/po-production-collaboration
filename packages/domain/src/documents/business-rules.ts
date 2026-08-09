@@ -35,10 +35,31 @@ export interface BusinessPurchaseOrderDocumentData {
   hsCode?: string | null;
   incoterm?: string | null;
   netWeightKg?: string | null;
+  notifyPartyProfileId?: string | null;
   packingLines?: readonly BusinessPackingLine[];
   packingVarianceReason?: string | null;
   unitPrice?: string | null;
   yarnLines?: readonly BusinessYarnLine[];
+}
+
+export interface CustomerProfileSelectionDefaults {
+  consigneeProfileId?: string | null;
+  customerProfileId?: string | null;
+  notifyPartyProfileId?: string | null;
+}
+
+export function applyCustomerProfileSelectionDefaults<
+  T extends CustomerProfileSelectionDefaults,
+>(data: T, defaults: CustomerProfileSelectionDefaults): T {
+  return {
+    ...data,
+    consigneeProfileId:
+      data.consigneeProfileId ?? defaults.consigneeProfileId ?? null,
+    customerProfileId:
+      data.customerProfileId ?? defaults.customerProfileId ?? null,
+    notifyPartyProfileId:
+      data.notifyPartyProfileId ?? defaults.notifyPartyProfileId ?? null,
+  };
 }
 
 export interface BusinessDocumentPurchaseOrder {
