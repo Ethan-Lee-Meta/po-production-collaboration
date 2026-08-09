@@ -15,9 +15,10 @@ permissions:
 
 jobs:
   verify:
-    # Persistent self-hosted runners must never execute code from a fork.
+    # Fork pull requests stay blocked, even though the disposable hosted runner
+    # does not retain repository state between jobs.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       E2E_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow_e2e
@@ -28,7 +29,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Validate self-hosted toolchain
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Validate hosted toolchain
         run: |
           set -Eeuo pipefail
           echo "Runner: $RUNNER_NAME"
