@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-
+import { extractMasterDataCandidates } from "../master-data-candidates.js";
 import type { PdfContent } from "../readers/pdf-reader.js";
 import type { XlsxCell, XlsxContent } from "../readers/xlsx-reader.js";
 import {
@@ -172,6 +172,71 @@ Totals : 500`);
       orderedQuantity: 500,
       poNumber: "WM8453222",
     });
+  });
+
+  it("extracts source-backed party fields from explicit labels without fixed cells", () => {
+    const content: XlsxContent = {
+      sheets: [
+        {
+          name: "Customer Reference",
+          cells: [
+            cell("B2", 2, 2, "Bill To Legal Name"),
+            cell("E2", 2, 5, "Example Retail Limited"),
+            cell("B5", 5, 2, "Bill To Address"),
+            cell("D5", 5, 4, "10 Example Street, London"),
+            cell("A9", 9, 1, "Notify Party"),
+            cell("C9", 9, 3, "Example Logistics Limited"),
+          ],
+        },
+      ],
+    };
+
+    const fields = extractNextFields(content);
+    const candidates = extractMasterDataCandidates(fields, {
+      confidence: 0.99,
+      customerCode: "NEXT_UK",
+      reasons: ["fixture"],
+    });
+
+    expect(candidates).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          customerCode: "NEXT_UK",
+          proposedData: expect.objectContaining({
+            address: "10 Example Street, London",
+            legalName: "Example Retail Limited",
+          }),
+          role: "customer",
+        }),
+        expect.objectContaining({
+          proposedData: { legalName: "Example Logistics Limited" },
+          role: "notify_party",
+        }),
+      ]),
+    );
+  });
+
+  it("does not turn an unlabeled destination address into a consignee profile", () => {
+    const content = pdf(`Purchase Order #: EU0000801796
+URBAN EU
+Order date : January 19, 2026 Currency : USD
+Ship date : July 10, 2026
+Ship via : OCEAN
+URBN PETERBOROUGH
+UNIT 3, FORLI
+ALWALTON HILL
+PETERBOROUGH`);
+
+    const candidates = extractMasterDataCandidates(
+      extractUrbanOutfittersFields(content),
+      {
+        confidence: 0.99,
+        customerCode: "URBAN_OUTFITTERS",
+        reasons: ["fixture"],
+      },
+    );
+
+    expect(candidates).toEqual([]);
   });
 
   it("moves NEXT January and February dates to the next year for year-end uploads", async () => {

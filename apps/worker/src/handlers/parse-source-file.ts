@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import type {
   AsyncMutualExclusion,
   ClaimedJob,
+  CustomerMasterDataRepository,
   ImportRepository,
   TranslationRepository,
 } from "@po-flow/database";
@@ -28,6 +29,7 @@ export class ParseSourceFileHandler implements JobHandler {
     private readonly storage: SourceFileStorage,
     private readonly parsers: ParserRegistry,
     private readonly translations: TranslationRepository,
+    private readonly customerMasterData?: CustomerMasterDataRepository,
     private readonly styleImageMutationLock: AsyncMutualExclusion = immediateMutualExclusion,
   ) {}
 
@@ -47,6 +49,7 @@ export class ParseSourceFileHandler implements JobHandler {
       open: () => this.storage.open(sourceFile.storageKey),
     });
     const drafts = await this.translations.translateDrafts(result.drafts);
+    const masterDataCandidates = result.masterDataCandidates ?? [];
     const { issues, styleImages } =
       await this.styleImageMutationLock.runExclusive(async () => {
         const styleImages: Array<Record<string, unknown>> = [];
@@ -99,26 +102,72 @@ export class ParseSourceFileHandler implements JobHandler {
             }
           }
         }
-        const customerCodes = [
-          ...new Set(drafts.map((draft) => draft.customerCode)),
-        ];
-        const customerCode =
-          customerCodes.length === 1 ? customerCodes[0] : undefined;
-        await this.imports.markReview(id, {
-          parserKey: result.parserKey,
-          parserVersion: result.parserVersion,
-          customerCode,
-          metadata: {
-            detection: result.detection,
-            fields: result.fields,
-            issues,
-            drafts,
-            styleImages,
-          },
-        });
         return { issues, styleImages };
       });
+    let candidateCount = 0;
+    if (this.customerMasterData && masterDataCandidates.length > 0) {
+      for (const candidate of masterDataCandidates) {
+        try {
+          const match = await this.imports.resolveCustomerReferences(
+            candidate.customerReferences,
+          );
+          await this.customerMasterData.recordCandidate({
+            confidence: candidate.confidence,
+            customerCode: candidate.customerCode ?? match?.code ?? null,
+            customerId: match?.id ?? sourceFile.customerId ?? null,
+            fieldSources: candidate.fieldSources,
+            matchEvidence: {
+              ...candidate.matchEvidence,
+              matchedCustomerCode: match?.code ?? null,
+              matchedCustomerId: match?.id ?? sourceFile.customerId ?? null,
+            },
+            parserKey: result.parserKey,
+            parserVersion: result.parserVersion,
+            proposedData: candidate.proposedData,
+            role: candidate.role,
+            sourceFileId: id,
+            sourceOriginalName: sourceFile.originalName,
+          });
+          candidateCount += 1;
+        } catch {
+          issues.push({
+            code: "CUSTOMER_MASTER_CANDIDATE_STORE_FAILED",
+            fieldKey: "customerMasterData",
+            message:
+              "已识别到客户资料候选，但候选保存失败；PO 仍可继续审核，请稍后重新解析或人工维护客户资料。",
+            severity: "review",
+          });
+        }
+      }
+    }
+    const customerCodes = [
+      ...new Set(
+        drafts
+          .map((draft) => draft.customerCode)
+          .filter((value): value is string => Boolean(value)),
+      ),
+    ];
+    await this.imports.markReview(id, {
+      customerCode: customerCodes.length === 1 ? customerCodes[0] : undefined,
+      customerReferences: [
+        ...customerCodes,
+        ...masterDataCandidates.flatMap(
+          (candidate) => candidate.customerReferences,
+        ),
+      ],
+      metadata: {
+        detection: result.detection,
+        drafts,
+        fields: result.fields,
+        issues,
+        masterDataCandidates,
+        styleImages,
+      },
+      parserKey: result.parserKey,
+      parserVersion: result.parserVersion,
+    });
     return {
+      candidateCount,
       issueCount: issues.length,
       purchaseOrderCount: drafts.length,
       parserKey: result.parserKey,

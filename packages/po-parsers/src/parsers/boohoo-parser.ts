@@ -6,6 +6,7 @@ import type {
   ParserValidationIssue,
   PurchaseOrderParser,
 } from "../contracts.js";
+import { extractExplicitPdfMasterDataFields } from "../master-data-candidates.js";
 import {
   extractedField,
   fieldValue,
@@ -88,7 +89,9 @@ function description(content: PdfContent, style: string): string | undefined {
 }
 
 export function extractBoohooFields(content: PdfContent) {
-  const fields: ExtractedField[] = [];
+  const fields: ExtractedField[] = [
+    ...extractExplicitPdfMasterDataFields(content),
+  ];
   const customer = content.lines
     .map((line) => line.text.match(/^\s*(wallis|burton|debenhams)\b/i)?.[1])
     .find((value) => value !== undefined);
@@ -220,8 +223,14 @@ export class BoohooPurchaseOrderParser implements PurchaseOrderParser {
       /Date Order Placed/i,
       /TOTAL UNITS BY COLOUR/i,
     ].filter((pattern) => pattern.test(content.text)).length;
+    const customer = content.lines
+      .map((line) => line.text.match(/^\s*(wallis|burton|debenhams)\b/i)?.[1])
+      .find((value) => value !== undefined);
     return {
       confidence: labels === 4 ? 0.99 : labels / 5,
+      ...(customer
+        ? { customerCode: CUSTOMER_CODES[customer.toLowerCase()] }
+        : {}),
       reasons: [`Matched ${labels} of 4 Boohoo-group labels.`],
     };
   }

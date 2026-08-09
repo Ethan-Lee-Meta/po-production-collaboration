@@ -1,6 +1,7 @@
 export * from "./content-cache.js";
 export * from "./contracts.js";
 export * from "./manual-review-parser.js";
+export * from "./master-data-candidates.js";
 export * from "./parser-utils.js";
 export * from "./parsers/boohoo-parser.js";
 export * from "./parsers/jaded-parser.js";

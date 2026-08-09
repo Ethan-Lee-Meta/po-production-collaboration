@@ -6,6 +6,7 @@ import type {
   ParserValidationIssue,
   PurchaseOrderParser,
 } from "../contracts.js";
+import { extractExplicitXlsxMasterDataFields } from "../master-data-candidates.js";
 import {
   extractedField,
   fieldValue,
@@ -160,6 +161,7 @@ export function extractNextFields(
       fields.push(...extracted);
     }
   }
+  fields.push(...extractExplicitXlsxMasterDataFields(content));
   return fields;
 }
 
@@ -185,6 +187,7 @@ export class NextPurchaseOrderParser implements PurchaseOrderParser {
     ].filter((pattern) => pattern.test(text)).length;
     return {
       confidence: labels === 5 ? 0.99 : labels / 6,
+      ...(labels >= 4 ? { customerCode: "NEXT_UK" } : {}),
       reasons: [`Matched ${labels} of 5 NEXT labels.`],
     };
   }
@@ -198,7 +201,11 @@ export class NextPurchaseOrderParser implements PurchaseOrderParser {
 
   async normalize(fields: readonly ExtractedField[]) {
     const groupKeys = [
-      ...new Set(fields.flatMap((field) => field.groupKey ?? [])),
+      ...new Set(
+        fields.flatMap((field) =>
+          field.key === "customerStyle" ? (field.groupKey ?? []) : [],
+        ),
+      ),
     ];
     return groupKeys.map((groupKey): NormalizedPurchaseOrderDraft => {
       const group = fields.filter((field) => field.groupKey === groupKey);

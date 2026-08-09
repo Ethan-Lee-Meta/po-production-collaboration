@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 
 import type {
   ClaimedJob,
+  CustomerMasterDataRepository,
   ImportRepository,
   TranslationRepository,
 } from "@po-flow/database";
@@ -186,6 +187,173 @@ describe("ParseSourceFileHandler", () => {
             }),
           ],
           styleImages: [],
+        }),
+      }),
+    );
+  });
+
+  it("records source-backed customer candidates without changing approved profiles", async () => {
+    const imports = {
+      findById: vi
+        .fn()
+        .mockResolvedValueOnce({
+          createdAt: new Date("2026-08-06T10:00:00.000Z"),
+          id: sourceFileId,
+          mediaType: "application/pdf",
+          originalName: "customer-po.pdf",
+          sizeBytes: 2_048,
+          storageKey: "source-files/customer-po.pdf",
+        })
+        .mockResolvedValue({
+          customerId: "60000000-0000-4000-8000-000000000001",
+          id: sourceFileId,
+        }),
+      markProcessing: vi.fn().mockResolvedValue(undefined),
+      markReview: vi.fn().mockResolvedValue(undefined),
+      resolveCustomerReferences: vi.fn().mockResolvedValue({
+        code: "WALLIS",
+        id: "60000000-0000-4000-8000-000000000001",
+      }),
+    };
+    const storage = {
+      open: vi.fn(() => Readable.from(Buffer.from("%PDF-1.7"))),
+      storeStyleImage: vi.fn(),
+    };
+    const candidate = {
+      confidence: 0.96,
+      customerCode: "WALLIS",
+      customerReferences: ["WALLIS", "Wallis Retail Limited"],
+      fieldSources: [
+        {
+          confidence: 0.96,
+          key: "legalName",
+          page: 1,
+          sourceText: "Bill To: Wallis Retail Limited",
+        },
+      ],
+      matchEvidence: { groupKey: "master:page-1" },
+      proposedData: { legalName: "Wallis Retail Limited" },
+      role: "customer",
+    };
+    const parsers = {
+      parse: vi.fn().mockResolvedValue({
+        detection: {
+          confidence: 0.99,
+          customerCode: "WALLIS",
+          reasons: ["fixture"],
+        },
+        drafts: [{ customerCode: "WALLIS", extraData: {} }],
+        fields: [],
+        issues: [],
+        masterDataCandidates: [candidate],
+        parserKey: "wallis-pdf",
+        parserVersion: "1.0.0",
+        styleImages: [],
+      }),
+    };
+    const translations = {
+      translateDrafts: vi.fn(async (drafts: readonly unknown[]) => drafts),
+    };
+    const customerMasterData = {
+      recordCandidate: vi.fn().mockResolvedValue({ id: "candidate-1" }),
+    };
+    const handler = new ParseSourceFileHandler(
+      imports as unknown as ImportRepository,
+      storage as unknown as SourceFileStorage,
+      parsers as unknown as ParserRegistry,
+      translations as unknown as TranslationRepository,
+      customerMasterData as unknown as CustomerMasterDataRepository,
+    );
+
+    await expect(handler.execute(job)).resolves.toMatchObject({
+      candidateCount: 1,
+      state: "review",
+    });
+    expect(customerMasterData.recordCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customerCode: "WALLIS",
+        customerId: "60000000-0000-4000-8000-000000000001",
+        proposedData: { legalName: "Wallis Retail Limited" },
+        sourceFileId,
+      }),
+    );
+    expect(imports.markReview).toHaveBeenCalledWith(
+      sourceFileId,
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          masterDataCandidates: [candidate],
+        }),
+      }),
+    );
+  });
+
+  it("keeps PO review available and records an issue when candidate storage fails", async () => {
+    const imports = {
+      findById: vi.fn().mockResolvedValue({
+        createdAt: new Date("2026-08-06T10:00:00.000Z"),
+        id: sourceFileId,
+        mediaType: "application/pdf",
+        originalName: "customer-po.pdf",
+        sizeBytes: 2_048,
+        storageKey: "source-files/customer-po.pdf",
+      }),
+      markProcessing: vi.fn().mockResolvedValue(undefined),
+      markReview: vi.fn().mockResolvedValue(undefined),
+      resolveCustomerReferences: vi.fn().mockResolvedValue(null),
+    };
+    const storage = {
+      open: vi.fn(() => Readable.from(Buffer.from("%PDF-1.7"))),
+      storeStyleImage: vi.fn(),
+    };
+    const parsers = {
+      parse: vi.fn().mockResolvedValue({
+        detection: { confidence: 0.9, reasons: ["fixture"] },
+        drafts: [{ extraData: {} }],
+        fields: [],
+        issues: [],
+        masterDataCandidates: [
+          {
+            confidence: 0.9,
+            customerReferences: ["Unknown Retail"],
+            fieldSources: [],
+            matchEvidence: {},
+            proposedData: { legalName: "Unknown Retail" },
+            role: "customer",
+          },
+        ],
+        parserKey: "unknown-pdf",
+        parserVersion: "1.0.0",
+        styleImages: [],
+      }),
+    };
+    const translations = {
+      translateDrafts: vi.fn(async (drafts: readonly unknown[]) => drafts),
+    };
+    const customerMasterData = {
+      recordCandidate: vi.fn().mockRejectedValue(new Error("database down")),
+    };
+    const handler = new ParseSourceFileHandler(
+      imports as unknown as ImportRepository,
+      storage as unknown as SourceFileStorage,
+      parsers as unknown as ParserRegistry,
+      translations as unknown as TranslationRepository,
+      customerMasterData as unknown as CustomerMasterDataRepository,
+    );
+
+    await expect(handler.execute(job)).resolves.toMatchObject({
+      candidateCount: 0,
+      state: "review",
+    });
+    expect(imports.markReview).toHaveBeenCalledTimes(1);
+    expect(imports.markReview).toHaveBeenLastCalledWith(
+      sourceFileId,
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          issues: [
+            expect.objectContaining({
+              code: "CUSTOMER_MASTER_CANDIDATE_STORE_FAILED",
+            }),
+          ],
         }),
       }),
     );

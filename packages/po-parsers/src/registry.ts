@@ -4,6 +4,7 @@ import type {
   ParserRunResult,
   PurchaseOrderParser,
 } from "./contracts.js";
+import { extractMasterDataCandidates } from "./master-data-candidates.js";
 import { extractStyleImages } from "./style-image-extractor.js";
 
 interface DetectedParser {
@@ -84,6 +85,10 @@ export class ParserRegistry {
     const fields = await selected.parser.extract(file);
     const drafts = await selected.parser.normalize(fields);
     const parserIssues = selected.parser.validate(drafts);
+    const masterDataCandidates = extractMasterDataCandidates(
+      fields,
+      selected.detection,
+    );
     if (selected.parser === this.fallback) {
       return {
         parserKey: selected.parser.key,
@@ -92,6 +97,7 @@ export class ParserRegistry {
         fields,
         drafts,
         issues: parserIssues,
+        masterDataCandidates,
         styleImages: [],
       };
     }
@@ -104,6 +110,7 @@ export class ParserRegistry {
         fields,
         drafts,
         issues: [...parserIssues, ...extractedImages.issues],
+        masterDataCandidates,
         styleImages: extractedImages.styleImages,
       };
     } catch {
@@ -123,6 +130,7 @@ export class ParserRegistry {
             severity: "review",
           },
         ],
+        masterDataCandidates,
         styleImages: [],
       };
     }

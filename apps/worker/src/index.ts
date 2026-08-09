@@ -1,5 +1,6 @@
 import { API_VERSION } from "@po-flow/contracts";
 import {
+  CustomerMasterDataRepository,
   createDatabase,
   DocumentRepository,
   ImportRepository,
@@ -37,6 +38,7 @@ if (process.env.NODE_ENV !== "test") {
   const storage = new LocalFileStorage(config.storageRoot);
   await storage.initialize();
   const imports = new ImportRepository(database.db);
+  const customerMasterData = new CustomerMasterDataRepository(database.db);
   const styleImageMutationLock = new PostgresAdvisoryLock(
     database.client,
     "style-image-mutations",
@@ -69,6 +71,7 @@ if (process.env.NODE_ENV !== "test") {
         storage,
         parsers,
         translations,
+        customerMasterData,
         styleImageMutationLock,
       ),
     ],

@@ -6,6 +6,7 @@ import type {
   ParserValidationIssue,
   PurchaseOrderParser,
 } from "../contracts.js";
+import { extractExplicitPdfMasterDataFields } from "../master-data-candidates.js";
 import {
   extractedField,
   fieldValue,
@@ -44,7 +45,9 @@ function add(
 }
 
 export function extractUrbanOutfittersFields(content: PdfContent) {
-  const fields: ExtractedField[] = [];
+  const fields: ExtractedField[] = [
+    ...extractExplicitPdfMasterDataFields(content),
+  ];
   add(fields, "customerCode", "Urban Outfitters", "URBAN_OUTFITTERS");
   add(
     fields,
@@ -140,6 +143,7 @@ export class UrbanOutfittersPurchaseOrderParser implements PurchaseOrderParser {
     ].filter((pattern) => pattern.test(content.text)).length;
     return {
       confidence: labels === 4 ? 0.99 : labels / 5,
+      ...(labels >= 3 ? { customerCode: "URBAN_OUTFITTERS" } : {}),
       reasons: [`Matched ${labels} of 4 Urban Outfitters labels.`],
     };
   }
