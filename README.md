@@ -68,7 +68,9 @@ main@3767eba9151e1c79e57803574e9384b948cc1a87
 ### 后台管理与运维
 
 - 管理员专属后台管理入口。
-- 中英文词库、测试 PO 管理、特殊工序授权、主体资料和客户资料管理。
+- 中英文词库、测试 PO 管理、特殊工序授权和主体资料管理。
+- 客户资料工作台维护基础资料、账单主体、收货方、通知方、默认项、待审核导入候选和修改历史；所有修改均带版本校验与原因。
+- PO 导入只生成带来源证据的客户资料候选，不自动覆盖主数据；供应商银行字段不会进入客户资料。
 - 只有明确标记的测试 PO 可以永久删除；正式 PO 只能取消。
 - 独立 Worker 使用 PostgreSQL 租约队列处理后台任务。
 - 生产镜像包含完整提交号和 `release.json`。
@@ -92,6 +94,8 @@ corepack pnpm local:down
 ```
 
 `local:down` 不会删除命名数据卷。Mac 需要先启动 Docker Desktop；ARM Mac 的本地镜像不能替代 GitHub CI 的 Linux X64 生产镜像验证。
+
+Mac Finder 中选中文件或文件夹后按 `Option + Command + C` 可复制完整路径；也可以将项目直接拖入终端。含中文或空格的路径在命令中应放入双引号。
 
 API 默认地址：
 
@@ -136,6 +140,7 @@ TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow \
 ## 文档入口
 
 - docs/operations/production-readiness.md：当前生产门禁、外部依赖和未完成事项。
+- docs/operations/customer-master-data.md：客户资料、候选审核、文件快照和 Mac 本地操作说明。
 
 - `HANDOFF.md`：接手项目、环境、运维和安全边界。
 - docs/po-status-update-2026-08-06.md：历史整体审查快照，不代表当前部署状态。
