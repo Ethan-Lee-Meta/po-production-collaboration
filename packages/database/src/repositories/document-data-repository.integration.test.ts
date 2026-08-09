@@ -167,6 +167,7 @@ describeWithDatabase("DocumentDataRepository", () => {
   it("redacts bank data from profile audit events", async () => {
     const profile = await repository.createTradeProfile(
       {
+        active: true,
         customerId: null,
         data: {
           address: "Dongguan, China",
@@ -185,7 +186,9 @@ describeWithDatabase("DocumentDataRepository", () => {
           swiftCode: "EXAMPLE",
           taxNumber: null,
         },
+        isDefault: false,
         kind: "company",
+        reason: "建立我方开票主体",
       },
       actor(),
     );

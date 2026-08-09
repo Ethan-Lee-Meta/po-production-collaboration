@@ -17,7 +17,7 @@ export const CUSTOMER_CANDIDATE_FIELDS = [
 export type CustomerCandidateField = (typeof CUSTOMER_CANDIDATE_FIELDS)[number];
 
 export type CustomerCandidateData = Partial<
-  Record<CustomerCandidateField, string | null>
+  Record<CustomerCandidateField, string | null | undefined>
 >;
 
 export interface CustomerMasterCompletenessInput {

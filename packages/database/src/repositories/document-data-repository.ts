@@ -19,6 +19,7 @@ import {
   purchaseOrderVersions,
   sourceFiles,
 } from "../schema/purchase-orders.js";
+import { CustomerMasterDataRepository } from "./customer-master-data-repository.js";
 
 export class DocumentDataPurchaseOrderNotFoundError extends Error {}
 export class DocumentDataConflictError extends Error {}
@@ -353,7 +354,7 @@ export class DocumentDataRepository {
 
   async listTradeProfiles(filters: {
     customerId?: string | undefined;
-    kind?: "company" | "customer" | "consignee" | undefined;
+    kind?: "company" | "customer" | "consignee" | "notify_party" | undefined;
   }) {
     const conditions = [eq(tradeProfiles.active, true)];
     if (filters.customerId) {
@@ -371,8 +372,11 @@ export class DocumentDataRepository {
   async createTradeProfile(
     input: {
       customerId: string | null;
+      active: boolean;
       data: TradeProfileData;
-      kind: "company" | "customer" | "consignee";
+      isDefault: boolean;
+      kind: "company" | "customer" | "consignee" | "notify_party";
+      reason: string;
     },
     actor: DocumentDataActor,
   ) {
@@ -382,6 +386,20 @@ export class DocumentDataRepository {
     if ((company && input.customerId) || (!company && !input.customerId)) {
       throw new TradeProfileCustomerScopeError();
     }
+    if (!company) {
+      return new CustomerMasterDataRepository(this.database).createProfile(
+        input.customerId as string,
+        {
+          active: input.active,
+          data,
+          isDefault: input.isDefault,
+          reason: input.reason,
+          role: kind,
+        },
+        actor,
+      );
+    }
+    if (input.isDefault) throw new TradeProfileCustomerScopeError();
     return this.database.transaction(async (transaction) => {
       if (input.customerId) {
         const [customer] = await transaction
@@ -396,7 +414,9 @@ export class DocumentDataRepository {
         .values({
           createdBy: actor.id,
           customerId: input.customerId,
+          active: input.active,
           data,
+          isDefault: false,
           kind,
           updatedBy: actor.id,
         })
@@ -409,6 +429,7 @@ export class DocumentDataRepository {
         entityId: profile.id,
         entityType: "trade_profile",
         newValue: { data: redactProfileData(data), kind, version: 1 },
+        reason: input.reason,
         requestId: actor.requestId,
         sourceClient: actor.sourceClient,
       });
@@ -418,10 +439,41 @@ export class DocumentDataRepository {
 
   async updateTradeProfile(
     id: string,
-    input: { data: TradeProfileData; expectedVersion: number; reason: string },
+    input: {
+      active: boolean;
+      data: TradeProfileData;
+      expectedVersion: number;
+      isDefault: boolean;
+      reason: string;
+    },
     actor: DocumentDataActor,
   ) {
     const data = tradeProfileDataSchema.parse(input.data);
+    const [existing] = await this.database
+      .select({
+        customerId: tradeProfiles.customerId,
+        kind: tradeProfiles.kind,
+      })
+      .from(tradeProfiles)
+      .where(eq(tradeProfiles.id, id))
+      .limit(1);
+    if (!existing) throw new TradeProfileNotFoundError();
+    if (existing.kind !== "company") {
+      if (!existing.customerId) throw new TradeProfileCustomerScopeError();
+      return new CustomerMasterDataRepository(this.database).updateProfile(
+        existing.customerId,
+        id,
+        {
+          active: input.active,
+          data,
+          expectedVersion: input.expectedVersion,
+          isDefault: input.isDefault,
+          reason: input.reason,
+        },
+        actor,
+      );
+    }
+    if (input.isDefault) throw new TradeProfileCustomerScopeError();
     return this.database.transaction(async (transaction) => {
       const [current] = await transaction
         .select()
@@ -436,7 +488,9 @@ export class DocumentDataRepository {
       const [updated] = await transaction
         .update(tradeProfiles)
         .set({
+          active: input.active,
           data,
+          isDefault: false,
           updatedAt: new Date(),
           updatedBy: actor.id,
           version: current.version + 1,
