@@ -414,6 +414,41 @@ export class OperationsRepository {
     });
   }
 
+  async recordBackupImportEvent(input: {
+    backupId: string;
+    environment: string;
+    instanceId: string;
+    operator: string;
+    reason: string;
+  }): Promise<void> {
+    assertIdentityInput(input);
+    if (!/^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$/.test(input.backupId)) {
+      throw new RangeError("Backup import identifier is invalid.");
+    }
+    if (input.operator.trim().length < 3 || input.operator.length > 120) {
+      throw new RangeError(
+        "Backup import operator must be between 3 and 120 characters.",
+      );
+    }
+    if (input.reason.trim().length < 12 || input.reason.length > 500) {
+      throw new RangeError(
+        "Backup import reason must be between 12 and 500 characters.",
+      );
+    }
+    await this.database.insert(auditEvents).values({
+      action: "system.backup_imported",
+      entityId: input.instanceId,
+      entityType: "system_operation",
+      newValue: {
+        backupId: input.backupId,
+        environment: input.environment,
+        operator: input.operator.trim(),
+      },
+      reason: input.reason.trim(),
+      sourceClient: "ops",
+    });
+  }
+
   async sanitizeRestoredRuntime(input: {
     now?: Date;
     operator: string;

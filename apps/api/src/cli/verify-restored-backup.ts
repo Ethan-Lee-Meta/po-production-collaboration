@@ -3,6 +3,7 @@ import path from "node:path";
 
 import {
   createDatabase,
+  createPostgresConnectionString,
   OperationsRepository,
   verifyMigrationState,
 } from "@po-flow/database";
@@ -49,11 +50,27 @@ function storagePath(root: string, key: string): string {
   return resolved;
 }
 
-const databaseUrl = process.env.DATABASE_URL;
-if (!databaseUrl) throw new Error("DATABASE_URL is required.");
+function databaseUrl(): string {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  const host = process.env.DATABASE_HOST;
+  const database = process.env.DATABASE_NAME;
+  const password = process.env.DATABASE_PASSWORD;
+  const port = Number(process.env.DATABASE_PORT);
+  const username = process.env.DATABASE_USER;
+  if (!host || !database || !password || !username || !Number.isInteger(port)) {
+    throw new Error("Database connection components are required.");
+  }
+  return createPostgresConnectionString({
+    database,
+    host,
+    password,
+    port,
+    username,
+  });
+}
 const manifest = await readBackupManifest(argument("--manifest"));
 const storageRoot = path.resolve(argument("--storage-root"));
-const connection = createDatabase(databaseUrl, 1);
+const connection = createDatabase(databaseUrl(), 1);
 
 try {
   const migration = await verifyMigrationState(connection.db);

@@ -87,6 +87,38 @@ describeWithDatabase("OperationsRepository", () => {
     ).rejects.toBeInstanceOf(EnvironmentIdentityError);
   });
 
+  it("records a secret-safe durable audit event for a clean-target import", async () => {
+    const instanceId = "90000000-0000-4000-8000-000000000009";
+    await repository.createEnvironmentIdentity({
+      adopted: false,
+      environment: "production",
+      instanceId,
+    });
+
+    await repository.recordBackupImportEvent({
+      backupId: "20260809T120100Z-deadbeef",
+      environment: "production",
+      instanceId,
+      operator: "recovery-operator",
+      reason: "Verified clean-target disaster recovery import",
+    });
+
+    expect(await connection.db.select().from(auditEvents)).toEqual([
+      expect.objectContaining({
+        action: "system.backup_imported",
+        entityId: instanceId,
+        entityType: "system_operation",
+        newValue: {
+          backupId: "20260809T120100Z-deadbeef",
+          environment: "production",
+          operator: "recovery-operator",
+        },
+        reason: "Verified clean-target disaster recovery import",
+        sourceClient: "ops",
+      }),
+    ]);
+  });
+
   it("tracks seed-owned and administrator-owned reference fields", async () => {
     const user = requiredRow(
       await connection.db

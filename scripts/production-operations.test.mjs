@@ -53,3 +53,29 @@ test("verification refuses incomplete sets and unsafe storage archives", async (
   assert.match(verification, /storage archive contains path traversal/);
   assert.match(verification, /checksum catalog contains missing or unexpected entries/);
 });
+
+test("portable export is age-encrypted without a plaintext archive", async () => {
+  const exportScript = await readFile(
+    `${repositoryRoot}/infra/scripts/export-backup.sh`,
+    "utf8",
+  );
+  assert.match(exportScript, /PO_FLOW_AGE_RECIPIENT/);
+  assert.match(exportScript, /tar --create --file=-/);
+  assert.match(exportScript, /age --recipient/);
+  assert.doesNotMatch(exportScript, /\.tar[^.a-zA-Z_-]/);
+});
+
+test("portable import refuses in-place production restore and requires an empty target", async () => {
+  const importScript = await readFile(
+    `${repositoryRoot}/infra/scripts/import-backup.sh`,
+    "utf8",
+  );
+  assert.match(importScript, /--confirm-empty/);
+  assert.match(importScript, /import database target is not empty/);
+  assert.match(importScript, /import target directory is not empty/);
+  assert.match(importScript, /target_postgres.*!=.*production_postgres/);
+  assert.match(importScript, /age --decrypt --identity/);
+  assert.match(importScript, /sanitize-restored-runtime\.js --backup-id/);
+  assert.match(importScript, /po_create_maintenance_marker/);
+  assert.match(importScript, /po_remove_maintenance_marker/);
+});
