@@ -7,10 +7,10 @@ Before any production deployment, complete the explicit external gate in [produc
 ## Historical Staging Shape
 
 - Host Nginx serves the production web build extracted from the application image and proxies `/api/`.
-- Docker Compose runs PostgreSQL 17, the Fastify API and a single durable Worker on internal networks.
+- Docker Compose runs PostgreSQL 17, ClamAV, the Fastify API and a single durable Worker on internal networks.
 - API port 8080 is bound only to `127.0.0.1`; PostgreSQL has no host port.
-- The Worker has no host port and starts only after API migrations and readiness checks succeed.
-- Persistent data lives under `/srv/po-flow/postgres` and `/srv/po-flow/storage`.
+- The Worker and ClamAV have no host ports. API/Worker wait for a healthy scanner; Nginx cutover waits for API readiness and a fresh durable Worker heartbeat.
+- Persistent data lives under `/srv/po-flow/postgres`, `/srv/po-flow/storage` and `/srv/po-flow/clamav`.
 - Runtime configuration lives in root-only files under `/etc/po-flow`.
 - Releases are immutable commit directories under `/srv/po-flow/releases`.
 
@@ -29,6 +29,8 @@ PO_FLOW_INITIALIZE_REFERENCE_DATA=true ADMIN_PASSWORD=<bootstrap-secret> /srv/po
 ```
 
 The administrator password is read only from the process environment by the one-time provisioning command. It is not stored in Compose files or Git.
+
+Normal web sessions expire after eight hours. “Remember this device” is opt-in and creates a 30-day absolute session; password change, account disable, administrator revocation and logout invalidate remembered sessions. Production does not use SMS verification.
 
 The database password remains only in `/etc/po-flow/compose.env` as
 `POSTGRES_PASSWORD`. Compose passes it as a raw credential component and the
@@ -54,12 +56,17 @@ explicitly requests synchronization. In production, synchronization still
 requires `CONFIRM_REFERENCE_DATA_SYNC=true` inside the guarded deployment
 command and must follow a verified backup.
 
+Production uploads are quarantined, structure-checked and scanned through the local ClamAV service before promotion. `FILE_SCAN_MODE=clamav` is mandatory in production. Scanner startup may take several minutes on its first signature download; deployment fails before application cutover if ClamAV does not become healthy. Allocate the scanner up to 1 GiB memory and persist `/srv/po-flow/clamav`.
+
 ## Verify
 
 ```bash
 curl --fail http://127.0.0.1:8080/api/v1/health/ready
 docker compose --env-file /etc/po-flow/compose.env \
   -f /srv/po-flow/current/infra/docker/compose.prod.yml ps
+docker compose --env-file /etc/po-flow/compose.env \
+  -f /srv/po-flow/current/infra/docker/compose.prod.yml exec -T worker \
+  node /opt/po-flow-worker/dist/healthcheck.js --operations
 ss -lntp
 ufw status verbose
 ```

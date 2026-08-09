@@ -278,7 +278,7 @@ verify_tls_certificate
 extract_web_client
 
 trap 'rollback_deployment "$?"' ERR
-docker compose --env-file "$environment_file" -f "$compose_file" up -d postgres
+docker compose --env-file "$environment_file" -f "$compose_file" up -d --wait postgres clamav
 case "${PO_FLOW_INITIALIZE_REFERENCE_DATA:-false}" in
   true)
     docker compose --env-file "$environment_file" -f "$compose_file" run --rm -e CONFIRM_REFERENCE_DATA_SYNC=true api node dist/cli/sync-reference-data.js
@@ -298,10 +298,22 @@ docker compose --env-file "$environment_file" -f "$compose_file" up -d api
 for attempt in $(seq 1 30); do
   if curl --fail --silent http://127.0.0.1:8080/api/v1/health/ready >/dev/null; then
     docker compose --env-file "$environment_file" -f "$compose_file" up -d worker
-    sleep 2
-    if [[ -z $(docker compose --env-file "$environment_file" -f "$compose_file" ps --status running --quiet worker) ]]; then
+    worker_container=$(docker compose --env-file "$environment_file" -f "$compose_file" ps --quiet worker)
+    worker_healthy=false
+    for worker_attempt in $(seq 1 60); do
+      worker_status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}missing{{end}}' "$worker_container" 2>/dev/null || true)
+      if [[ "$worker_status" == healthy ]]; then
+        worker_healthy=true
+        break
+      fi
+      if [[ "$worker_status" == unhealthy || -z "$worker_status" ]]; then
+        break
+      fi
+      sleep 2
+    done
+    if [[ "$worker_healthy" != true ]]; then
       docker compose --env-file "$environment_file" -f "$compose_file" logs --tail=100 worker >&2
-      echo "Deployment failed worker verification." >&2
+      echo "Deployment failed Worker heartbeat verification (status: ${worker_status:-missing})." >&2
       false
     fi
     install_nginx_config

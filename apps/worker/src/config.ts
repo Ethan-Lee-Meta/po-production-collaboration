@@ -69,7 +69,7 @@ export function loadWorkerConfig(environment: NodeJS.ProcessEnv): WorkerConfig {
     completedJobRetentionDays: positiveInteger(
       environment,
       "COMPLETED_JOB_RETENTION_DAYS",
-      14,
+      90,
       1,
     ),
     databaseUrl: databaseUrl(environment),

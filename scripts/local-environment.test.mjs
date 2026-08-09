@@ -62,9 +62,12 @@ test("builds loopback-only local application defaults", () => {
   const environment = createLocalEnvironment("/workspace/po-flow");
   assert.equal(environment.HOST, "127.0.0.1");
   assert.equal(environment.PUBLIC_ORIGIN, "http://127.0.0.1:4173");
+  assert.equal(environment.FILE_SCAN_MODE, "structure-only");
   assert.equal(environment.ROLE_PREVIEW_ENABLED, "true");
   assert.equal(environment.STORAGE_ROOT, "/workspace/po-flow/.data/storage");
   assert.equal(environment.TRUST_PROXY_CIDRS, "loopback");
+  assert.equal(environment.WORKER_HEALTH_MAX_AGE_SECONDS, "15");
+  assert.equal(environment.WORKER_ID, "local-worker");
 });
 
 test("resolves web paths without allowing traversal", () => {

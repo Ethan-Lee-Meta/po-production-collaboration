@@ -15,6 +15,8 @@ const composeArguments = [
   "compose",
   "-f",
   "infra/docker/compose.dev.yml",
+  "-f",
+  "compose.local.yml",
 ];
 
 export function assertNode22(version = process.versions.node) {
@@ -66,6 +68,7 @@ export function createLocalEnvironment(root = repositoryRoot) {
   return {
     ...process.env,
     DATABASE_URL: "postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow",
+    FILE_SCAN_MODE: "structure-only",
     HOST: "127.0.0.1",
     LOG_LEVEL: "debug",
     NODE_ENV: "development",
@@ -76,6 +79,9 @@ export function createLocalEnvironment(root = repositoryRoot) {
     STORAGE_ROOT: path.join(root, ".data", "storage"),
     TRUST_PROXY_CIDRS: "loopback",
     WORKER_LEASE_SECONDS: "60",
+    WORKER_HEARTBEAT_MILLISECONDS: "2000",
+    WORKER_HEALTH_MAX_AGE_SECONDS: "15",
+    WORKER_ID: "local-worker",
     WORKER_POLL_MILLISECONDS: "1000",
   };
 }
@@ -178,6 +184,26 @@ async function waitForApi(children) {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   throw new Error("The local API did not become ready within 30 seconds.");
+}
+
+async function waitForWorker(children, environment) {
+  for (let attempt = 1; attempt <= 60; attempt += 1) {
+    if (children.some((child) => child.exitCode !== null)) {
+      throw new Error("A local service exited before the Worker became healthy.");
+    }
+    try {
+      await run(
+        executable("corepack"),
+        ["pnpm", "--filter", "@po-flow/worker", "healthcheck:dev"],
+        { capture: true, env: environment },
+      );
+      return;
+    } catch {
+      // The Worker has not written its first durable heartbeat yet.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error("The local Worker did not become healthy within 30 seconds.");
 }
 
 async function stopOnSignalOrExit(children) {
@@ -313,10 +339,12 @@ async function localUp() {
   ];
   try {
     await waitForApi(children);
+    await waitForWorker(children, localEnvironment);
     process.stdout.write("\nLocal PO Flow is ready:\n");
     process.stdout.write("  Web:      http://127.0.0.1:4173\n");
     process.stdout.write("  API:      http://127.0.0.1:8080/api/v1\n");
     process.stdout.write(`  Username: ${adminEnvironment.ADMIN_USERNAME}\n`);
+    process.stdout.write("  Uploads:  local structure inspection enabled\n");
     if (admin.created || admin.source === "environment") {
       process.stdout.write(`  Password: ${admin.password}\n`);
     } else {

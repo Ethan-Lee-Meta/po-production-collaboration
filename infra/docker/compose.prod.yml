@@ -125,12 +125,12 @@ services:
       - internal
 
   clamav:
-    image: clamav/clamav:1.4.3
+    image: clamav/clamav:1.4.3@sha256:75fb5fd95fcbe1d7e6d240c369c1572b686ee2c95949d1042b5148de8eddebb4
     restart: unless-stopped
     volumes:
       - /srv/po-flow/clamav:/var/lib/clamav
     healthcheck:
-      test: ["CMD-SHELL", "clamdscan --ping 1 --wait >/dev/null 2>&1"]
+      test: ["CMD-SHELL", "clamdcheck.sh >/dev/null 2>&1"]
       interval: 30s
       timeout: 10s
       retries: 10

@@ -3,7 +3,7 @@ param(
   [string]$AppId = $env:WECHAT_MINIAPP_APPID,
 
   [ValidatePattern('^https?://')]
-  [string]$ApiBaseUrl = 'http://127.0.0.1:18081/api/v1',
+  [string]$ApiBaseUrl = 'http://127.0.0.1:8080/api/v1',
 
   [switch]$EnableUrlCheck,
 

@@ -78,6 +78,7 @@ if (process.env.NODE_ENV !== "test") {
       completedJobsBefore: new Date(
         now - config.completedJobRetentionDays * 24 * 60 * 60 * 1_000,
       ),
+      expiredSessionsBefore: new Date(now - 30 * 24 * 60 * 60 * 1_000),
       limit: 500,
       now: new Date(now),
     });

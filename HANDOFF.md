@@ -40,6 +40,8 @@
 | Windows 项目目录 | `E:\Jianyi\po-flow-local` | 历史本地工作目录 |
 | WSL 项目目录 | `/mnt/e/Jianyi/po-flow-local` | WSL2 访问路径 |
 
+当前开发工作位于 Mac 的 `codex/production-hardening` 分支。该分支加入迁移 `0017_security_runtime`、登录/账号生命周期、上传隔离与扫描、Worker fencing/心跳、保留期清理、安全响应头、依赖审计和隔离 Playwright E2E；尚未创建 PR、未合并 `main`、未部署生产。
+
 当前 `main` 包含最后一次生产部署之后的大量数据库和应用变更，包括分页、权限、工厂字段和款式图片迁移。因此不得跳过备份、迁移演练和版本核验直接部署。当前生产门禁见 docs/operations/production-readiness.md。
 
 确认本地代码：
@@ -83,6 +85,7 @@ git merge-base --is-ancestor \
 | `packages/po-parsers` | 客户专用解析器 |
 | `packages/document-engine` | Excel、业务文件和原始 PO ZIP |
 | `packages/file-storage` | 文件限额、签名、哈希、原子落盘和清理 |
+| `packages/file-security` | OOXML 结构限制、活跃内容拒绝和 ClamAV 扫描 |
 | `infra/scripts` | 部署、备份、监控和恢复演练 |
 | `infra/systemd` | 定时任务 service/timer |
 
@@ -158,36 +161,15 @@ git merge-base --is-ancestor \
 
 ## 6. 本地环境
 
-历史验证环境：
+历史 Windows/WSL 验证记录仍保留；当前推荐在 macOS 使用 Docker Desktop、Node.js 22 和 pnpm 11.18.0。
 
-- Windows 11；
-- PowerShell 7.6.x；
-- WSL2 Ubuntu 24.04；
-- Docker Desktop；
-- Node.js 22（CI 标准）；
-- pnpm 11.18.0。
-
-由于端口冲突，历史本地约定：
+当前一键启动约定：
 
 | 服务 | 地址 |
 | --- | --- |
-| PostgreSQL | `127.0.0.1:55432` |
-| API | `127.0.0.1:18081` |
+| PostgreSQL | `127.0.0.1:5432` |
+| API | `127.0.0.1:8080` |
 | 网页 | `127.0.0.1:4173` |
-
-示例 `.env.local`：
-
-```bash
-export NODE_ENV=development
-export LOG_LEVEL=debug
-export HOST=0.0.0.0
-export PORT=18081
-export DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:55432/po_flow
-export STORAGE_ROOT="/mnt/e/Jianyi/po-flow-local/.data/storage"
-export PUBLIC_ORIGIN=http://127.0.0.1:4173
-export SESSION_COOKIE_SECURE=false
-export ROLE_PREVIEW_ENABLED=true
-```
 
 `ROLE_PREVIEW_ENABLED=true` 只能用于本机开发。生产配置会强制关闭开发角色预览。
 
@@ -196,12 +178,11 @@ export ROLE_PREVIEW_ENABLED=true
 ```bash
 cd <local-repository>
 git fetch origin --prune
-git switch main
-git pull --ff-only origin main
+git status --short --branch
 corepack pnpm local:up
 ```
 
-`local:up` 会完成依赖、PostgreSQL、迁移、参考数据、本地管理员、API、Worker 和网页代理的完整启动。首次生成的管理员密码会显示一次，并保存到 Git 忽略的 `.data/local/admin-password`。Mac 需要先启动 Docker Desktop；Windows 直接在 PowerShell 中运行同一条命令，不需要 WSL。
+`local:up` 会完成依赖、PostgreSQL、迁移、参考数据、本地管理员、API、Worker 和网页代理的完整启动，并等待 API 与 Worker 心跳都健康。首次生成的管理员密码会显示一次，并保存到 Git 忽略的 `.data/local/admin-password`。Mac 需要先启动 Docker Desktop。本地文件使用结构检查；生产必须使用 ClamAV，扫描器不可用时失败关闭。
 
 Mac Finder 中选中文件或文件夹后按 `Option + Command + C` 复制完整路径；按 `Command + Shift + G` 可粘贴路径前往。路径含空格或中文时在终端中使用双引号。客户资料的管理员流程和文件快照规则见 `docs/operations/customer-master-data.md`。
 
@@ -238,6 +219,8 @@ CI 还会额外执行：
 - 干净生产镜像构建；
 - 镜像提交号和网页资源检查；
 - API、Worker、PostgreSQL 和路由冒烟测试。
+- 隔离 PostgreSQL 的 Playwright 登录、客户编辑和恶意上传回归测试；
+- TLS Nginx 安全响应头、ClamAV 就绪和 Worker 数据库心跳冒烟。
 
 ## 8. 小程序
 
@@ -254,7 +237,7 @@ cd E:\Jianyi\po-flow-local\apps\miniapp
 powershell -ExecutionPolicy Bypass `
   -File .\scripts\open-local-devtools.ps1 `
   -AppId "<本机测试 AppID>" `
-  -ApiBaseUrl "http://127.0.0.1:18081/api/v1"
+  -ApiBaseUrl "http://127.0.0.1:8080/api/v1"
 ```
 
 正式配置必须满足：
@@ -322,10 +305,10 @@ powershell -ExecutionPolicy Bypass `
 4. 原始 PDF/XLSX 内嵌图片提取与 `import` 来源关联。
 5. PO 操作记录、版本历史和关联文件页签。
 6. 微信正式登录、用户绑定和人员分配。
-7. 独立测试环境和全流程 E2E。
+7. 小程序真机全流程 E2E。
 8. 网页显式加载更多交互和大数据量验收数据集。
-9. 主页面模块化、Biome CSS specificity 等警告清理。
-10. 当前 `main` 的生产备份、迁移演练、部署和回滚验收。
+9. 主页面进一步模块化、Biome CSS specificity 等警告清理。
+10. 当前 `main` 的生产备份、迁移 `0017` 演练、ClamAV 首次病毒库同步、部署和回滚验收。
 11. 仓库管理员人工确认 `main` 分支保护、必需状态检查和禁止直接推送；当前 GitHub 计划也限制通过 API 为私有仓库创建该保护；详见 docs/operations/production-readiness.md。
 
 详细状态见 `docs/po-status-update-2026-08-06.md` 和 `docs/integration-hardening-roadmap.md`。

@@ -82,14 +82,27 @@ describeWithDatabase("MaintenanceRepository", () => {
     await connection.db.insert(sessions).values([
       {
         csrfTokenHash: "a".repeat(64),
-        expiresAt: new Date(now.getTime() - 1),
+        expiresAt: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1_000),
         tokenHash: "b".repeat(64),
         userId: user.id,
       },
       {
         csrfTokenHash: "c".repeat(64),
-        expiresAt: new Date(now.getTime() + 60_000),
+        expiresAt: new Date(now.getTime() - 1),
         tokenHash: "d".repeat(64),
+        userId: user.id,
+      },
+      {
+        csrfTokenHash: "e".repeat(64),
+        expiresAt: new Date(now.getTime() + 60_000),
+        revokedAt: new Date(now.getTime() - 31 * 24 * 60 * 60 * 1_000),
+        tokenHash: "f".repeat(64),
+        userId: user.id,
+      },
+      {
+        csrfTokenHash: "1".repeat(64),
+        expiresAt: new Date(now.getTime() + 60_000),
+        tokenHash: "2".repeat(64),
         userId: user.id,
       },
     ]);
@@ -111,13 +124,13 @@ describeWithDatabase("MaintenanceRepository", () => {
     ]);
     await connection.db.insert(jobs).values([
       {
-        completedAt: new Date(now.getTime() - 20 * 24 * 60 * 60 * 1_000),
+        completedAt: new Date(now.getTime() - 100 * 24 * 60 * 60 * 1_000),
         payload: {},
         state: "completed",
         type: "old-completed",
       },
       {
-        completedAt: new Date(now.getTime() - 20 * 24 * 60 * 60 * 1_000),
+        completedAt: new Date(now.getTime() - 100 * 24 * 60 * 60 * 1_000),
         payload: {},
         state: "dead_letter",
         type: "visible-dead-letter",
@@ -128,16 +141,19 @@ describeWithDatabase("MaintenanceRepository", () => {
     await expect(
       repository.cleanupRetainedState({
         completedJobsBefore: new Date(
-          now.getTime() - 14 * 24 * 60 * 60 * 1_000,
+          now.getTime() - 90 * 24 * 60 * 60 * 1_000,
+        ),
+        expiredSessionsBefore: new Date(
+          now.getTime() - 30 * 24 * 60 * 60 * 1_000,
         ),
         now,
       }),
     ).resolves.toEqual({
       completedJobsRemoved: 1,
       expiredIdempotencyRecordsRemoved: 1,
-      expiredSessionsRemoved: 1,
+      expiredSessionsRemoved: 2,
     });
-    expect(await connection.db.select().from(sessions)).toHaveLength(1);
+    expect(await connection.db.select().from(sessions)).toHaveLength(2);
     expect(await connection.db.select().from(idempotencyRecords)).toHaveLength(
       1,
     );

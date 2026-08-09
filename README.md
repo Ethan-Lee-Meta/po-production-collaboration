@@ -4,13 +4,13 @@
 
 ## 当前代码状态
 
-当前基线：
+正式主线基线：
 
 ```text
 main@3767eba9151e1c79e57803574e9384b948cc1a87
 ```
 
-该基线的合并后 CI Run #1154 已通过全工作区检查、真实 PostgreSQL/API 集成测试、正式小程序发布包、生产 Docker 镜像构建、镜像资源检查和容器路由冒烟测试。
+该基线的合并后 CI Run #1154 已通过全工作区检查、真实 PostgreSQL/API 集成测试、正式小程序发布包、生产 Docker 镜像构建、镜像资源检查和容器路由冒烟测试。当前工作分支为 `codex/production-hardening`，包含尚未合并的综合安全加固；尚未创建 PR，也没有部署生产。
 
 **代码与 CI 已验证不等于已经部署。** 当前 main 没有对应的最新生产服务器部署证据，也不得据此推断线上状态。
 
@@ -77,6 +77,16 @@ main@3767eba9151e1c79e57803574e9384b948cc1a87
 - CI 验证主网页、翻译页面、静态资源 404、API、Worker、PostgreSQL 和容器路由。
 - 提供备份、部署、监控和恢复演练脚本。
 
+### 安全与可靠性
+
+- 普通登录会话 8 小时；用户可选择“记住此设备”获得 30 天 HttpOnly Cookie，退出、改密、停用或撤销会话后立即失效。
+- PostgreSQL 持久化登录限流同时约束 IP、用户名及其组合；失败响应不暴露账号是否存在。
+- 新建或重置账号首次登录必须改密，管理员可停用/启用账号、重置密码和撤销会话，并保护最后一个有效管理员。
+- XLSX 在 ExcelJS 读取前执行 ZIP 规模、压缩比和活跃内容检查；生产上传还必须通过 ClamAV，扫描异常时失败关闭。
+- Worker 使用执行令牌和租约 fencing，失去租约的旧进程不能提交业务结果或遗留正式文件；独立心跳暴露卡死、积压和死信。
+- 已失效会话保留 30 天、completed 任务保留 90 天；dead-letter、审计和正式业务记录不自动删除。
+- CI 执行依赖漏洞门禁、隔离 PostgreSQL 浏览器 E2E、生产镜像、TLS Nginx 响应头、ClamAV 和 Worker 心跳冒烟。
+
 ## 本地运行
 
 建议使用 Node.js 22 和 pnpm 11.18.0。
@@ -85,7 +95,9 @@ main@3767eba9151e1c79e57803574e9384b948cc1a87
 corepack pnpm local:up
 ```
 
-该命令会检查 Docker、启动 PostgreSQL、执行迁移和本地参考数据同步、创建管理员、构建网页并同时运行 API、Worker 和本地网页代理。首次运行会生成强管理员密码并显示一次；后续可在 Git 忽略的 `.data/local/admin-password` 查看。也可在启动前设置 `ADMIN_PASSWORD`、`ADMIN_USERNAME` 和 `ADMIN_DISPLAY_NAME` 覆盖本地管理员配置。
+该命令会检查 Docker、启动 PostgreSQL、执行迁移和本地参考数据同步、创建管理员、构建网页，同时运行 API、Worker 和本地网页代理；只有 API readiness 与 Worker 数据库心跳都通过后才显示就绪。首次运行会生成强管理员密码并显示一次；后续可在 Git 忽略的 `.data/local/admin-password` 查看。也可在启动前设置 `ADMIN_PASSWORD`、`ADMIN_USERNAME` 和 `ADMIN_DISPLAY_NAME` 覆盖本地管理员配置。
+
+本地上传显式使用结构安全检查，不要求安装 ClamAV；这适合受控开发文件，不等同于生产病毒扫描。生产配置强制使用 ClamAV，扫描器不可用时上传失败。
 
 按 `Ctrl+C` 停止 API、Worker 和网页进程；PostgreSQL 与数据卷会保留。需要停止 PostgreSQL 时运行：
 
@@ -125,7 +137,7 @@ TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow \
   pnpm check
 ```
 
-生产镜像与容器冒烟测试由 `.github/workflows/ci.yml` 自动执行。
+隔离浏览器流程使用单独的 `E2E_DATABASE_URL`，数据库名必须包含独立的 `e2e` 段；生产镜像与容器冒烟测试由 `.github/workflows/ci.yml` 自动执行。
 
 ## 主要未完成项
 
@@ -134,7 +146,7 @@ TEST_DATABASE_URL=postgresql://po_flow:po_flow@127.0.0.1:5432/po_flow \
 - 原始 PO 内嵌图片提取与关联。
 - PO 操作记录、版本历史和关联文件页签。
 - 正式微信凭据、合法域名、身份绑定运营流程和真机验收。
-- 独立测试环境、网页/小程序端到端联动测试。
+- 小程序端到端真机联动测试。
 - 当前 `main` 的生产备份、迁移演练和部署验收。
 
 ## 文档入口

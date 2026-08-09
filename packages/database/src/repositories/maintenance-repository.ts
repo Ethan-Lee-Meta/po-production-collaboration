@@ -94,18 +94,21 @@ export class MaintenanceRepository {
 
   async cleanupRetainedState(input: {
     completedJobsBefore: Date;
+    expiredSessionsBefore: Date;
     now?: Date;
     limit?: number;
   }): Promise<MaintenanceResult> {
     const now = input.now ?? new Date();
     const nowIso = now.toISOString();
     const completedJobsBeforeIso = input.completedJobsBefore.toISOString();
+    const expiredSessionsBeforeIso = input.expiredSessionsBefore.toISOString();
     const limit = boundedLimit(input.limit ?? 500);
     const expiredSessions = await this.database.execute<{ id: string }>(sql`
       with targets as (
         select ${sessions.id} from ${sessions}
-        where ${sessions.expiresAt} < ${nowIso}
-        order by ${sessions.expiresAt}
+        where ${sessions.expiresAt} < ${expiredSessionsBeforeIso}
+          or (${sessions.revokedAt} is not null and ${sessions.revokedAt} < ${expiredSessionsBeforeIso})
+        order by least(${sessions.expiresAt}, coalesce(${sessions.revokedAt}, ${sessions.expiresAt}))
         limit ${limit}
       )
       delete from ${sessions} using targets
