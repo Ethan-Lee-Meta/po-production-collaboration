@@ -23,6 +23,7 @@ const actionLabels: Record<string, string> = {
   "identity.password_reset": "重置人员密码",
   "identity.sessions_revoked": "撤销人员会话",
   "identity.state_changed": "修改账号状态",
+  "runtime.client_error": "客户端故障",
   "purchase_order.cancelled": "取消 PO",
   "purchase_order.completed": "完成 PO",
   "purchase_order.created": "创建 PO",
@@ -173,7 +174,7 @@ export function mountAuditLogAdmin({
       <form class="audit-log-filters" data-audit-filters>
         <label><span>来源</span><select name="sourceClient"><option value="">全部来源</option><option value="miniapp">小程序</option><option value="miniapp-test">小程序测试</option><option value="web">网页</option><option value="worker">Worker</option><option value="cli">命令行</option></select></label>
         <label><span>操作人员</span><select name="actorId">${accountOptions(accounts)}</select></label>
-        <label><span>操作类型</span><select name="action"><option value="">全部操作</option><option value="status.value_updated">更新节点状态</option><option value="status.quantity_added">增加完成数量</option><option value="status.manually_completed">手工完成状态</option><option value="status.image_uploaded">上传款式图片</option><option value="status.image_replaced">替换款式图片</option><option value="purchase_order.created">创建 PO</option><option value="workflow.activated">激活生产流程</option><option value="workflow.special_process_decided">决定特殊工序</option><option value="purchase_order.completed">完成 PO</option></select></label>
+        <label><span>操作类型</span><select name="action"><option value="">全部操作</option><option value="runtime.client_error">客户端故障</option><option value="status.value_updated">更新节点状态</option><option value="status.quantity_added">增加完成数量</option><option value="status.manually_completed">手工完成状态</option><option value="status.image_uploaded">上传款式图片</option><option value="status.image_replaced">替换款式图片</option><option value="purchase_order.created">创建 PO</option><option value="workflow.activated">激活生产流程</option><option value="workflow.special_process_decided">决定特殊工序</option><option value="purchase_order.completed">完成 PO</option></select></label>
         <label><span>开始日期</span><input name="createdFrom" type="date" /></label>
         <label><span>结束日期</span><input name="createdTo" type="date" /></label>
         <label class="audit-log-keyword"><span>关键词</span><input name="keyword" type="search" maxlength="120" placeholder="PO、客户、人员或请求编号" /></label>

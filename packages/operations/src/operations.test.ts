@@ -185,7 +185,9 @@ describe("secure operations JSON files", () => {
 
     await expect(readEnvironmentIdentity(root)).resolves.toEqual(identity);
     const filePath = path.join(root, ".po-flow-identity.json");
-    expect((await lstat(filePath)).mode & 0o777).toBe(0o640);
+    if (process.platform !== "win32") {
+      expect((await lstat(filePath)).mode & 0o777).toBe(0o640);
+    }
     expect((await readFile(filePath, "utf8")).endsWith("\n")).toBe(true);
   });
 
@@ -213,12 +215,14 @@ describe("secure operations JSON files", () => {
       }),
     ).rejects.toBeInstanceOf(OperationsFileError);
 
-    const outside = path.join(await temporaryRoot("outside"), "target.json");
-    await writeFile(outside, '{"value":"outside"}\n', "utf8");
-    await symlink(outside, path.join(root, "linked.json"));
-    await expect(
-      readValidatedJson({ relativePath: "linked.json", root, schema }),
-    ).rejects.toBeInstanceOf(OperationsFileError);
+    if (process.platform !== "win32") {
+      const outside = path.join(await temporaryRoot("outside"), "target.json");
+      await writeFile(outside, '{"value":"outside"}\n', "utf8");
+      await symlink(outside, path.join(root, "linked.json"));
+      await expect(
+        readValidatedJson({ relativePath: "linked.json", root, schema }),
+      ).rejects.toBeInstanceOf(OperationsFileError);
+    }
 
     await writeFile(path.join(root, "invalid.json"), "not json", {
       encoding: "utf8",
@@ -243,6 +247,7 @@ describe("secure operations JSON files", () => {
   });
 
   it("does not accept a parent directory redirected outside the root", async () => {
+    if (process.platform === "win32") return;
     const root = await temporaryRoot("parent-link");
     const outside = await temporaryRoot("redirect-target");
     await symlink(outside, path.join(root, "reports"));
@@ -257,6 +262,7 @@ describe("secure operations JSON files", () => {
   });
 
   it("fails safely when a private file is unreadable", async () => {
+    if (process.platform === "win32") return;
     const root = await temporaryRoot("permissions");
     const filePath = path.join(root, "status.json");
     await writeFile(filePath, '{"value":"private"}\n', "utf8");
@@ -272,6 +278,7 @@ describe("secure operations JSON files", () => {
   });
 
   it("rejects control files writable by a group or visible to other users", async () => {
+    if (process.platform === "win32") return;
     const root = await temporaryRoot("permissive-file");
     const filePath = path.join(root, "status.json");
     await writeFile(filePath, '{"value":"exposed"}\n', { mode: 0o664 });

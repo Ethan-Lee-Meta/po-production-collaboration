@@ -66,6 +66,18 @@ export interface AuditLogItem {
   stageLabel: string | null;
 }
 
+export interface RuntimeErrorRecord {
+  actorId: string;
+  kind: "network_error" | "runtime_error" | "unhandled_rejection";
+  message: string;
+  occurredAt: string;
+  release?: string | undefined;
+  requestId: string;
+  route?: string | undefined;
+  sourceClient: "miniapp" | "web";
+  stack?: string | undefined;
+}
+
 const stageLabels = new Map<string, string>(
   V3_STAGES.map((stage) => [stage.key, stage.label]),
 );
@@ -247,6 +259,32 @@ function compareEvents(left: AuditLogItem, right: AuditLogItem): number {
 
 export class AuditLogRepository {
   constructor(private readonly database: Database) {}
+
+  async recordRuntimeError(input: RuntimeErrorRecord): Promise<void> {
+    const reason = [
+      input.message,
+      input.route ? `route: ${input.route}` : null,
+      input.release ? `release: ${input.release}` : null,
+      input.stack ? `stack: ${input.stack}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    await this.database.insert(auditEvents).values({
+      action: "runtime.client_error",
+      actorId: input.actorId,
+      entityType: "runtime_error",
+      newValue: {
+        kind: input.kind,
+        occurredAt: input.occurredAt,
+        release: input.release ?? null,
+        route: input.route ?? null,
+      },
+      reason,
+      requestId: input.requestId,
+      sourceClient: input.sourceClient,
+    });
+  }
 
   async list(filters: AuditLogFilters) {
     const auditBase = auditConditions(filters);

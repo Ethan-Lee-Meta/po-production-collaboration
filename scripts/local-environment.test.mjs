@@ -108,15 +108,16 @@ test("reuses a verified environment and initializes only after verification fail
 });
 
 test("builds loopback-only local application defaults", () => {
-  const environment = createLocalEnvironment("/workspace/po-flow");
+  const repositoryRoot = path.resolve("workspace", "po-flow");
+  const environment = createLocalEnvironment(repositoryRoot);
   assert.equal(environment.HOST, "127.0.0.1");
   assert.equal(environment.PUBLIC_ORIGIN, "http://127.0.0.1:4173");
   assert.equal(environment.FILE_SCAN_MODE, "structure-only");
-  assert.equal(environment.CONTROL_ROOT, "/workspace/po-flow/.data/control");
+  assert.equal(environment.CONTROL_ROOT, path.join(repositoryRoot, ".data", "control"));
   assert.equal(environment.MIGRATION_MODE, "verify");
   assert.equal(environment.PO_FLOW_ENVIRONMENT, "local");
   assert.equal(environment.ROLE_PREVIEW_ENABLED, "true");
-  assert.equal(environment.STORAGE_ROOT, "/workspace/po-flow/.data/storage");
+  assert.equal(environment.STORAGE_ROOT, path.join(repositoryRoot, ".data", "storage"));
   assert.equal(environment.TRUST_PROXY_CIDRS, "loopback");
   assert.equal(environment.WORKER_HEALTH_MAX_AGE_SECONDS, "15");
   assert.equal(environment.WORKER_ID, "local-worker");

@@ -69,6 +69,7 @@ import { miniappIdentityRoutes } from "./routes/miniapp-identities.js";
 import { overviewRoutes } from "./routes/overview.js";
 import { progressRoutes } from "./routes/progress.js";
 import { purchaseOrderRoutes } from "./routes/purchase-orders.js";
+import { runtimeErrorRoutes } from "./routes/runtime-errors.js";
 import { styleImageRoutes } from "./routes/style-images.js";
 import { translationRoutes } from "./routes/translations.js";
 
@@ -241,6 +242,11 @@ export async function buildApp(
     });
     await app.register(auditLogRoutes, {
       prefix: "/api/v1/admin/audit-events",
+      guards: authGuards,
+      repository: auditLogRepository,
+    });
+    await app.register(runtimeErrorRoutes, {
+      prefix: "/api/v1/runtime-errors",
       guards: authGuards,
       repository: auditLogRepository,
     });

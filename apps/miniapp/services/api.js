@@ -1,4 +1,5 @@
 const { API_BASE_URL } = require("../config");
+const runtimeErrors = require("./runtime-error-reporter");
 const session = require("./session");
 
 function toApiUrl(path) {
@@ -65,6 +66,7 @@ function request(path, options = {}) {
         reject(responseError(response.data, response.statusCode));
       },
       fail(error) {
+        runtimeErrors.reportNetworkFailure(path, error);
         reject(new Error(error.errMsg || "网络连接失败"));
       },
     });
@@ -92,6 +94,7 @@ function uploadStyleImage(taskId, expectedVersion, filePath) {
         reject(responseError(payload, response.statusCode, "图片上传失败"));
       },
       fail(error) {
+        runtimeErrors.reportNetworkFailure(path, error);
         reject(new Error(error.errMsg || "图片上传失败"));
       },
     });
@@ -119,6 +122,7 @@ function downloadProtectedFile(contentUrl) {
         );
       },
       fail(error) {
+        runtimeErrors.reportNetworkFailure(contentUrl, error);
         reject(new Error(error.errMsg || "款式图片读取失败"));
       },
     });

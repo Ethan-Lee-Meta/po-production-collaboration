@@ -573,3 +573,25 @@ jobs:
         env:
           RECOVERY_APP_IMAGE: po-flow-ci:${{ github.sha }}
         run: pnpm test:recovery
+
+      - name: Clean recovery image and bounded project cache
+        if: always()
+        env:
+          RECOVERY_APP_IMAGE: po-flow-ci:${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          docker image rm "$RECOVERY_APP_IMAGE" >/dev/null 2>&1 || true
+
+          docker image ls \
+            --filter "reference=po-flow-ci:*" \
+            --format "{{.ID}}" \
+            | awk '!seen[$0]++ && ++count > 10 { print $0 }' \
+            | while IFS= read -r image_id; do
+                test -n "$image_id" || continue
+                docker image rm "$image_id" >/dev/null 2>&1 || true
+              done
+
+          if [[ "${DOCKER_CONFIG:-}" == "$RUNNER_TEMP"/po-flow-docker-* ]]; then
+            rm -f -- "$DOCKER_CONFIG/config.json"
+            rmdir "$DOCKER_CONFIG" 2>/dev/null || true
+          fi
