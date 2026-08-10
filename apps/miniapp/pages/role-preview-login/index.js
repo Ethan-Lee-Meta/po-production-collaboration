@@ -1,16 +1,27 @@
 const config = require("../../config");
 const api = require("../../services/role-preview-api");
 const session = require("../../services/session");
+const { localRolePreviewCredentials } = require("./auto-login");
+
+let localConfig = {};
+try {
+  localConfig = require("../../config.local");
+} catch {
+  // Manual login remains available when local credentials are not configured.
+}
+
+const localCredentials = localRolePreviewCredentials(localConfig);
 
 Page({
   data: {
-    username: "admin",
-    password: "",
+    username: localCredentials?.username || "admin",
+    password: localCredentials?.password || "",
+    autoLogin: Boolean(localCredentials),
     submitting: false,
     error: "",
   },
 
-  onLoad() {
+  async onLoad() {
     if (!config.ROLE_PREVIEW_ENABLED) {
       wx.reLaunch({ url: "/pages/login/index" });
       return;
@@ -22,6 +33,9 @@ Page({
       return;
     }
     session.clear();
+    if (this.data.autoLogin) {
+      await this.submit();
+    }
   },
 
   bindUsername(event) {

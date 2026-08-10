@@ -14,6 +14,7 @@ import type { ZodType } from "zod";
 const DEFAULT_MAXIMUM_BYTES = 1024 * 1024;
 const DIRECTORY_MODE = 0o750;
 const FILE_MODE = 0o640;
+const POSIX_FILE_MODES_SUPPORTED = process.platform !== "win32";
 const SAFE_SEGMENT = /^(?!\.\.?$)[A-Za-z0-9._-]{1,160}$/;
 
 export class OperationsFileError extends Error {
@@ -90,7 +91,7 @@ export async function readValidatedJson<T>(input: {
         "Operations file is not a bounded regular file.",
       );
     }
-    if ((stat.mode & 0o027) !== 0) {
+    if (POSIX_FILE_MODES_SUPPORTED && (stat.mode & 0o027) !== 0) {
       throw new OperationsFileError(
         "Operations file permissions are too permissive.",
       );

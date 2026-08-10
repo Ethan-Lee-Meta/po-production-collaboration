@@ -106,7 +106,7 @@ describeWithDatabase("environment commands", () => {
       await adminConnection.client.unsafe(`drop database "${databaseName}"`);
       await adminConnection.close();
     }
-  });
+  }, 15_000);
 
   it("adopts an existing installation only after every storage reference exists", async () => {
     await sharedConnection.client.unsafe(

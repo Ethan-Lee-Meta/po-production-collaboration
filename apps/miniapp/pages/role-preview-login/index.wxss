@@ -15,3 +15,19 @@
   border-bottom: 2rpx solid #cfc9ba;
   font-size: 31rpx;
 }
+
+.auto-login-status {
+  display: grid;
+  gap: 14rpx;
+  margin: 34rpx 0;
+  padding: 28rpx;
+  background: #f2eee4;
+  color: #173a40;
+  font-size: 26rpx;
+}
+
+.auto-login-status text:last-child {
+  color: #75807d;
+  font-size: 21rpx;
+  line-height: 1.6;
+}

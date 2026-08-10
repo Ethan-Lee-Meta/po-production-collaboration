@@ -2,24 +2,47 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-const library = `${repositoryRoot}/infra/scripts/lib/production-operations.sh`;
+const library = path.join(
+  repositoryRoot,
+  "infra",
+  "scripts",
+  "lib",
+  "production-operations.sh",
+);
+
+function toBashPath(filePath) {
+  if (process.platform !== "win32") return filePath;
+  const result = spawnSync("wsl.exe", ["-e", "wslpath", "-a", filePath], {
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
+function spawnBash(args) {
+  return process.platform === "win32"
+    ? spawnSync("wsl.exe", ["-e", "bash", ...args], { encoding: "utf8" })
+    : spawnSync("bash", args, { encoding: "utf8" });
+}
 
 test("production operation text validation rejects JSON and line injection", () => {
-  const safe = spawnSync(
-    "bash",
-    ["-c", 'source "$1"; po_validate_operation_text "$2" reason', "test", library, "scheduled verified backup"],
-    { encoding: "utf8" },
-  );
+  const bashLibrary = toBashPath(library);
+  const safe = spawnBash([
+    "-c",
+    'source "$1"; po_validate_operation_text "$2" reason',
+    "test",
+    bashLibrary,
+    "scheduled verified backup",
+  ]);
   assert.equal(safe.status, 0, safe.stderr);
 
   for (const unsafe of ['contains " quote', "first\nsecond", "contains \\ slash"]) {
-    const result = spawnSync(
-      "bash",
-      ["-c", 'source "$1"; po_validate_operation_text "$2" reason', "test", library, unsafe],
-      { encoding: "utf8" },
+    const result = spawnBash(
+      ["-c", 'source "$1"; po_validate_operation_text "$2" reason', "test", bashLibrary, unsafe],
     );
     assert.notEqual(result.status, 0);
   }

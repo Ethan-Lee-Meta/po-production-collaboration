@@ -1,3 +1,5 @@
+import { installRuntimeErrorReporting } from "./runtime-error-reporter.js";
+
 export interface BootstrapOptions {
   onEscape(): void;
   onHashChange(): void | Promise<void>;
@@ -6,6 +8,7 @@ export interface BootstrapOptions {
 }
 
 export function bootstrapApplication(options: BootstrapOptions): void {
+  installRuntimeErrorReporting(options.window);
   options.window.addEventListener("hashchange", () => {
     void options.onHashChange();
   });

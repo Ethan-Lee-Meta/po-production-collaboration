@@ -2,6 +2,17 @@ const config = require("../../config");
 const api = require("../../services/role-preview-api");
 const session = require("../../services/session");
 
+let localConfig = {};
+try {
+  localConfig = require("../../config.local");
+} catch {
+  // A default identity is optional and only used by isolated local simulators.
+}
+
+const defaultUsername = String(
+  localConfig.ROLE_PREVIEW_DEFAULT_USERNAME || "",
+).trim();
+
 const roleLabels = {
   administrator: "管理员",
   sales: "营业",
@@ -54,24 +65,33 @@ Page({
 
   async loadIdentities(adminSession) {
     this.setData({ loading: true, error: "" });
+    let autoApply = false;
     try {
       const response = await api.testIdentities(adminSession.accessToken);
       const identities = response.items.map((identity) => ({
         ...identity,
         roleLabel: displayRoles(identity.roleKeys || []),
       }));
+      const defaultIdentity = identities.find(
+        (identity) => identity.username === defaultUsername,
+      );
       this.setData({
         identities,
         selectedUserId:
+          defaultIdentity?.id ||
           identities.find((identity) => identity.id === this.data.currentUserId)
             ?.id ||
           identities[0]?.id ||
           "",
       });
+      autoApply = Boolean(defaultIdentity);
     } catch (error) {
       this.setData({ error: error.message });
     } finally {
       this.setData({ loading: false });
+    }
+    if (autoApply) {
+      await this.applyIdentity();
     }
   },
 

@@ -23,6 +23,12 @@ database_password=recovery-evidence-only
 
 cleanup() {
   docker rm -f "$source_container" "$target_container" >/dev/null 2>&1 || true
+  if [[ -d "$recovery_root" ]] && docker image inspect "$app_image" >/dev/null 2>&1; then
+    docker run --rm --user 0:0 --network none \
+      --volume "$recovery_root:/recovery" \
+      "$app_image" chown -R "$(id -u):$(id -g)" /recovery >/dev/null 2>&1 || true
+  fi
+
   case "$recovery_root" in
     "${TMPDIR:-/tmp}"/po-flow-recovery-evidence.*) rm -rf -- "$recovery_root" ;;
     *) printf 'Refusing to remove unexpected recovery evidence path: %s\n' "$recovery_root" >&2 ;;

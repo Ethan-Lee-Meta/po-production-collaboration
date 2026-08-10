@@ -1,0 +1,5 @@
+# Repository ownership is advisory until the private-repository plan supports required reviews.
+* @Ethan-Lee-Meta
+/.github/ @Ethan-Lee-Meta
+/infra/ @Ethan-Lee-Meta
+/packages/database/ @Ethan-Lee-Meta

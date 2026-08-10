@@ -2,10 +2,10 @@ let localConfig = {};
 try {
   localConfig = require("./config.local");
 } catch {
-  // The committed endpoint keeps development tools usable before HTTPS setup.
+  // A developer must opt in to any non-loopback server via config.local.js.
 }
 
 module.exports = {
-  API_BASE_URL: localConfig.API_BASE_URL || "http://47.120.61.170/api/v1",
+  API_BASE_URL: localConfig.API_BASE_URL || "http://127.0.0.1:8080/api/v1",
   ROLE_PREVIEW_ENABLED: localConfig.ROLE_PREVIEW_ENABLED === true,
 };

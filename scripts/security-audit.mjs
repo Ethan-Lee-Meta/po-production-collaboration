@@ -30,11 +30,32 @@ export function unhandledAdvisories(report, options = {}) {
   });
 }
 
+export function packageManagerInvocation(options = {}) {
+  const platform = options.platform ?? process.platform;
+  if (platform !== "win32") return { args: [], command: "pnpm" };
+  const npmExecPath = options.npmExecPath ?? process.env.npm_execpath;
+  if (!npmExecPath) {
+    throw new Error("Windows dependency audit requires npm_execpath.");
+  }
+  return {
+    args: [npmExecPath],
+    command: options.nodeExecutable ?? process.execPath,
+  };
+}
+
 function runAudit(productionOnly) {
   return new Promise((resolve, reject) => {
-    const child = spawn("pnpm", ["audit", ...(productionOnly ? ["--prod"] : []), "--json"], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    const invocation = packageManagerInvocation();
+    const child = spawn(
+      invocation.command,
+      [
+        ...invocation.args,
+        "audit",
+        ...(productionOnly ? ["--prod"] : []),
+        "--json",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => {

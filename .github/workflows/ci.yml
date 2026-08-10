@@ -17,7 +17,7 @@ jobs:
   verify:
     # Persistent self-hosted runners must never execute code from a fork.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, po-flow-mac]
+    runs-on: [self-hosted, po-flow-ci]
     timeout-minutes: 25
     env:
       E2E_DATABASE_URL: postgresql://po_flow:po_flow@127.0.0.1:55439/po_flow_e2e
@@ -30,11 +30,18 @@ jobs:
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v6
+        if: runner.os != 'Linux'
         with:
-          node-version: 22
+          node-version: 22.23.1
 
-      - name: Add Mac toolchain paths
+      - name: Validate Linux Node.js 22
+        if: runner.os == 'Linux'
+        run: test "$(node --version)" = "v22.23.1"
+
+
+      - name: Add self-hosted toolchain paths
         run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
           echo "/usr/local/bin" >> "$GITHUB_PATH"
 
@@ -52,8 +59,10 @@ jobs:
           echo "Runner: $RUNNER_NAME"
           echo "OS: $RUNNER_OS"
           echo "Arch: $RUNNER_ARCH"
-          test "$RUNNER_OS" = "macOS"
-          test "$RUNNER_ARCH" = "ARM64"
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            macOS/ARM64|Linux/X64) ;;
+            *) echo "Unsupported trusted runner: $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
           node --version
           docker --version
           pwsh --version
@@ -250,7 +259,7 @@ jobs:
     needs: verify
     # Keep the image build within the same trusted-runner boundary as verification.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, po-flow-mac]
+    runs-on: [self-hosted, po-flow-ci]
     timeout-minutes: 35
     steps:
       - name: Check out repository
@@ -258,8 +267,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Add Mac toolchain paths
+      - name: Add self-hosted toolchain paths
         run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
           echo "/usr/local/bin" >> "$GITHUB_PATH"
 
@@ -271,14 +281,23 @@ jobs:
           printf '{}\n' > "$docker_config_dir/config.json"
           echo "DOCKER_CONFIG=$docker_config_dir" >> "$GITHUB_ENV"
 
+      - name: Prepare pinned offline production build image
+        run: |
+          set -Eeuo pipefail
+          production_build_image=$(bash infra/scripts/prepare-pnpm-bootstrap-image.sh)
+          echo "PRODUCTION_BUILD_IMAGE=$production_build_image" >> "$GITHUB_ENV"
+
       - name: Build clean production image
         run: |
           set -Eeuo pipefail
-          test "$RUNNER_OS" = "macOS"
-          test "$RUNNER_ARCH" = "ARM64"
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            macOS/ARM64|Linux/X64) ;;
+            *) echo "Unsupported trusted runner: $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
           docker build \
-            --network=host \
+            --network=none \
             --build-arg APP_COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg PRODUCTION_BUILD_IMAGE="$PRODUCTION_BUILD_IMAGE" \
             --tag "po-flow-ci:$GITHUB_SHA" \
             --file infra/docker/Dockerfile \
             .
@@ -334,6 +353,12 @@ jobs:
               po-flow-api-smoke \
               po-flow-postgres-smoke >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
+            if [[ -d .ci-runtime ]]; then
+              docker run --rm --user 0:0 --network none \
+                --volume "$PWD/.ci-runtime:/runtime" \
+                "$image" chown -R "$(id -u):$(id -g)" /runtime >/dev/null 2>&1 || true
+            fi
+
             rm -rf .ci-nginx .ci-runtime
           }
           trap cleanup EXIT
@@ -479,7 +504,11 @@ jobs:
             "$image" node dist/cli/adopt-environment.js \
             --confirm-adopt --operator ci-smoke \
             --reason "Adopt isolated production image smoke environment."
-          chmod 0755 .ci-runtime/storage
+          docker run --rm --user 0:0 --network none \
+            --volume "$PWD/.ci-runtime/storage:/runtime" \
+            "$image" sh -c \
+            'chown -R node:node /runtime && chmod 0750 /runtime'
+
           docker run --detach \
             --name po-flow-api-smoke \
             --network "$network" \
@@ -537,7 +566,7 @@ jobs:
     needs: production-image
     # Recovery exercises trusted local Docker and must never run untrusted fork code.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, macOS, ARM64, po-flow-mac]
+    runs-on: [self-hosted, po-flow-ci]
     timeout-minutes: 20
     steps:
       - name: Check out repository
@@ -545,8 +574,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Add Mac toolchain paths
+      - name: Add self-hosted toolchain paths
         run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
           echo "/usr/local/bin" >> "$GITHUB_PATH"
           echo "/sbin" >> "$GITHUB_PATH"
@@ -562,8 +592,10 @@ jobs:
       - name: Validate recovery toolchain
         run: |
           set -Eeuo pipefail
-          test "$RUNNER_OS" = "macOS"
-          test "$RUNNER_ARCH" = "ARM64"
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            macOS/ARM64|Linux/X64) ;;
+            *) echo "Unsupported trusted runner: $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
+          esac
           age --version
           age-keygen --version
           docker --version
@@ -573,3 +605,25 @@ jobs:
         env:
           RECOVERY_APP_IMAGE: po-flow-ci:${{ github.sha }}
         run: pnpm test:recovery
+
+      - name: Clean recovery image and bounded project cache
+        if: always()
+        env:
+          RECOVERY_APP_IMAGE: po-flow-ci:${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          docker image rm "$RECOVERY_APP_IMAGE" >/dev/null 2>&1 || true
+
+          docker image ls \
+            --filter "reference=po-flow-ci:*" \
+            --format "{{.ID}}" \
+            | awk '!seen[$0]++ && ++count > 10 { print $0 }' \
+            | while IFS= read -r image_id; do
+                test -n "$image_id" || continue
+                docker image rm "$image_id" >/dev/null 2>&1 || true
+              done
+
+          if [[ "${DOCKER_CONFIG:-}" == "$RUNNER_TEMP"/po-flow-docker-* ]]; then
+            rm -f -- "$DOCKER_CONFIG/config.json"
+            rmdir "$DOCKER_CONFIG" 2>/dev/null || true
+          fi

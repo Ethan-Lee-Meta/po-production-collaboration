@@ -7,6 +7,7 @@ import {
 import { collectCursorPages } from "./pagination.js";
 import type { PurchaseOrderInsights } from "./purchase-order-insights.js";
 import { installPurchaseOrderInsights } from "./purchase-order-insights-ui.js";
+import { reportNetworkFailure } from "./runtime-error-reporter.js";
 import type {
   AccountUser,
   AuditLogPage,
@@ -73,11 +74,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const csrf = csrfToken();
     if (csrf) headers.set("x-csrf-token", csrf);
   }
-  const response = await fetch(`/api/v1${path}`, {
-    ...init,
-    credentials: "same-origin",
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      ...init,
+      credentials: "same-origin",
+      headers,
+    });
+  } catch (error) {
+    reportNetworkFailure(path, error);
+    throw error;
+  }
   if (response.status === 204) return undefined as T;
   const payload = (await response.json().catch(() => null)) as
     | {

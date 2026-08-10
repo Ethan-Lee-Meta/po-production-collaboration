@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { unhandledAdvisories } from "./security-audit.mjs";
+import {
+  packageManagerInvocation,
+  unhandledAdvisories,
+} from "./security-audit.mjs";
 
 const advisory = {
   github_advisory_id: "GHSA-example",
@@ -44,4 +47,22 @@ test("does not fail below the configured severity threshold", () => {
     }),
     [],
   );
+});
+
+test("uses the current Node process to launch pnpm on Windows", () => {
+  assert.deepEqual(
+    packageManagerInvocation({
+      platform: "win32",
+      npmExecPath: "C:/tools/pnpm.cjs",
+      nodeExecutable: "C:/node/node.exe",
+    }),
+    {
+      args: ["C:/tools/pnpm.cjs"],
+      command: "C:/node/node.exe",
+    },
+  );
+  assert.deepEqual(packageManagerInvocation({ platform: "linux" }), {
+    args: [],
+    command: "pnpm",
+  });
 });

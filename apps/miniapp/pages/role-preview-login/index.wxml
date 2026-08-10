@@ -7,17 +7,22 @@
   </view>
 
   <view class="login-panel">
-    <text class="panel-index">01 / 管理员测试登录</text>
-    <label class="login-field">
+    <text class="panel-index">{{autoLogin ? "01 / 正在进入多角色测试" : "01 / 管理员测试登录"}}</text>
+    <view wx:if="{{autoLogin}}" class="auto-login-status">
+      <text>{{submitting ? "正在连接 IP 测试环境..." : "本机测试凭据已配置"}}</text>
+      <text>正式体验版和发布版不会包含该入口或测试凭据。</text>
+    </view>
+    <label wx:else class="login-field">
       <text>管理员账号</text>
       <input value="{{username}}" placeholder="请输入管理员账号" bindinput="bindUsername" confirm-type="next" />
     </label>
-    <label class="login-field">
+    <label wx:if="{{!autoLogin}}" class="login-field">
       <text>密码</text>
       <input value="{{password}}" password placeholder="请输入密码" bindinput="bindPassword" bindconfirm="submit" confirm-type="done" />
     </label>
     <text wx:if="{{error}}" class="error-line">{{error}}</text>
-    <button class="login-submit" loading="{{submitting}}" disabled="{{!username || !password || submitting}}" bindtap="submit">进入角色预览</button>
+    <button wx:if="{{!autoLogin}}" class="login-submit" loading="{{submitting}}" disabled="{{!username || !password || submitting}}" bindtap="submit">进入角色预览</button>
+    <button wx:if="{{autoLogin && error}}" class="login-submit" loading="{{submitting}}" disabled="{{submitting}}" bindtap="submit">重新连接</button>
     <text class="login-note">该入口仅存在于开发源码，正式体验版和发布版会物理剔除。</text>
   </view>
 </view>
