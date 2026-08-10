@@ -12,15 +12,15 @@ RUN rm -rf /opt/po-flow-api /opt/po-flow-worker /opt/po-flow-web
 WORKDIR /workspace
 
 RUN set -eux; \
-  corepack enable; \
   attempt=1; \
-  until corepack prepare pnpm@11.18.0 --activate; do \
+  until npm install --global --registry=https://registry.npmjs.org \
+    pnpm@11.18.0 --ignore-scripts --no-audit --no-fund; do \
     if [ "$attempt" -ge 5 ]; then \
-      echo "corepack prepare failed after $attempt attempts" >&2; \
+      echo "pnpm bootstrap failed after $attempt attempts" >&2; \
       exit 1; \
     fi; \
     sleep_seconds=$((attempt * 5)); \
-    echo "corepack prepare failed; retrying in ${sleep_seconds}s (attempt $((attempt + 1))/5)" >&2; \
+    echo "pnpm bootstrap failed; retrying in ${sleep_seconds}s (attempt $((attempt + 1))/5)" >&2; \
     sleep "$sleep_seconds"; \
     attempt=$((attempt + 1)); \
   done; \
