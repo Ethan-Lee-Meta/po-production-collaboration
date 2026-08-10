@@ -281,6 +281,12 @@ jobs:
           printf '{}\n' > "$docker_config_dir/config.json"
           echo "DOCKER_CONFIG=$docker_config_dir" >> "$GITHUB_ENV"
 
+      - name: Prepare pinned offline production build image
+        run: |
+          set -Eeuo pipefail
+          production_build_image=$(bash infra/scripts/prepare-pnpm-bootstrap-image.sh)
+          echo "PRODUCTION_BUILD_IMAGE=$production_build_image" >> "$GITHUB_ENV"
+
       - name: Build clean production image
         run: |
           set -Eeuo pipefail
@@ -289,8 +295,9 @@ jobs:
             *) echo "Unsupported trusted runner: $RUNNER_OS/$RUNNER_ARCH" >&2; exit 1 ;;
           esac
           docker build \
-            --network=host \
+            --network=none \
             --build-arg APP_COMMIT_SHA="$GITHUB_SHA" \
+            --build-arg PRODUCTION_BUILD_IMAGE="$PRODUCTION_BUILD_IMAGE" \
             --tag "po-flow-ci:$GITHUB_SHA" \
             --file infra/docker/Dockerfile \
             .
