@@ -6,6 +6,7 @@ FROM ${NODE_IMAGE} AS build
 ARG APP_COMMIT_SHA
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
 USER root
 RUN rm -rf /opt/po-flow-api /opt/po-flow-worker /opt/po-flow-web
 WORKDIR /workspace
