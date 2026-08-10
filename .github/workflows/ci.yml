@@ -340,6 +340,12 @@ jobs:
               po-flow-api-smoke \
               po-flow-postgres-smoke >/dev/null 2>&1 || true
             docker network rm "$network" >/dev/null 2>&1 || true
+            if [[ -d .ci-runtime ]]; then
+              docker run --rm --user 0:0 --network none \
+                --volume "$PWD/.ci-runtime:/runtime" \
+                "$image" chown -R "$(id -u):$(id -g)" /runtime >/dev/null 2>&1 || true
+            fi
+
             rm -rf .ci-nginx .ci-runtime
           }
           trap cleanup EXIT
@@ -485,7 +491,11 @@ jobs:
             "$image" node dist/cli/adopt-environment.js \
             --confirm-adopt --operator ci-smoke \
             --reason "Adopt isolated production image smoke environment."
-          chmod 0755 .ci-runtime/storage
+          docker run --rm --user 0:0 --network none \
+            --volume "$PWD/.ci-runtime/storage:/runtime" \
+            "$image" sh -c \
+            'chown -R node:node /runtime && chmod 0750 /runtime'
+
           docker run --detach \
             --name po-flow-api-smoke \
             --network "$network" \
