@@ -169,3 +169,14 @@ test("production environment preparation separates empty initialization from bac
   assert.doesNotMatch(preparation, /reference-data:sync/);
   assert.doesNotMatch(preparation, /admin:create/);
 });
+
+test("CI bounds public image pulls so retries cannot hang forever", async () => {
+  const workflow = await readFile(
+    `${repositoryRoot}/.github/workflows/ci.yml`,
+    "utf8",
+  );
+  const boundedPulls = workflow.match(
+    /timeout --signal=TERM --kill-after=15s 180 \\\n\s+docker pull "\$image_ref"/g,
+  );
+  assert.equal(boundedPulls?.length, 2);
+});
