@@ -621,6 +621,15 @@ jobs:
             | while IFS= read -r image_id; do
                 test -n "$image_id" || continue
                 docker image rm "$image_id" >/dev/null 2>&1 || true
+
+          docker image ls \
+            --filter "reference=po-flow-production-build:*" \
+            --format "{{.ID}}" \
+            | awk '!seen[$0]++ && ++count > 5 { print $0 }' \
+            | while IFS= read -r image_id; do
+                test -n "$image_id" || continue
+                docker image rm "$image_id" >/dev/null 2>&1 || true
+              done
               done
 
           if [[ "${DOCKER_CONFIG:-}" == "$RUNNER_TEMP"/po-flow-docker-* ]]; then
