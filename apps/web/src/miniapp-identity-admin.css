@@ -90,11 +90,37 @@
   font-size: 12px;
 }
 
-.miniapp-identity-table-wrap select {
-  min-width: 260px;
+.miniapp-identity-name {
+  min-width: 150px;
   padding: 9px 10px;
   border: 1px solid #bcb6a7;
   background: white;
+}
+
+.miniapp-identity-roles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(130px, 1fr));
+  gap: 7px 12px;
+  min-width: 300px;
+}
+
+.miniapp-identity-role {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.miniapp-identity-actions {
+  display: grid;
+  gap: 8px;
+  min-width: 100px;
+}
+
+.miniapp-identity-actions .button {
+  width: 100%;
+  white-space: nowrap;
 }
 
 .miniapp-identity-pending {

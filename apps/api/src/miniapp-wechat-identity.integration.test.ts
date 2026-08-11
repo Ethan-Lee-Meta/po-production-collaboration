@@ -228,6 +228,204 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     });
   });
 
+  it("lets web admins assign roles directly and miniapp admins continue assigning without system escalation", async () => {
+    const managerPending = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "manager-code" },
+    });
+    const workerPending = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "worker-code" },
+    });
+    expect(managerPending.statusCode).toBe(202);
+    expect(workerPending.statusCode).toBe(202);
+
+    const pendingList = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/miniapp-identities",
+      headers: { cookie: adminAuth.cookie },
+    });
+    const managerIdentity = pendingList
+      .json()
+      .identities.find(
+        (identity: { bindingCode: string }) =>
+          identity.bindingCode === managerPending.json().bindingCode,
+      );
+    const workerIdentity = pendingList
+      .json()
+      .identities.find(
+        (identity: { bindingCode: string }) =>
+          identity.bindingCode === workerPending.json().bindingCode,
+      );
+    expect(managerIdentity).toBeTruthy();
+    expect(workerIdentity).toBeTruthy();
+    expect(pendingList.json().roles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: "miniapp_administrator" }),
+      ]),
+    );
+    expect(pendingList.json().roles).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: "administrator" }),
+      ]),
+    );
+    const webAdminSystemRoleAttempt = await app.inject({
+      method: "PUT",
+      url: `/api/v1/admin/miniapp-identities/${workerIdentity.id}/assignment`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        displayName: "微信系统管理员",
+        roleKeys: ["administrator"],
+      },
+    });
+    expect(webAdminSystemRoleAttempt.statusCode).toBe(403);
+
+    const managerAssigned = await app.inject({
+      method: "PUT",
+      url: `/api/v1/admin/miniapp-identities/${managerIdentity.id}/assignment`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        displayName: "小程序管理员甲",
+        roleKeys: ["miniapp_administrator"],
+      },
+    });
+    expect(managerAssigned.statusCode).toBe(200);
+    expect(managerAssigned.json()).toMatchObject({
+      roleKeys: ["miniapp_administrator"],
+      userDisplayName: "小程序管理员甲",
+      username: expect.stringMatching(/^wxid_[0-9a-f]{32}$/),
+    });
+
+    const managerLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "manager-code" },
+    });
+    expect(managerLogin.statusCode).toBe(200);
+    expect(managerLogin.json().user).toMatchObject({
+      displayName: "小程序管理员甲",
+      roles: ["miniapp_administrator"],
+      permissions: expect.arrayContaining(["miniapp.identity.manage"]),
+    });
+    const managerToken = managerLogin.json().accessToken as string;
+
+    const managerList = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/miniapp-identities",
+      headers: {
+        authorization: `Bearer ${managerToken}`,
+        "x-client-kind": "miniapp",
+      },
+    });
+    expect(managerList.statusCode).toBe(200);
+    expect(managerList.json().users).toEqual([]);
+    expect(managerList.json().roles).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: "administrator" }),
+      ]),
+    );
+
+    const forbiddenEscalation = await app.inject({
+      method: "PUT",
+      url: `/api/v1/admin/miniapp-identities/${workerIdentity.id}/assignment`,
+      headers: {
+        authorization: `Bearer ${managerToken}`,
+        "x-client-kind": "miniapp",
+      },
+      payload: {
+        displayName: "越权用户",
+        roleKeys: ["administrator"],
+      },
+    });
+    expect(forbiddenEscalation.statusCode).toBe(403);
+
+    const workerAssigned = await app.inject({
+      method: "PUT",
+      url: `/api/v1/admin/miniapp-identities/${workerIdentity.id}/assignment`,
+      headers: {
+        authorization: `Bearer ${managerToken}`,
+        "x-client-kind": "miniapp",
+      },
+      payload: {
+        displayName: "前整微信用户",
+        roleKeys: ["front_finishing"],
+      },
+    });
+    expect(workerAssigned.statusCode).toBe(200);
+    expect(workerAssigned.json()).toMatchObject({
+      roleKeys: ["front_finishing"],
+      userDisplayName: "前整微信用户",
+    });
+
+    const workerLogin = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "worker-code" },
+    });
+    expect(workerLogin.statusCode).toBe(200);
+    expect(workerLogin.json().user).toMatchObject({
+      displayName: "前整微信用户",
+      roles: ["front_finishing"],
+    });
+
+    const workerToken = workerLogin.json().accessToken as string;
+    const workerUnassigned = await app.inject({
+      method: "PUT",
+      url: `/api/v1/admin/miniapp-identities/${workerIdentity.id}/assignment`,
+      headers: {
+        authorization: `Bearer ${managerToken}`,
+        "x-client-kind": "miniapp",
+      },
+      payload: { displayName: null, roleKeys: [] },
+    });
+    expect(workerUnassigned.statusCode).toBe(200);
+    expect(workerUnassigned.json()).toMatchObject({
+      roleKeys: [],
+      userId: null,
+    });
+
+    const revokedWorkerSession = await app.inject({
+      method: "GET",
+      url: "/api/v1/auth/session",
+      headers: {
+        authorization: `Bearer ${workerToken}`,
+        "x-client-kind": "miniapp",
+      },
+    });
+    expect(revokedWorkerSession.statusCode).toBe(401);
+
+    const workerAfterUnassign = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "worker-code" },
+    });
+    expect(workerAfterUnassign.statusCode).toBe(202);
+
+    const legacyBinding = await app.inject({
+      method: "PUT",
+      url: `/api/v1/admin/miniapp-identities/${workerIdentity.id}/binding`,
+      headers: {
+        authorization: `Bearer ${managerToken}`,
+        "x-client-kind": "miniapp",
+      },
+      payload: { userId: employeeId },
+    });
+    expect(legacyBinding.statusCode).toBe(403);
+  });
+
   it("does not register the legacy miniapp password endpoint in formal mode", async () => {
     const response = await app.inject({
       method: "POST",

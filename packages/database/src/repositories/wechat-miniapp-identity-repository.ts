@@ -1,4 +1,5 @@
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import type { RoleKey } from "@po-flow/contracts";
+import { and, desc, eq, inArray, isNull, ne } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
@@ -10,6 +11,7 @@ export interface WechatMiniappIdentityRecord {
   boundAt: Date | null;
   firstSeenAt: Date;
   id: string;
+  roleKeys: RoleKey[];
   lastSeenAt: Date;
   userDisplayName: string | null;
   userId: string | null;
@@ -23,17 +25,23 @@ export interface WechatMiniappUserRecord {
   username: string;
 }
 
+export interface WechatMiniappRoleRecord {
+  key: RoleKey;
+  name: string;
+}
+
 async function userRoleKeys(
   database: Database,
-): Promise<Map<string, string[]>> {
+): Promise<Map<string, RoleKey[]>> {
   const rows = await database
     .select({ userId: userRoles.userId, roleKey: roles.key })
     .from(userRoles)
     .innerJoin(roles, eq(userRoles.roleId, roles.id));
-  const byUser = new Map<string, string[]>();
+  const byUser = new Map<string, RoleKey[]>();
   for (const row of rows) {
     const keys = byUser.get(row.userId) ?? [];
-    if (!keys.includes(row.roleKey)) keys.push(row.roleKey);
+    const roleKey = row.roleKey as RoleKey;
+    if (!keys.includes(roleKey)) keys.push(roleKey);
     byUser.set(row.userId, keys);
   }
   return byUser;
@@ -75,21 +83,36 @@ export class WechatMiniappIdentityRepository {
   }
 
   async list(appId: string): Promise<WechatMiniappIdentityRecord[]> {
-    return this.database
-      .select({
-        bindingCode: wechatMiniappIdentities.bindingCode,
-        boundAt: wechatMiniappIdentities.boundAt,
-        firstSeenAt: wechatMiniappIdentities.firstSeenAt,
-        id: wechatMiniappIdentities.id,
-        lastSeenAt: wechatMiniappIdentities.lastSeenAt,
-        userDisplayName: users.displayName,
-        userId: wechatMiniappIdentities.userId,
-        username: users.username,
-      })
-      .from(wechatMiniappIdentities)
-      .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
-      .where(eq(wechatMiniappIdentities.appId, appId))
-      .orderBy(desc(wechatMiniappIdentities.lastSeenAt));
+    const [records, roleMap] = await Promise.all([
+      this.database
+        .select({
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          boundAt: wechatMiniappIdentities.boundAt,
+          firstSeenAt: wechatMiniappIdentities.firstSeenAt,
+          id: wechatMiniappIdentities.id,
+          lastSeenAt: wechatMiniappIdentities.lastSeenAt,
+          userDisplayName: users.displayName,
+          userId: wechatMiniappIdentities.userId,
+          username: users.username,
+        })
+        .from(wechatMiniappIdentities)
+        .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
+        .where(eq(wechatMiniappIdentities.appId, appId))
+        .orderBy(desc(wechatMiniappIdentities.lastSeenAt)),
+      userRoleKeys(this.database),
+    ]);
+    return records.map((record) => ({
+      ...record,
+      roleKeys: record.userId ? (roleMap.get(record.userId) ?? []) : [],
+    }));
+  }
+
+  async listAssignableRoles(): Promise<WechatMiniappRoleRecord[]> {
+    const rows = await this.database
+      .select({ key: roles.key, name: roles.name })
+      .from(roles)
+      .orderBy(roles.name);
+    return rows.map(({ key, name }) => ({ key: key as RoleKey, name }));
   }
 
   async listAssignableUsers(): Promise<WechatMiniappUserRecord[]> {
@@ -109,6 +132,181 @@ export class WechatMiniappIdentityRepository {
       ...user,
       roleKeys: roleMap.get(user.id) ?? [],
     }));
+  }
+
+  async assignRoles(input: {
+    actorId: string;
+    appId: string;
+    displayName: string | null;
+    identityId: string;
+    passwordHash: string;
+    requestId: string;
+    roleKeys: RoleKey[];
+    sourceClient: string;
+    now?: Date;
+  }): Promise<WechatMiniappIdentityRecord | null> {
+    const now = input.now ?? new Date();
+    const requestedRoleKeys = [...new Set(input.roleKeys)];
+    return this.database.transaction(async (transaction) => {
+      const [identity] = await transaction
+        .select({
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          id: wechatMiniappIdentities.id,
+          userDisplayName: users.displayName,
+          userId: wechatMiniappIdentities.userId,
+        })
+        .from(wechatMiniappIdentities)
+        .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
+        .where(
+          and(
+            eq(wechatMiniappIdentities.id, input.identityId),
+            eq(wechatMiniappIdentities.appId, input.appId),
+          ),
+        )
+        .limit(1);
+      if (!identity) return null;
+      const previousRoleRows = identity.userId
+        ? await transaction
+            .select({ key: roles.key })
+            .from(userRoles)
+            .innerJoin(roles, eq(userRoles.roleId, roles.id))
+            .where(eq(userRoles.userId, identity.userId))
+        : [];
+      const previousRoleKeys = previousRoleRows.map(
+        ({ key }) => key as RoleKey,
+      );
+
+      const assignedRoles = requestedRoleKeys.length
+        ? await transaction
+            .select({ id: roles.id, key: roles.key })
+            .from(roles)
+            .where(inArray(roles.key, requestedRoleKeys))
+        : [];
+      if (assignedRoles.length !== requestedRoleKeys.length) return null;
+
+      const managedUsername = `wxid_${identity.id.replaceAll("-", "").toLowerCase()}`;
+      const [existingManagedUser] = await transaction
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.username, managedUsername))
+        .limit(1);
+
+      let nextUserId: string | null = null;
+      if (requestedRoleKeys.length > 0) {
+        if (!input.displayName) return null;
+        if (existingManagedUser) {
+          nextUserId = existingManagedUser.id;
+          await transaction
+            .update(users)
+            .set({
+              displayName: input.displayName,
+              state: "active",
+              updatedAt: now,
+            })
+            .where(eq(users.id, nextUserId));
+        } else {
+          const [created] = await transaction
+            .insert(users)
+            .values({
+              displayName: input.displayName,
+              mustChangePassword: false,
+              passwordHash: input.passwordHash,
+              state: "active",
+              username: managedUsername,
+            })
+            .returning({ id: users.id });
+          if (!created) throw new Error("Managed miniapp user insert failed");
+          nextUserId = created.id;
+        }
+
+        await transaction
+          .delete(userRoles)
+          .where(eq(userRoles.userId, nextUserId));
+        await transaction.insert(userRoles).values(
+          assignedRoles.map((role) => ({
+            roleId: role.id,
+            userId: nextUserId as string,
+          })),
+        );
+      } else if (existingManagedUser) {
+        await transaction
+          .update(users)
+          .set({
+            state: "disabled",
+            updatedAt: now,
+          })
+          .where(eq(users.id, existingManagedUser.id));
+        await transaction
+          .delete(userRoles)
+          .where(eq(userRoles.userId, existingManagedUser.id));
+      }
+
+      const previousUserId = identity.userId;
+      await transaction
+        .update(wechatMiniappIdentities)
+        .set({
+          boundAt: nextUserId ? now : null,
+          boundBy: nextUserId ? input.actorId : null,
+          userId: nextUserId,
+        })
+        .where(eq(wechatMiniappIdentities.id, identity.id));
+
+      const revokeUserIds = new Set(
+        [previousUserId, nextUserId].filter((userId): userId is string =>
+          Boolean(userId),
+        ),
+      );
+      for (const userId of revokeUserIds) {
+        await transaction
+          .update(sessions)
+          .set({ revokedAt: now })
+          .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+      }
+
+      await transaction.insert(auditEvents).values({
+        action: nextUserId
+          ? "miniapp_identity.roles_assigned"
+          : "miniapp_identity.unassigned",
+        actorId: input.actorId,
+        entityId: identity.id,
+        entityType: "wechat_miniapp_identity",
+        oldValue: {
+          displayName: identity.userDisplayName,
+          roleKeys: previousRoleKeys,
+          userId: previousUserId,
+        },
+        newValue: {
+          bindingCode: identity.bindingCode,
+          displayName: input.displayName,
+          roleKeys: requestedRoleKeys,
+          userId: nextUserId,
+        },
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+
+      const [updated] = await transaction
+        .select({
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          boundAt: wechatMiniappIdentities.boundAt,
+          firstSeenAt: wechatMiniappIdentities.firstSeenAt,
+          id: wechatMiniappIdentities.id,
+          lastSeenAt: wechatMiniappIdentities.lastSeenAt,
+          userDisplayName: users.displayName,
+          userId: wechatMiniappIdentities.userId,
+          username: users.username,
+        })
+        .from(wechatMiniappIdentities)
+        .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
+        .where(eq(wechatMiniappIdentities.id, identity.id))
+        .limit(1);
+      return updated
+        ? {
+            ...updated,
+            roleKeys: requestedRoleKeys,
+          }
+        : null;
+    });
   }
 
   async assign(input: {
@@ -217,7 +415,18 @@ export class WechatMiniappIdentityRepository {
         .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
         .where(eq(wechatMiniappIdentities.id, input.identityId))
         .limit(1);
-      return updated ?? null;
+      if (!updated) return null;
+      const assignedRoleRows = updated.userId
+        ? await transaction
+            .select({ key: roles.key })
+            .from(userRoles)
+            .innerJoin(roles, eq(userRoles.roleId, roles.id))
+            .where(eq(userRoles.userId, updated.userId))
+        : [];
+      return {
+        ...updated,
+        roleKeys: assignedRoleRows.map(({ key }) => key as RoleKey),
+      };
     });
   }
 }

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 export const permissionSchema = z.enum([
   "system.admin",
+  "miniapp.identity.manage",
   "customer.read",
   "po.read",
   "po.write",
@@ -18,6 +19,7 @@ export const ALL_PERMISSIONS = permissionSchema.options;
 
 export const roleKeySchema = z.enum([
   "administrator",
+  "miniapp_administrator",
   "sales",
   "yarn_warehouse",
   "front_finishing",

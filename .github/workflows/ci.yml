@@ -76,7 +76,8 @@ jobs:
 
           if ! docker image inspect "$image_ref" >/dev/null 2>&1; then
             for attempt in $(seq 1 5); do
-              if docker pull "$image_ref"; then
+              if timeout --signal=TERM --kill-after=15s 180 \
+                docker pull "$image_ref"; then
                 break
               fi
               if [ "$attempt" -ge 5 ]; then
@@ -332,7 +333,8 @@ jobs:
               return 0
             fi
             for attempt in $(seq 1 5); do
-              if docker pull "$image_ref"; then
+              if timeout --signal=TERM --kill-after=15s 180 \
+                docker pull "$image_ref"; then
                 return 0
               fi
               if [ "$attempt" -ge 5 ]; then

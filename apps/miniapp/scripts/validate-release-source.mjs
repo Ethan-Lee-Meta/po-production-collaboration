@@ -45,6 +45,9 @@ if (appJson) {
     if (!appJson.pages.includes("pages/login/index")) {
       errors.push("正式发布包必须包含微信身份登录页。");
     }
+    if (!appJson.pages.includes("pages/miniapp-identities/index")) {
+      errors.push("正式发布包必须包含微信用户身份分配页，供小程序管理员使用。");
+    }
     if (appJson.pages.includes("pages/role-preview/index")) {
       errors.push("正式发布包不能注册测试角色切换页。");
     }

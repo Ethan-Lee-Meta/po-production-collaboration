@@ -1,8 +1,11 @@
+import { randomBytes } from "node:crypto";
+import { roleKeySchema } from "@po-flow/contracts";
 import type { WechatMiniappIdentityRepository } from "@po-flow/database";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import type { AuthGuards } from "../auth/guards.js";
+import { hashPassword } from "../auth/password.js";
 import { ApplicationError } from "../plugins/error-handler.js";
 
 interface MiniappIdentityRoutesOptions {
@@ -19,28 +22,127 @@ const idParamsSchema = {
 } as const;
 
 const bindingSchema = z.object({ userId: z.uuid().nullable() });
+const assignmentSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(120).nullable(),
+    roleKeys: z.array(roleKeySchema).max(10),
+  })
+  .superRefine((value, context) => {
+    if (value.roleKeys.length > 0 && !value.displayName) {
+      context.addIssue({
+        code: "custom",
+        message: "分配角色时必须填写人员姓名。",
+        path: ["displayName"],
+      });
+    }
+  });
+
+function sourceClient(request: FastifyRequest): "miniapp" | "web" {
+  return request.authContext?.authenticationMethod === "bearer"
+    ? "miniapp"
+    : "web";
+}
 
 export async function miniappIdentityRoutes(
   app: FastifyInstance,
   options: MiniappIdentityRoutesOptions,
 ): Promise<void> {
-  const readGuards = [
+  const requireIdentityManager = async (request: FastifyRequest) => {
+    const permissions = request.authContext?.user.permissions ?? [];
+    if (
+      !permissions.includes("system.admin") &&
+      !permissions.includes("miniapp.identity.manage")
+    ) {
+      throw new ApplicationError({
+        code: "FORBIDDEN",
+        message: "当前账号没有管理微信身份的权限。",
+        statusCode: 403,
+      });
+    }
+  };
+  const readGuards = [options.guards.authenticate, requireIdentityManager];
+  const writeGuards = [...readGuards, options.guards.requireCsrf];
+  const systemAdminWriteGuards = [
     options.guards.authenticate,
     options.guards.requirePermission("system.admin"),
+    options.guards.requireCsrf,
   ];
-  const writeGuards = [...readGuards, options.guards.requireCsrf];
 
-  app.get("/", { preHandler: readGuards }, async () => ({
+  app.get("/", { preHandler: readGuards }, async (request) => ({
     configured: Boolean(options.appId),
     identities: options.appId
       ? await options.repository.list(options.appId)
       : [],
-    users: await options.repository.listAssignableUsers(),
+    roles: (await options.repository.listAssignableRoles()).filter(
+      (role) => role.key !== "administrator",
+    ),
+    users: request.authContext?.user.permissions.includes("system.admin")
+      ? await options.repository.listAssignableUsers()
+      : [],
   }));
+  app.put<{ Params: { id: string }; Body: unknown }>(
+    "/:id/assignment",
+    { preHandler: writeGuards, schema: { params: idParamsSchema } },
+    async (request) => {
+      if (!options.appId) {
+        throw new ApplicationError({
+          code: "MINIAPP_AUTH_NOT_CONFIGURED",
+          message: "服务器尚未配置微信小程序身份认证。",
+          statusCode: 409,
+        });
+      }
+      const parsed = assignmentSchema.safeParse(request.body);
+      if (!parsed.success) {
+        throw new ApplicationError({
+          code: "VALIDATION_ERROR",
+          message: "身份与角色分配参数无效。",
+          statusCode: 400,
+        });
+      }
+      const actorId = request.authContext?.user.id;
+      if (parsed.data.roleKeys.includes("administrator")) {
+        throw new ApplicationError({
+          code: "FORBIDDEN",
+          message: "网页系统管理员角色不能直接分配给微信身份。",
+          statusCode: 403,
+        });
+      }
+      if (!actorId) {
+        throw new ApplicationError({
+          code: "UNAUTHORIZED",
+          message: "登录已失效，请重新登录。",
+          statusCode: 401,
+        });
+      }
+      const roleKeys = parsed.data.roleKeys;
+      const passwordHash =
+        roleKeys.length > 0
+          ? await hashPassword(randomBytes(32).toString("base64url"))
+          : "";
+      const updated = await options.repository.assignRoles({
+        actorId,
+        appId: options.appId,
+        displayName: roleKeys.length > 0 ? parsed.data.displayName : null,
+        identityId: request.params.id,
+        passwordHash,
+        requestId: request.id,
+        roleKeys,
+        sourceClient: sourceClient(request),
+      });
+      if (!updated) {
+        throw new ApplicationError({
+          code: "NOT_FOUND",
+          message: "待分配微信身份或目标角色不存在。",
+          statusCode: 404,
+        });
+      }
+      return updated;
+    },
+  );
 
   app.put<{ Params: { id: string }; Body: unknown }>(
     "/:id/binding",
-    { preHandler: writeGuards, schema: { params: idParamsSchema } },
+    { preHandler: systemAdminWriteGuards, schema: { params: idParamsSchema } },
     async (request) => {
       if (!options.appId) {
         throw new ApplicationError({
