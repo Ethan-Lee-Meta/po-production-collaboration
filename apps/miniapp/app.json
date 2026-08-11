@@ -5,6 +5,7 @@
     "pages/role-preview/index",
     "pages/workflow-settings/index",
     "pages/tasks/index",
+    "pages/miniapp-identities/index",
     "pages/task/index",
     "pages/pos/index",
     "pages/po/index",

@@ -69,6 +69,17 @@ export const ROLE_MATRIX: readonly RoleDefinition[] = [
     ],
   },
   {
+    id: "00000000-0000-4000-8000-000000000010",
+    key: "miniapp_administrator",
+    name: "微信小程序管理员",
+    permissions: [
+      "miniapp.identity.manage",
+      "customer.read",
+      "po.read",
+      "progress.read",
+    ],
+  },
+  {
     id: "00000000-0000-4000-8000-000000000006",
     key: "viewer",
     name: "只读",

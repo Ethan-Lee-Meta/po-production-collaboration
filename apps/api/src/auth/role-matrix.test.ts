@@ -22,6 +22,18 @@ describe("ROLE_MATRIX", () => {
     ]);
   });
 
+  it("gives miniapp administrators only identity and read permissions", () => {
+    expect(permissions("miniapp_administrator")).toEqual(
+      [
+        "customer.read",
+        "miniapp.identity.manage",
+        "po.read",
+        "progress.read",
+      ].sort(),
+    );
+    expect(permissions("miniapp_administrator")).not.toContain("system.admin");
+  });
+
   it("allows sales to manage imports and documents without system administration", () => {
     const sales = permissions("sales");
     expect(sales).toEqual(

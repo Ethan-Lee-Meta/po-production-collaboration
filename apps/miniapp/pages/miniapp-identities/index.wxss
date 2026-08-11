@@ -1,0 +1,22 @@
+.identity-page { padding-top: 56rpx; padding-bottom: 80rpx; }
+.page-title { display: block; margin-top: 18rpx; color: #173a40; font-size: 44rpx; }
+.page-copy { display: block; margin-top: 18rpx; color: #677572; font-size: 24rpx; line-height: 1.7; }
+.warning, .state-card { margin-top: 30rpx; padding: 28rpx; border: 2rpx solid #d7c7a4; background: #fff8e8; color: #805118; font-size: 24rpx; line-height: 1.6; }
+.identity-list { display: flex; flex-direction: column; gap: 28rpx; margin-top: 32rpx; }
+.identity-card { padding: 30rpx; border: 2rpx solid #d8d3c6; background: #fffdf8; }
+.identity-head { display: flex; justify-content: space-between; gap: 20rpx; }
+.identity-head > view { display: flex; align-items: center; gap: 16rpx; }
+.identity-code { color: #173a40; font-size: 34rpx; font-weight: 700; letter-spacing: 2rpx; }
+.identity-state { padding: 6rpx 12rpx; color: #805118; background: #f3dfb8; font-size: 20rpx; }
+.identity-current { color: #677572; font-size: 23rpx; }
+.identity-time { display: flex; flex-wrap: wrap; gap: 20rpx; margin-top: 14rpx; color: #89918f; font-size: 20rpx; }
+.field-label { display: block; margin-top: 28rpx; color: #536360; font-size: 22rpx; }
+.name-input { height: 76rpx; margin-top: 12rpx; padding: 0 20rpx; border: 2rpx solid #cfc8b8; background: white; font-size: 26rpx; }
+.role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; margin-top: 14rpx; }
+.role-option { display: flex; align-items: center; min-height: 64rpx; padding: 0 14rpx; border: 2rpx solid #e0dacd; background: white; font-size: 22rpx; }
+.role-option checkbox { transform: scale(0.8); }
+.actions { display: flex; gap: 18rpx; margin-top: 30rpx; }
+.actions button { flex: 1; font-size: 24rpx; }
+.save { color: white; background: #173a40; }
+.unassign { color: #9b3b31; border: 2rpx solid #b96b62; background: transparent; }
+.footnote { display: block; margin-top: 28rpx; color: #89918f; font-size: 21rpx; line-height: 1.6; }

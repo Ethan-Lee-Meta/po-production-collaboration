@@ -18,6 +18,10 @@ interface MountAuditLogAdminOptions {
 }
 
 const actionLabels: Record<string, string> = {
+  "miniapp_identity.bound": "绑定微信身份到已有人员",
+  "miniapp_identity.roles_assigned": "分配微信用户身份与角色",
+  "miniapp_identity.unassigned": "取消微信用户身份",
+  "miniapp_identity.unbound": "解除微信身份绑定",
   "customer.updated": "更新客户资料",
   "identity.password_changed": "修改密码",
   "identity.password_reset": "重置人员密码",

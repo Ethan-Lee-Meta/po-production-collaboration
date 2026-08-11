@@ -38,6 +38,9 @@ const item: AuditLogItem = {
 describe("administrator audit log presentation", () => {
   it("maps known actions and sources while preserving unknown values", () => {
     expect(auditActionLabel("status.quantity_added")).toBe("增加完成数量");
+    expect(auditActionLabel("miniapp_identity.roles_assigned")).toBe(
+      "分配微信用户身份与角色",
+    );
     expect(auditActionLabel("custom.action")).toBe("custom.action");
     expect(auditSourceLabel("miniapp")).toBe("小程序");
     expect(auditSourceLabel("custom-client")).toBe("custom-client");

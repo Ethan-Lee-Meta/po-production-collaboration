@@ -1,0 +1,33 @@
+<view class="safe-page identity-page">
+  <text class="eyebrow">WECHAT USER / ROLE</text>
+  <text class="page-title">微信用户身份分配</text>
+  <text class="page-copy">用户首次打开小程序后会出现在这里。填写姓名并选择一个或多个角色；可将某人设为“微信小程序管理员”，让其继续在小程序内分配。</text>
+
+  <view wx:if="{{!configured}}" class="warning">服务器尚未配置正式微信认证，当前不能产生正式微信身份。</view>
+  <view wx:if="{{loading}}" class="state-card">正在读取微信身份…</view>
+  <view wx:elif="{{identities.length === 0}}" class="state-card">尚未发现微信身份。请让待分配人员先打开一次正式小程序。</view>
+
+  <view wx:else class="identity-list">
+    <view class="identity-card" wx:for="{{identities}}" wx:key="id" wx:for-item="identity">
+      <view class="identity-head">
+        <view><text class="identity-code">{{identity.bindingCode}}</text><text class="identity-state">{{identity.userId ? "已分配" : "待分配"}}</text></view>
+        <text class="identity-current">{{identity.userDisplayName || "尚未指定人员"}}</text>
+      </view>
+      <view class="identity-time"><text>首次 {{identity.firstSeenLabel}}</text><text>最近 {{identity.lastSeenLabel}}</text></view>
+      <text class="field-label">人员姓名</text>
+      <input class="name-input" maxlength="120" placeholder="填写真实姓名" value="{{identity.displayNameDraft}}" data-id="{{identity.id}}" bindinput="onNameInput" />
+      <text class="field-label">角色（可多选）</text>
+      <checkbox-group class="role-grid" data-id="{{identity.id}}" bindchange="onRolesChange">
+        <label class="role-option" wx:for="{{identity.roleOptions}}" wx:key="key" wx:for-item="role">
+          <checkbox value="{{role.key}}" checked="{{role.checked}}" color="#b77718" />
+          <text>{{role.name}}</text>
+        </label>
+      </checkbox-group>
+      <view class="actions">
+        <button class="save" data-id="{{identity.id}}" bindtap="save" loading="{{savingId === identity.id}}">保存身份</button>
+        <button class="unassign" wx:if="{{identity.userId}}" data-id="{{identity.id}}" bindtap="unassign" disabled="{{savingId !== ''}}">取消分配</button>
+      </view>
+    </view>
+  </view>
+  <text class="footnote">身份变更会撤销该微信用户现有会话。用户重新打开小程序后，将按最新角色登录；无需另设账号密码。</text>
+</view>

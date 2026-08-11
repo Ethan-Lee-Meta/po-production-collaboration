@@ -4,6 +4,7 @@ const session = require("../../services/session");
 
 const roleLabels = {
   administrator: "管理员 / 营业前端",
+  miniapp_administrator: "微信小程序管理员",
   sales: "营业",
   yarn_warehouse: "毛仓",
   front_finishing: "前整",
@@ -45,7 +46,14 @@ Page({
         (user.roles.includes("administrator") ||
           Boolean(session.getRolePreviewAdminSession())),
       canManageSpecialProcess: user.roles.includes("administrator"),
+      canManageMiniappIdentities:
+        user.roles.includes("administrator") ||
+        user.permissions.includes("miniapp.identity.manage"),
     });
+  },
+
+  openMiniappIdentities() {
+    wx.navigateTo({ url: "/pages/miniapp-identities/index" });
   },
 
   openRolePreview() {

@@ -15,6 +15,7 @@ const buckets = [
 
 const roleLabels = {
   administrator: "管理员",
+  miniapp_administrator: "微信小程序管理员",
   sales: "营业",
   yarn_warehouse: "毛仓",
   front_finishing: "前整",
