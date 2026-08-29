@@ -15,7 +15,7 @@
     "environment:initialize": "NODE_OPTIONS=--conditions=development tsx src/cli/initialize-environment.ts",
     "environment:verify": "NODE_OPTIONS=--conditions=development tsx src/cli/verify-environment.ts",
     "reference-data:sync": "NODE_OPTIONS=--conditions=development tsx src/cli/sync-reference-data.ts",
-    "workflow:demo": "NODE_OPTIONS=--conditions=development tsx src/cli/seed-workflow-demo.ts",
+    "business-data:import": "NODE_OPTIONS=--conditions=development tsx src/cli/import-business-data.ts",
     "build": "tsc -p tsconfig.build.json",
     "clean": "rm -rf dist coverage",
     "dev": "NODE_OPTIONS=--conditions=development tsx watch src/server.ts",
