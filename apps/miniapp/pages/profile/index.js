@@ -31,24 +31,30 @@ Page({
     const isRolePreview = Boolean(
       config.ROLE_PREVIEW_ENABLED && session.getRolePreview(),
     );
+    const isDemo = session.isDemo();
     this.setData({
       user: {
         ...user,
         roleLabels: user.roles.map((role) => roleLabels[role] || role),
       },
       initials: user.displayName.slice(0, 1),
-      taskScope: user.roles.includes("administrator")
-        ? "全部 PO 与全部节点"
-        : "仅本人已分配节点",
+      taskScope: isDemo
+        ? "服务器隔离模拟数据"
+        : user.roles.includes("administrator")
+          ? "全部 PO 与全部节点"
+          : "仅本人已分配节点",
       isRolePreview,
+      isDemo,
       canPreviewRoles:
+        !isDemo &&
         config.ROLE_PREVIEW_ENABLED &&
         (user.roles.includes("administrator") ||
           Boolean(session.getRolePreviewAdminSession())),
-      canManageSpecialProcess: user.roles.includes("administrator"),
+      canManageSpecialProcess: !isDemo && user.roles.includes("administrator"),
       canManageMiniappIdentities:
-        user.roles.includes("administrator") ||
-        user.permissions.includes("miniapp.identity.manage"),
+        !isDemo &&
+        (user.roles.includes("administrator") ||
+          user.permissions.includes("miniapp.identity.manage")),
     });
   },
 

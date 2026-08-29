@@ -14,6 +14,7 @@
 .logout { margin-top: 24rpx; color: #9b3b31; background: transparent; font-size: 25rpx; }
 
 .test-identity-note { margin-top: 24rpx; padding: 18rpx; border: 2rpx solid #d9a64b; color: #805118; background: #f3dfb8; font-size: 21rpx; line-height: 1.55; }
+.demo-identity-note { margin-top: 24rpx; padding: 18rpx; border: 2rpx solid #b77718; color: #805118; background: #fff0cf; font-size: 21rpx; line-height: 1.55; }
 .workflow-settings-entry { margin-top: 34rpx; color: #173a40; border: 2rpx solid #173a40; background: #fffdf8; font-size: 25rpx; }
 .role-preview-entry + .logout { margin-top: 24rpx; }
 .miniapp-identity-entry { margin-top: 24rpx; color: white; background: #b77718; font-size: 25rpx; }
