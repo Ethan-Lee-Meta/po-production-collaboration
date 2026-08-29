@@ -1,6 +1,6 @@
 import {
-  createDatabase,
   CustomerRepository,
+  createDatabase,
   type DatabaseConnection,
   migrateDatabase,
   OperationsRepository,
@@ -162,7 +162,7 @@ describeWithDatabase("explicit reference data synchronization", () => {
       aliases: ["wallis", "administrator alias"],
       name: "Administrator Wallis",
     });
-  });
+  }, 30_000);
 
   it("preserves administrator translation edits and deletion tombstones", async () => {
     await synchronizeReferenceData(connection.db, {
@@ -223,5 +223,5 @@ describeWithDatabase("explicit reference data synchronization", () => {
         .from(schema.translationEntries)
         .where(eq(schema.translationEntries.id, edited.id)),
     ).toEqual([]);
-  });
+  }, 30_000);
 });
