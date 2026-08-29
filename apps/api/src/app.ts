@@ -65,7 +65,6 @@ import { documentDataRoutes } from "./routes/document-data.js";
 import { documentRoutes } from "./routes/documents.js";
 import { healthRoutes } from "./routes/health.js";
 import { importRoutes } from "./routes/imports.js";
-import { miniappDemoRoutes } from "./routes/miniapp-demo.js";
 import { miniappIdentityRoutes } from "./routes/miniapp-identities.js";
 import { overviewRoutes } from "./routes/overview.js";
 import { progressRoutes } from "./routes/progress.js";
@@ -152,9 +151,6 @@ export async function buildApp(
   await app.register(healthRoutes, {
     prefix: "/api/v1/health",
     checks: readinessChecks,
-  });
-  await app.register(miniappDemoRoutes, {
-    prefix: "/api/v1/demo",
   });
 
   if (options.databaseConnection) {

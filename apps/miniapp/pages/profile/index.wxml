@@ -2,11 +2,10 @@
   <text class="eyebrow">ACCOUNT / ROLE</text>
   <view class="identity"><text class="avatar">{{initials}}</text><view><text class="name">{{user.displayName}}</text><text class="username">{{user.username}}</text></view></view>
   <view wx:if="{{isRolePreview}}" class="test-identity-note">本机测试身份：后续操作会以此账号写入流程和审计记录。</view>
-  <view wx:if="{{isDemo}}" class="demo-identity-note">功能体验环境：数据来自服务器隔离会话，可模拟操作，但不会进入正式生产数据库。</view>
   <view class="role-card"><text>当前角色</text><text wx:for="{{user.roleLabels}}" wx:key="*this">{{item}}</text></view>
-  <view class="profile-rules"><view><text>任务范围</text><text>{{taskScope}}</text></view><view><text>流程规则</text><text>上游放行后才可更新</text></view><view><text>操作记录</text><text>{{isDemo ? '体验会话内保存，2小时后重置' : '每次更新永久留痕'}}</text></view></view>
+  <view class="profile-rules"><view><text>任务范围</text><text>{{taskScope}}</text></view><view><text>流程规则</text><text>上游放行后才可更新</text></view><view><text>操作记录</text><text>每次更新永久留痕</text></view></view>
   <button wx:if="{{canManageSpecialProcess}}" class="workflow-settings-entry" bindtap="openWorkflowSettings">特殊工序授权</button>
   <button wx:if="{{canPreviewRoles}}" class="role-preview-entry" bindtap="openRolePreview">选择测试身份</button>
   <button wx:if="{{canManageMiniappIdentities}}" class="miniapp-identity-entry" bindtap="openMiniappIdentities">微信用户身份分配</button>
-  <button class="logout" loading="{{loggingOut}}" bindtap="logout">{{isDemo ? '退出功能体验' : '退出登录'}}</button>
+  <button class="logout" loading="{{loggingOut}}" bindtap="logout">退出登录</button>
 </view>

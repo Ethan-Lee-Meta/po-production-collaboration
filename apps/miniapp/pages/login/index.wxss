@@ -107,22 +107,6 @@
   background: #75807d;
 }
 
-.demo-submit {
-  margin-top: 18rpx;
-  color: #173a40;
-  border: 2rpx solid #173a40;
-  background: #fffdf8;
-  font-size: 26rpx;
-}
-
-.demo-note {
-  display: block;
-  margin-top: 18rpx;
-  color: #805118;
-  font-size: 20rpx;
-  line-height: 1.6;
-}
-
 .login-note {
   display: block;
   margin-top: 24rpx;

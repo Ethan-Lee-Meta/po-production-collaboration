@@ -11,10 +11,6 @@ function getUser() {
   return wx.getStorageSync(USER_KEY) || null;
 }
 
-function isDemo() {
-  return Boolean(getUser()?.demo);
-}
-
 function getRolePreview() {
   return wx.getStorageSync(ROLE_PREVIEW_KEY) || null;
 }
@@ -62,7 +58,6 @@ module.exports = {
   getRolePreview,
   getRolePreviewAdminSession,
   getUser,
-  isDemo,
   restoreRolePreviewAdminSession,
   save,
   saveRolePreview,

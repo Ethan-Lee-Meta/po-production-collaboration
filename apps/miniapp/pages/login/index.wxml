@@ -27,14 +27,6 @@
       disabled="{{submitting}}"
       bindtap="authenticate"
     >{{awaitingAssignment ? "重新检查" : "重新识别"}}</button>
-    <button
-      wx:if="{{awaitingAssignment}}"
-      class="demo-submit"
-      loading="{{demoStarting}}"
-      disabled="{{submitting || demoStarting}}"
-      bindtap="startDemo"
-    >进入功能体验</button>
-    <text wx:if="{{awaitingAssignment}}" class="demo-note">从服务器读取隔离的模拟数据；体验操作不会接触或修改正式生产资料。</text>
     <text class="login-note">身份仅由管理员分配；未分配的微信账号不能查看或更新任何生产数据。</text>
   </view>
 </view>

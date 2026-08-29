@@ -18,11 +18,6 @@ function authorizationHeader(accessToken) {
   };
 }
 
-function demoAwarePath(path) {
-  if (!session.isDemo() || path.startsWith("/demo/")) return path;
-  return `/demo${path.startsWith("/") ? path : `/${path}`}`;
-}
-
 function clearExpiredSession(path, statusCode, preserveSession) {
   if (statusCode !== 401 || path === "/auth/miniapp/wechat" || preserveSession)
     return;
@@ -49,10 +44,9 @@ function responseError(data, statusCode, fallback = "请求失败，请稍后重
 
 function request(path, options = {}) {
   const token = options.accessToken || session.getAccessToken();
-  const requestPath = demoAwarePath(path);
   return new Promise((resolve, reject) => {
     wx.request({
-      url: toApiUrl(requestPath),
+      url: toApiUrl(path),
       method: options.method || "GET",
       data: options.data,
       header: {
@@ -65,14 +59,14 @@ function request(path, options = {}) {
           return;
         }
         clearExpiredSession(
-          requestPath,
+          path,
           response.statusCode,
           options.preserveSessionOnUnauthorized,
         );
         reject(responseError(response.data, response.statusCode));
       },
       fail(error) {
-        runtimeErrors.reportNetworkFailure(requestPath, error);
+        runtimeErrors.reportNetworkFailure(path, error);
         reject(new Error(error.errMsg || "网络连接失败"));
       },
     });
@@ -81,11 +75,9 @@ function request(path, options = {}) {
 
 function uploadStyleImage(taskId, expectedVersion, filePath) {
   const token = session.getAccessToken();
-  const path = demoAwarePath(
-    `/workflow-tasks/${taskId}/style-image?expectedVersion=${encodeURIComponent(
-      String(expectedVersion),
-    )}`,
-  );
+  const path = `/workflow-tasks/${taskId}/style-image?expectedVersion=${encodeURIComponent(
+    String(expectedVersion),
+  )}`;
   return new Promise((resolve, reject) => {
     wx.uploadFile({
       url: toApiUrl(path),
@@ -141,9 +133,6 @@ module.exports = {
   downloadProtectedFile,
   get(path) {
     return request(path);
-  },
-  startDemo() {
-    return request("/demo/session", { method: "POST" });
   },
   wechatLogin(code) {
     return request("/auth/miniapp/wechat", {

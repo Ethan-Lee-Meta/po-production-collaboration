@@ -29,7 +29,6 @@ function currentRoute() {
 
 function reportRuntimeError(input) {
   if (reportInFlight || typeof wx === "undefined") return;
-  if (session.isDemo()) return;
   const accessToken = session.getAccessToken();
   if (!accessToken) return;
   reportInFlight = true;

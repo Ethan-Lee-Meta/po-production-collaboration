@@ -22,7 +22,6 @@ Page({
   data: {
     awaitingAssignment: false,
     bindingCode: "",
-    demoStarting: false,
     submitting: false,
     error: "",
   },
@@ -61,24 +60,6 @@ Page({
       this.setData({ error: error.message || "身份识别失败，请稍后重试。" });
     } finally {
       this.setData({ submitting: false });
-    }
-  },
-
-  async startDemo() {
-    if (this.data.demoStarting) return;
-    this.setData({ demoStarting: true, error: "" });
-    try {
-      const result = await api.startDemo();
-      if (result.status !== "authenticated" || !result.accessToken) {
-        throw new Error("服务器未能建立功能体验会话。");
-      }
-      session.save(result);
-      getApp().globalData.user = result.user;
-      wx.switchTab({ url: "/pages/tasks/index" });
-    } catch (error) {
-      this.setData({ error: error.message || "功能体验暂时不可用。" });
-    } finally {
-      this.setData({ demoStarting: false });
     }
   },
 });
