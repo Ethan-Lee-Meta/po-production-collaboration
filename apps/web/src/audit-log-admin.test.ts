@@ -41,6 +41,7 @@ describe("administrator audit log presentation", () => {
     expect(auditActionLabel("miniapp_identity.roles_assigned")).toBe(
       "分配微信用户身份与角色",
     );
+    expect(auditActionLabel("business_data.imported")).toBe("导入正式业务数据");
     expect(auditActionLabel("custom.action")).toBe("custom.action");
     expect(auditSourceLabel("miniapp")).toBe("小程序");
     expect(auditSourceLabel("custom-client")).toBe("custom-client");
