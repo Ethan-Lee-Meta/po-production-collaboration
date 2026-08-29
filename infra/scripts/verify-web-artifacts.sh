@@ -49,6 +49,11 @@ if ! grep -Fq '/assets/style-image-ui.css' "$web_root/index.html"; then
   echo "index.html does not reference the style image stylesheet." >&2
   exit 65
 fi
+if ! grep -Fq '粤ICP备2026124020号' "$web_root/index.html" || \
+  ! grep -Fq 'href="https://beian.miit.gov.cn/"' "$web_root/index.html"; then
+  echo "index.html must display the Guangdong ICP record and link to the MIIT homepage." >&2
+  exit 65
+fi
 if ! grep -Fq 'id="translation-app"' "$web_root/translations.html"; then
   echo "translations.html is not the translation administration shell." >&2
   exit 65
