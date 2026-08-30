@@ -108,6 +108,14 @@ describeWithDatabase("production acceptance data initialization", () => {
       .where(eq(schema.purchaseOrders.poNumber, "ACCEPTANCE-WALLIS-001"));
     if (!purchaseOrder) throw new Error("Expected acceptance PO");
     await connection.db
+      .delete(schema.statusValues)
+      .where(eq(schema.statusValues.purchaseOrderId, purchaseOrder.id));
+    await connection.db
+      .delete(schema.purchaseOrderStageTasks)
+      .where(
+        eq(schema.purchaseOrderStageTasks.purchaseOrderId, purchaseOrder.id),
+      );
+    await connection.db
       .delete(schema.purchaseOrderWorkflowSnapshots)
       .where(
         eq(
