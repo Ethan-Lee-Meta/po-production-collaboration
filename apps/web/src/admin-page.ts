@@ -4,6 +4,7 @@ import {
 } from "./admin-customer-row.js";
 import { mountCustomerWorkspace } from "./admin-customer-workspace.js";
 import { ApiError, api } from "./api.js";
+import { openMiniappIdentityManager } from "./miniapp-identity-admin.js";
 import { mountAuditLogAdmin } from "./audit-log-admin.js";
 import { mountBackupStatusAdmin } from "./backup-status-admin.js";
 import {
@@ -161,14 +162,15 @@ function overviewMarkup(data: AdminData, customers: Customer[]): string {
       <button type="button" data-admin-tab="customers"><small>有效客户</small><strong>${customers.filter(({ active }) => active).length}</strong><span>客户资料总览</span></button>
     </section>
     <section class="admin-module-grid">
-      <button type="button" data-admin-tab="translations"><span>01</span><div><b>中英文对照</b><small>颜色优先、款式随后，处理客户专属和公共翻译。</small></div></button>
-      <button type="button" data-admin-tab="test-pos"><span>02</span><div><b>测试 PO 管理</b><small>集中查看测试数据、关联状态并执行安全删除。</small></div></button>
-      <button type="button" data-admin-tab="special-process"><span>03</span><div><b>特殊工序授权</b><small>指定日常负责人；管理员本人始终保留决定权。</small></div></button>
-      <button type="button" data-admin-tab="profiles"><span>04</span><div><b>我方主体资料</b><small>维护出口方公司、税号、银行账户与开票资料。</small></div></button>
-      <button type="button" data-admin-tab="customers"><span>05</span><div><b>客户资料工作台</b><small>维护开票主体、收货方、通知方、贸易默认值和来源候选。</small></div></button>
-      <button type="button" data-admin-tab="accounts"><span>06</span><div><b>账号与会话</b><small>重置密码、停用账号并撤销已登录设备。</small></div></button>
-      <button type="button" data-admin-tab="audit-log"><span>07</span><div><b>统一操作日志</b><small>查询网页、小程序、Worker 与系统操作及节点更新时间。</small></div></button>
-      <button type="button" data-admin-tab="backup-status"><span>08</span><div><b>备份与恢复门禁</b><small>查看最近备份、隔离恢复凭证与生产上线阻断状态。</small></div></button>
+      <button type="button" data-open-miniapp-identities><span>01</span><div><b>微信小程序身份</b><small>按身份编号绑定人员与角色，并可指定小程序管理员。</small></div></button>
+      <button type="button" data-admin-tab="translations"><span>02</span><div><b>中英文对照</b><small>颜色优先、款式随后，处理客户专属和公共翻译。</small></div></button>
+      <button type="button" data-admin-tab="test-pos"><span>03</span><div><b>测试 PO 管理</b><small>集中查看测试数据、关联状态并执行安全删除。</small></div></button>
+      <button type="button" data-admin-tab="special-process"><span>04</span><div><b>特殊工序授权</b><small>指定日常负责人；管理员本人始终保留决定权。</small></div></button>
+      <button type="button" data-admin-tab="profiles"><span>05</span><div><b>我方主体资料</b><small>维护出口方公司、税号、银行账户与开票资料。</small></div></button>
+      <button type="button" data-admin-tab="customers"><span>06</span><div><b>客户资料工作台</b><small>维护开票主体、收货方、通知方、贸易默认值和来源候选。</small></div></button>
+      <button type="button" data-admin-tab="accounts"><span>07</span><div><b>账号与会话</b><small>重置密码、停用账号并撤销已登录设备。</small></div></button>
+      <button type="button" data-admin-tab="audit-log"><span>08</span><div><b>统一操作日志</b><small>查询网页、小程序、Worker 与系统操作及节点更新时间。</small></div></button>
+      <button type="button" data-admin-tab="backup-status"><span>09</span><div><b>备份与恢复门禁</b><small>查看最近备份、隔离恢复凭证与生产上线阻断状态。</small></div></button>
     </section>`;
 }
 
@@ -320,9 +322,10 @@ export async function renderAdminPage({
       content = '<div id="admin-backup-status"></div>';
     }
     root.innerHTML = `
-      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理翻译、测试数据、权限、主体客户资料、操作日志与恢复门禁。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
+      <header class="admin-heading"><div><p class="section-code">06 · ADMINISTRATION</p><h1>后台管理</h1><p>集中处理微信身份、翻译、测试数据、权限、主体客户资料、操作日志与恢复门禁。</p></div><span>${escapeHtml(session.user.displayName)}</span></header>
       <nav class="admin-tabs" aria-label="后台管理模块">
         ${tabButton("overview", activeTab, "管理首页")}
+        <button type="button" data-open-miniapp-identities>微信身份</button>
         ${tabButton("translations", activeTab, "中英文对照")}
         ${tabButton("test-pos", activeTab, "测试 PO")}
         ${tabButton("special-process", activeTab, "特殊工序授权")}
@@ -368,6 +371,15 @@ export async function renderAdminPage({
         render();
       });
     });
+
+    root
+      .querySelectorAll<HTMLButtonElement>("[data-open-miniapp-identities]")
+      .forEach((button) => {
+        button.addEventListener(
+          "click",
+          () => void openMiniappIdentityManager(),
+        );
+      });
 
     const auditLogRoot = root.querySelector<HTMLElement>("#admin-audit-log");
     if (auditLogRoot) {

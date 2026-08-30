@@ -24,6 +24,7 @@
     "migration:check": "node scripts/migration-policy.mjs",
     "reference-data:sync": "pnpm --filter @po-flow/api reference-data:sync",
     "business-data:import": "pnpm --filter @po-flow/api business-data:import",
+    "acceptance-data:initialize": "pnpm --filter @po-flow/api acceptance-data:initialize",
     "miniapp:release-check": "node apps/miniapp/scripts/validate-release.mjs",
     "miniapp:task-filter-check": "node apps/miniapp/scripts/validate-task-filter-options.mjs",
     "security:audit": "node scripts/security-audit.mjs --prod",
