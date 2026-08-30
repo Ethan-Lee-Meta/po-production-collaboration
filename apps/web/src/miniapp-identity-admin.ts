@@ -1,6 +1,4 @@
-export {};
-
-interface MiniappIdentity {
+export interface MiniappIdentity {
   bindingCode: string;
   boundAt: string | null;
   firstSeenAt: string;
@@ -12,12 +10,12 @@ interface MiniappIdentity {
   username: string | null;
 }
 
-interface MiniappRole {
+export interface MiniappRole {
   key: string;
   name: string;
 }
 
-interface MiniappIdentityAdminData {
+export interface MiniappIdentityAdminData {
   configured: boolean;
   identities: MiniappIdentity[];
   roles: MiniappRole[];
@@ -174,7 +172,7 @@ async function saveAssignment(
         body: JSON.stringify({ displayName, roleKeys }),
       },
     );
-    await openManager();
+    await openMiniappIdentityManager();
   } catch (error) {
     window.alert(error instanceof Error ? error.message : "保存失败。");
     button.disabled = false;
@@ -182,7 +180,7 @@ async function saveAssignment(
   }
 }
 
-async function openManager(): Promise<void> {
+export async function openMiniappIdentityManager(): Promise<void> {
   const existing = document.querySelector("#miniapp-identity-admin-overlay");
   if (existing) existing.remove();
   const loading = document.createElement("div");
@@ -217,18 +215,3 @@ async function openManager(): Promise<void> {
     loading.innerHTML = `<div class="miniapp-identity-loading miniapp-identity-error">${escapeHtml(error instanceof Error ? error.message : "读取失败。")}</div>`;
   }
 }
-
-function installEntry(): void {
-  const tabs = document.querySelector<HTMLElement>(".admin-tabs");
-  if (!tabs || tabs.querySelector("[data-miniapp-identity-admin]")) return;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.dataset.miniappIdentityAdmin = "true";
-  button.textContent = "微信小程序身份";
-  button.addEventListener("click", () => void openManager());
-  tabs.append(button);
-}
-
-const observer = new MutationObserver(installEntry);
-observer.observe(document.documentElement, { childList: true, subtree: true });
-installEntry();
