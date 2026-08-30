@@ -39,6 +39,9 @@ try {
 }
 
 if (appJson) {
+  if (appJson.window?.navigationBarTitleText !== "建意订单与进度") {
+    errors.push("正式发布包必须使用个人订单与进度标题。");
+  }
   if (!Array.isArray(appJson.pages)) {
     errors.push("app.json pages 必须是数组。");
   } else {
@@ -92,6 +95,39 @@ if (/\b(username|password|bindUsername|bindPassword)\b/.test(loginJs)) {
 const loginWxml = await text("pages/login/index.wxml");
 if (/<input\b/i.test(loginWxml)) {
   errors.push("正式登录页不能包含账号或密码输入控件。");
+}
+if (!loginWxml.includes("PERSONAL WORKSPACE")) {
+  errors.push("正式登录页必须使用个人工作台标识。");
+}
+
+const identityWxml = await text("pages/miniapp-identities/index.wxml");
+const workflowSettingsWxml = await text("pages/workflow-settings/index.wxml");
+for (const organizationMarker of [
+  "PO FLOW / INTERNAL",
+  "内部小程序",
+  "微信小程序管理员",
+  "人员姓名",
+  "营业部",
+]) {
+  if (
+    loginWxml.includes(organizationMarker) ||
+    identityWxml.includes(organizationMarker) ||
+    workflowSettingsWxml.includes(organizationMarker)
+  ) {
+    errors.push(
+      `正式发布包的用户可见文案不能包含组织化标记 ${organizationMarker}。`,
+    );
+  }
+}
+
+let sitemap;
+try {
+  sitemap = JSON.parse(await text("sitemap.json"));
+} catch {
+  errors.push("sitemap.json 不是有效 JSON。");
+}
+if (sitemap?.desc !== "个人订单与制作进度管理小程序") {
+  errors.push("正式发布包必须使用个人订单与制作进度说明。");
 }
 
 const apiJs = await text("services/api.js");

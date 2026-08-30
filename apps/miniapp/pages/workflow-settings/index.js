@@ -14,7 +14,7 @@ Page({
   onShow() {
     const user = session.getUser();
     if (!user?.roles?.includes("administrator")) {
-      wx.showToast({ title: "仅管理员可配置", icon: "none" });
+      wx.showToast({ title: "仅管理者可配置", icon: "none" });
       wx.navigateBack();
       return;
     }

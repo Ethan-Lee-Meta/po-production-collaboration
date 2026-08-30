@@ -1,6 +1,6 @@
 <view class="login-page">
   <view class="login-brand">
-    <text class="eyebrow">PO FLOW / INTERNAL</text>
+    <text class="eyebrow">PERSONAL WORKSPACE</text>
     <text class="brand-mark">建</text>
     <text class="brand-name">建意</text>
     <text class="brand-copy">只看现在能做的事</text>
@@ -10,14 +10,14 @@
     <text class="panel-index">01 / 身份识别</text>
 
     <view wx:if="{{awaitingAssignment}}" class="identity-waiting">
-      <text class="identity-title">等待管理员分配人员</text>
-      <text class="identity-copy">请把下面的身份编号发给管理员。管理员完成分配后，点击“重新检查”即可进入。</text>
+      <text class="identity-title">等待授权确认</text>
+      <text class="identity-copy">请将下方身份编号提供给授权人。确认完成后，点击“重新检查”即可进入。</text>
       <text class="identity-code">{{bindingCode}}</text>
     </view>
 
     <view wx:else class="identity-checking">
       <text class="identity-title">正在识别微信身份</text>
-      <text class="identity-copy">无需输入账号密码。系统会根据管理员预先分配的人员和角色读取你的待办。</text>
+      <text class="identity-copy">无需输入账号密码。系统会根据已确认的身份和权限读取你的待办。</text>
     </view>
 
     <text wx:if="{{error}}" class="error-line">{{error}}</text>
@@ -27,6 +27,6 @@
       disabled="{{submitting}}"
       bindtap="authenticate"
     >{{awaitingAssignment ? "重新检查" : "重新识别"}}</button>
-    <text class="login-note">身份仅由管理员分配；未分配的微信账号不能查看或更新任何生产数据。</text>
+    <text class="login-note">身份需经授权确认；未授权的微信账号不能查看或更新订单与任务数据。</text>
   </view>
 </view>

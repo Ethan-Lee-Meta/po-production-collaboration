@@ -19,6 +19,22 @@ function mayManage(user) {
   );
 }
 
+const roleDisplayNames = {
+  miniapp_administrator: "授权管理",
+  sales: "订单记录",
+  yarn_warehouse: "材料记录",
+  front_finishing: "制作前段",
+  back_finishing: "制作后段",
+  accessories: "配件记录",
+  shipping: "交付记录",
+  production: "制作记录",
+  viewer: "只读",
+};
+
+function displayRoleName(role) {
+  return roleDisplayNames[role.key] || role.name || role.key;
+}
+
 Page({
   data: {
     configured: true,
@@ -37,7 +53,7 @@ Page({
     if (!mayManage(user)) {
       wx.showModal({
         title: "无权访问",
-        content: "当前微信账号没有身份分配权限。",
+        content: "当前微信账号没有身份授权管理权限。",
         showCancel: false,
         complete: () => wx.navigateBack(),
       });
@@ -67,6 +83,7 @@ Page({
         roleKeysDraft: identity.roleKeys || [],
         roleOptions: roles.map((role) => ({
           ...role,
+          name: displayRoleName(role),
           checked: (identity.roleKeys || []).includes(role.key),
         })),
       }));
@@ -123,7 +140,7 @@ Page({
     const displayName = unassign ? null : identity.displayNameDraft.trim();
     const roleKeys = unassign ? [] : identity.roleKeysDraft;
     if (!unassign && (!displayName || roleKeys.length === 0)) {
-      wx.showToast({ title: "请填写姓名并至少选择一个角色", icon: "none" });
+      wx.showToast({ title: "请填写称呼并至少选择一项权限", icon: "none" });
       return;
     }
     this.setData({ savingId: identityId });
@@ -132,7 +149,7 @@ Page({
         `/admin/miniapp-identities/${encodeURIComponent(identityId)}/assignment`,
         { displayName, roleKeys },
       );
-      wx.showToast({ title: unassign ? "已取消分配" : "身份已保存" });
+      wx.showToast({ title: unassign ? "已取消授权" : "授权已保存" });
       await this.load();
     } catch (error) {
       wx.showToast({
@@ -152,8 +169,8 @@ Page({
   unassign(event) {
     const identityId = event.currentTarget.dataset.id;
     wx.showModal({
-      title: "取消身份",
-      content: "确定取消该微信用户的全部身份吗？其现有登录会立即失效。",
+      title: "取消授权",
+      content: "确定取消该微信用户的全部权限吗？其现有登录会立即失效。",
       success: (result) => {
         if (result.confirm) void this.submit(identityId, true);
       },
@@ -161,4 +178,4 @@ Page({
   },
 });
 
-module.exports = { formatTime, mayManage };
+module.exports = { displayRoleName, formatTime, mayManage };

@@ -1,4 +1,4 @@
 {
-  "desc": "PO 生产协同内部小程序",
+  "desc": "个人订单与制作进度管理小程序",
   "rules": [{ "action": "disallow", "page": "*" }]
 }
