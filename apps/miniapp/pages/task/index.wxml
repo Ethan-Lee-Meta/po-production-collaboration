@@ -294,7 +294,7 @@
       <view class="audit-timeline-head">
         <view>
           <text>操作与节点时间线</text>
-          <text>同一张 PO 的更新人员与具体时间</text>
+          <text>同一张 PO 的更新记录与具体时间</text>
         </view>
         <text>{{timeline.length}} 条</text>
       </view>

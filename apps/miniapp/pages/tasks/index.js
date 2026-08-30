@@ -14,15 +14,15 @@ const buckets = [
 ];
 
 const roleLabels = {
-  administrator: "管理员",
-  miniapp_administrator: "微信小程序管理员",
-  sales: "营业",
-  yarn_warehouse: "毛仓",
-  front_finishing: "前整",
-  back_finishing: "后整",
-  accessories: "辅料",
-  shipping: "船务",
-  production: "生产",
+  administrator: "管理者",
+  miniapp_administrator: "授权管理",
+  sales: "订单记录",
+  yarn_warehouse: "材料记录",
+  front_finishing: "制作前段",
+  back_finishing: "制作后段",
+  accessories: "配件记录",
+  shipping: "交付记录",
+  production: "制作记录",
   viewer: "只读",
 };
 

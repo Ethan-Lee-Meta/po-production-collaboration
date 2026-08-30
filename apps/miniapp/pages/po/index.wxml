@@ -19,7 +19,7 @@
 
     <view wx:if="{{noWorkflow}}" class="no-workflow">
       <text>尚未激活生产流程</text>
-      <text>由管理员在网页版确认 PO 后激活 V3 流程。</text>
+      <text>由管理者在网页版确认 PO 后启动进度流程。</text>
     </view>
     <block wx:else>
       <view class="progress-count">
@@ -90,7 +90,7 @@
       <view class="audit-timeline-head">
         <view>
           <text>操作与节点时间线</text>
-          <text>同一张 PO 的更新人员与具体时间</text>
+          <text>同一张 PO 的更新记录与具体时间</text>
         </view>
         <text>{{timeline.length}} 条</text>
       </view>

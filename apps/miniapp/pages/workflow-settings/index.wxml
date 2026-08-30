@@ -1,7 +1,7 @@
 <view class="safe-page workflow-settings-page">
   <text class="eyebrow">WORKFLOW CONTROL</text>
   <text class="settings-title">特殊工序授权</text>
-  <text class="settings-copy">管理员始终可以决定特殊工序；下方仅指定一位默认授权人。当前默认由营业部刘良负责。</text>
+  <text class="settings-copy">管理者可以决定特殊工序；下方仅指定一位默认授权人。</text>
   <view wx:if="{{loading}}" class="empty">正在读取授权配置...</view>
   <block wx:else>
     <view class="current-delegate"><text>当前授权人</text><text>{{delegate ? delegate.displayName + ' · ' + delegate.username : '未分配'}}</text></view>
