@@ -62,7 +62,6 @@ export const wechatMiniappInvitations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     claimedByIdentityId: uuid("claimed_by_identity_id").references(
       () => wechatMiniappIdentities.id,
       { onDelete: "set null" },
@@ -78,6 +77,5 @@ export const wechatMiniappInvitations = pgTable(
       table.appId,
       table.createdAt,
     ),
-    index("wechat_miniapp_invitations_expiry_index").on(table.expiresAt),
   ],
 );

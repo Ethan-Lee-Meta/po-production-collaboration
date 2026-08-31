@@ -130,6 +130,9 @@ function downloadProtectedFile(contentUrl) {
 }
 
 module.exports = {
+  delete(path) {
+    return request(path, { method: "DELETE" });
+  },
   downloadProtectedFile,
   get(path) {
     return request(path);

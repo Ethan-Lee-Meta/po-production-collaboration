@@ -5838,12 +5838,6 @@
           "notNull": true,
           "default": "now()"
         },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
         "claimed_by_identity_id": {
           "name": "claimed_by_identity_id",
           "type": "uuid",
@@ -5890,21 +5884,6 @@
             },
             {
               "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "wechat_miniapp_invitations_expiry_index": {
-          "name": "wechat_miniapp_invitations_expiry_index",
-          "columns": [
-            {
-              "expression": "expires_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

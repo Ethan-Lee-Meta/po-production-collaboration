@@ -1,8 +1,8 @@
 import {
   createDatabase,
+  type DatabaseConnection,
   migrateDatabase,
   schema,
-  type DatabaseConnection,
 } from "@po-flow/database";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -336,6 +336,34 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
       ]),
     );
 
+    const managerInvitation = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/miniapp-identities/invitations",
+      headers: {
+        authorization: `Bearer ${managerToken}`,
+        "x-client-kind": "miniapp",
+      },
+      payload: {
+        displayName: "小程序邀请用户",
+        roleKeys: ["viewer"],
+      },
+    });
+    expect(managerInvitation.statusCode).toBe(200);
+    expect(managerInvitation.json().invitation).not.toHaveProperty("expiresAt");
+
+    const managerRevokedInvitation = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/admin/miniapp-identities/invitations/${managerInvitation.json().invitation.id}`,
+      headers: {
+        authorization: `Bearer ${managerToken}`,
+        "x-client-kind": "miniapp",
+      },
+    });
+    expect(managerRevokedInvitation.statusCode).toBe(200);
+    expect(managerRevokedInvitation.json().revokedAt).toEqual(
+      expect.any(String),
+    );
+
     const forbiddenEscalation = await app.inject({
       method: "PUT",
       url: `/api/v1/admin/miniapp-identities/${workerIdentity.id}/assignment`,
@@ -436,11 +464,11 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
       },
       payload: {
         displayName: "受邀前整",
-        expiresInDays: 7,
         roleKeys: ["front_finishing"],
       },
     });
     expect(created.statusCode).toBe(200);
+    expect(created.json().invitation).not.toHaveProperty("expiresAt");
     expect(created.json()).toMatchObject({
       invitation: {
         claimedAt: null,
@@ -493,7 +521,6 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
       },
       payload: {
         displayName: "撤销邀请",
-        expiresInDays: 1,
         roleKeys: ["viewer"],
       },
     });

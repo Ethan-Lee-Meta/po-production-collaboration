@@ -18,6 +18,7 @@ describe("WeChat miniapp invitation artifacts", () => {
         if (url.includes("/wxa/generate_urllink")) {
           expect(JSON.parse(String(init?.body))).toMatchObject({
             env_version: "trial",
+            is_expire: false,
             path: "pages/login/index",
             query: `invite=${token}`,
           });

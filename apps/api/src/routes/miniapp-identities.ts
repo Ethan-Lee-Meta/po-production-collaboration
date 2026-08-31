@@ -8,12 +8,12 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import type { AuthGuards } from "../auth/guards.js";
+import { hashPassword } from "../auth/password.js";
 import type { WechatMiniappInvitationArtifactProvider } from "../auth/wechat-miniapp-invitation-artifacts.js";
 import {
   createMiniappInvitationToken,
   hashMiniappInvitationToken,
 } from "../auth/wechat-miniapp-invitation-token.js";
-import { hashPassword } from "../auth/password.js";
 import { ApplicationError } from "../plugins/error-handler.js";
 
 interface MiniappIdentityRoutesOptions {
@@ -35,7 +35,6 @@ const idParamsSchema = {
 const bindingSchema = z.object({ userId: z.uuid().nullable() });
 const invitationSchema = z.object({
   displayName: z.string().trim().min(1).max(120),
-  expiresInDays: z.number().int().min(1).max(30).default(7),
   roleKeys: z.array(roleKeySchema).min(1).max(10),
 });
 const assignmentSchema = z
@@ -117,7 +116,7 @@ export async function miniappIdentityRoutes(
       if (!parsed.success || parsed.data.roleKeys.includes("administrator")) {
         throw new ApplicationError({
           code: "VALIDATION_ERROR",
-          message: "邀请人员、有效期或角色无效。",
+          message: "邀请人员或角色无效。",
           statusCode: 400,
         });
       }
@@ -130,14 +129,10 @@ export async function miniappIdentityRoutes(
         });
       }
       const token = createMiniappInvitationToken();
-      const expiresAt = new Date(
-        Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1_000,
-      );
       const invitation = await options.invitationRepository.create({
         actorId,
         appId: options.appId,
         displayName: parsed.data.displayName,
-        expiresAt,
         requestId: request.id,
         roleKeys: parsed.data.roleKeys,
         sourceClient: sourceClient(request),

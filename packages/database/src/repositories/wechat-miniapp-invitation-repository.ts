@@ -1,5 +1,5 @@
 import type { RoleKey } from "@po-flow/contracts";
-import { and, desc, eq, gt, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
@@ -14,7 +14,6 @@ export interface WechatMiniappInvitationRecord {
   claimedByIdentityId: string | null;
   createdAt: Date;
   displayName: string;
-  expiresAt: Date;
   id: string;
   revokedAt: Date | null;
   roleKeys: RoleKey[];
@@ -33,7 +32,6 @@ export class WechatMiniappInvitationRepository {
     actorId: string;
     appId: string;
     displayName: string;
-    expiresAt: Date;
     requestId: string;
     roleKeys: RoleKey[];
     sourceClient: string;
@@ -62,7 +60,6 @@ export class WechatMiniappInvitationRepository {
           createdAt: now,
           createdBy: input.actorId,
           displayName: input.displayName,
-          expiresAt: input.expiresAt,
           roleKeys: requestedRoleKeys,
           tokenHash: input.tokenHash,
         })
@@ -71,7 +68,6 @@ export class WechatMiniappInvitationRepository {
           claimedByIdentityId: wechatMiniappInvitations.claimedByIdentityId,
           createdAt: wechatMiniappInvitations.createdAt,
           displayName: wechatMiniappInvitations.displayName,
-          expiresAt: wechatMiniappInvitations.expiresAt,
           id: wechatMiniappInvitations.id,
           revokedAt: wechatMiniappInvitations.revokedAt,
           roleKeys: wechatMiniappInvitations.roleKeys,
@@ -85,7 +81,6 @@ export class WechatMiniappInvitationRepository {
         entityType: "wechat_miniapp_invitation",
         newValue: {
           displayName: created.displayName,
-          expiresAt: created.expiresAt.toISOString(),
           roleKeys: requestedRoleKeys,
         },
         requestId: input.requestId,
@@ -102,7 +97,6 @@ export class WechatMiniappInvitationRepository {
         claimedByIdentityId: wechatMiniappInvitations.claimedByIdentityId,
         createdAt: wechatMiniappInvitations.createdAt,
         displayName: wechatMiniappInvitations.displayName,
-        expiresAt: wechatMiniappInvitations.expiresAt,
         id: wechatMiniappInvitations.id,
         revokedAt: wechatMiniappInvitations.revokedAt,
         roleKeys: wechatMiniappInvitations.roleKeys,
@@ -143,7 +137,6 @@ export class WechatMiniappInvitationRepository {
           claimedByIdentityId: wechatMiniappInvitations.claimedByIdentityId,
           createdAt: wechatMiniappInvitations.createdAt,
           displayName: wechatMiniappInvitations.displayName,
-          expiresAt: wechatMiniappInvitations.expiresAt,
           id: wechatMiniappInvitations.id,
           revokedAt: wechatMiniappInvitations.revokedAt,
           roleKeys: wechatMiniappInvitations.roleKeys,
@@ -201,7 +194,6 @@ export class WechatMiniappInvitationRepository {
             eq(wechatMiniappInvitations.tokenHash, input.tokenHash),
             isNull(wechatMiniappInvitations.claimedAt),
             isNull(wechatMiniappInvitations.revokedAt),
-            gt(wechatMiniappInvitations.expiresAt, now),
           ),
         )
         .returning({
