@@ -63,11 +63,24 @@ docker run --rm --network "container:$rehearsal_container" --read-only --user 0:
   --volume "$backup_directory:/backup:ro" \
   --volume "$storage_rehearsal_root/storage:/restore/storage:ro" \
   "$APP_IMAGE" node dist/cli/verify-restored-backup.js \
-  --manifest /backup/manifest.json --storage-root /restore/storage
+  --manifest /backup/manifest.json --storage-root /restore/storage \
+  --schema-mode backup
 
 runtime_rows=$(docker exec "$rehearsal_container" psql -U po_flow -d po_flow -Atc \
   'select (select count(*) from sessions) + (select count(*) from login_throttle_buckets) + (select count(*) from jobs) + (select count(*) from worker_heartbeats) + (select count(*) from idempotency_records);')
 [[ "$runtime_rows" == "0" ]] || po_fail "restored backup retained excluded runtime state"
+docker run --rm --network "container:$rehearsal_container" --read-only \
+  --security-opt no-new-privileges=true --cap-drop ALL \
+  --env DATABASE_URL="$database_url" "$APP_IMAGE" \
+  node node_modules/@po-flow/database/dist/migrate.js
+docker run --rm --network "container:$rehearsal_container" --read-only --user 0:0 \
+  --security-opt no-new-privileges=true --cap-drop ALL \
+  --env DATABASE_URL="$database_url" \
+  --volume "$backup_directory:/backup:ro" \
+  --volume "$storage_rehearsal_root/storage:/restore/storage:ro" \
+  "$APP_IMAGE" node dist/cli/verify-restored-backup.js \
+  --manifest /backup/manifest.json --storage-root /restore/storage \
+  --schema-mode upgraded
 docker run --rm --network "container:$rehearsal_container" --read-only \
   --security-opt no-new-privileges=true --cap-drop ALL \
   --env DATABASE_URL="$database_url" "$APP_IMAGE" \
