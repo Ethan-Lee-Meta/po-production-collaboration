@@ -2,7 +2,42 @@
 .page-title { display: block; margin-top: 18rpx; color: #173a40; font-size: 44rpx; }
 .page-copy { display: block; margin-top: 18rpx; color: #677572; font-size: 24rpx; line-height: 1.7; }
 .warning, .state-card { margin-top: 30rpx; padding: 28rpx; border: 2rpx solid #d7c7a4; background: #fff8e8; color: #805118; font-size: 24rpx; line-height: 1.6; }
-.identity-list { display: flex; flex-direction: column; gap: 28rpx; margin-top: 32rpx; }
+.section-card { margin-top: 30rpx; padding: 30rpx; border: 2rpx solid #d8d3c6; background: #fffdf8; }
+.section-index { display: block; color: #b77718; font-size: 20rpx; font-weight: 700; letter-spacing: 2rpx; }
+.section-title { display: block; margin-top: 10rpx; color: #173a40; font-size: 32rpx; font-weight: 700; }
+.section-copy { display: block; margin-top: 12rpx; color: #677572; font-size: 22rpx; line-height: 1.65; }
+.section-heading, .result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18rpx; }
+.field-label { display: block; margin-top: 28rpx; color: #536360; font-size: 22rpx; }
+.name-input { box-sizing: border-box; width: 100%; height: 76rpx; margin-top: 12rpx; padding: 0 20rpx; border: 2rpx solid #cfc8b8; background: white; font-size: 26rpx; }
+.role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; margin-top: 14rpx; }
+.role-option { display: flex; align-items: center; min-height: 64rpx; padding: 0 14rpx; border: 2rpx solid #e0dacd; background: white; font-size: 22rpx; }
+.role-option checkbox { transform: scale(0.8); }
+.create-invitation { margin-top: 30rpx; color: white; background: #173a40; font-size: 25rpx; }
+.invitation-result { border-color: #b77718; }
+.long-lived { flex: none; padding: 8rpx 12rpx; color: #805118; background: #f3dfb8; font-size: 20rpx; }
+.result-role { display: block; margin-top: 14rpx; color: #52625f; font-size: 23rpx; }
+.single-display { display: block; margin-top: 18rpx; padding: 16rpx; color: #805118; background: #fff4dd; font-size: 21rpx; line-height: 1.55; }
+.invitation-code { display: block; width: 420rpx; max-width: 100%; margin: 26rpx auto 0; }
+.code-unavailable { margin-top: 24rpx; padding: 28rpx; color: #677572; border: 2rpx dashed #b9b19f; text-align: center; font-size: 22rpx; }
+.invitation-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; margin-top: 24rpx; }
+.invitation-actions button { width: 100%; font-size: 23rpx; }
+.primary-action { color: white; background: #173a40; }
+.secondary-action { color: #173a40; border: 2rpx solid #173a40; background: white; }
+.artifact-warning { display: block; margin-top: 18rpx; color: #9b3b31; font-size: 21rpx; line-height: 1.55; }
+.history-count { flex: none; color: #89918f; font-size: 22rpx; }
+.empty-line { margin-top: 22rpx; color: #89918f; font-size: 23rpx; }
+.invitation-list { margin-top: 18rpx; }
+.invitation-row { display: flex; align-items: center; justify-content: space-between; gap: 18rpx; padding: 22rpx 0; border-top: 2rpx solid #e6e0d3; }
+.invitation-main { min-width: 0; }
+.invitation-main > view { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
+.invitation-name { color: #173a40; font-size: 26rpx; font-weight: 700; }
+.invitation-status { padding: 5rpx 10rpx; color: #677572; background: #ece9e0; font-size: 19rpx; }
+.invitation-status.active { color: #805118; background: #f3dfb8; }
+.invitation-role, .invitation-created { display: block; margin-top: 8rpx; color: #677572; font-size: 21rpx; }
+.invitation-created { color: #89918f; }
+.revoke { flex: none; margin: 0; color: #9b3b31; border: 2rpx solid #b96b62; background: transparent; font-size: 21rpx; }
+.identity-section-heading { margin-top: 42rpx; padding: 0 4rpx; }
+.identity-list { display: flex; flex-direction: column; gap: 28rpx; margin-top: 22rpx; }
 .identity-card { padding: 30rpx; border: 2rpx solid #d8d3c6; background: #fffdf8; }
 .identity-head { display: flex; justify-content: space-between; gap: 20rpx; }
 .identity-head > view { display: flex; align-items: center; gap: 16rpx; }
@@ -10,11 +45,6 @@
 .identity-state { padding: 6rpx 12rpx; color: #805118; background: #f3dfb8; font-size: 20rpx; }
 .identity-current { color: #677572; font-size: 23rpx; }
 .identity-time { display: flex; flex-wrap: wrap; gap: 20rpx; margin-top: 14rpx; color: #89918f; font-size: 20rpx; }
-.field-label { display: block; margin-top: 28rpx; color: #536360; font-size: 22rpx; }
-.name-input { height: 76rpx; margin-top: 12rpx; padding: 0 20rpx; border: 2rpx solid #cfc8b8; background: white; font-size: 26rpx; }
-.role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14rpx; margin-top: 14rpx; }
-.role-option { display: flex; align-items: center; min-height: 64rpx; padding: 0 14rpx; border: 2rpx solid #e0dacd; background: white; font-size: 22rpx; }
-.role-option checkbox { transform: scale(0.8); }
 .actions { display: flex; gap: 18rpx; margin-top: 30rpx; }
 .actions button { flex: 1; font-size: 24rpx; }
 .save { color: white; background: #173a40; }

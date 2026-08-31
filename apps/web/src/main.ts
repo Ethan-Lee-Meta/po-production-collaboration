@@ -54,6 +54,9 @@ import type {
 const appRootElement = document.querySelector<HTMLDivElement>("#app");
 if (!appRootElement) throw new Error("Application root is missing");
 const appRoot: HTMLDivElement = appRootElement;
+const publicInvitationToken =
+  window.location.pathname.match(/^\/invite\/([A-Za-z0-9_-]{24})\/?$/)?.[1] ??
+  null;
 
 const state: {
   session: AuthSession | null;
@@ -134,6 +137,33 @@ function icon(name: RouteKey): string {
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
 }
 
+function renderPublicInvitation(): void {
+  if (!publicInvitationToken) return;
+  document.title = "微信邀请 · 建意";
+  const currentLink = window.location.href;
+  appRoot.innerHTML = `
+    <main class="public-invitation-screen">
+      <section>
+        <p class="section-code">WECHAT INVITATION</p>
+        <h1>微信身份邀请</h1>
+        <p>这是一条一次性邀请。请打开“建意”小程序，在身份识别页面选择“使用邀请”，粘贴下方链接后确认。</p>
+        <label><span>邀请链接</span><input readonly value="${escapeHtml(currentLink)}" /></label>
+        <button class="button button-primary" type="button" data-copy-public-invitation>复制邀请链接</button>
+        <small>邀请领取后立即失效；请勿转发给无关人员。</small>
+      </section>
+    </main>`;
+  const copyButton = appRoot.querySelector<HTMLButtonElement>(
+    "[data-copy-public-invitation]",
+  );
+  copyButton?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(currentLink);
+      copyButton.textContent = "已复制";
+    } catch {
+      copyButton.textContent = "请长按上方链接复制";
+    }
+  });
+}
 function renderLogin(message = "", showRetry = false): void {
   document.title = "登录 · 建意";
   appRoot.innerHTML = `
@@ -2565,9 +2595,13 @@ async function start(): Promise<void> {
   else renderLogin(errorMessage(restored.error), true);
 }
 
-bootstrapApplication({
-  onEscape: closeModal,
-  onHashChange: renderRoute,
-  start,
-  window,
-});
+if (publicInvitationToken) {
+  renderPublicInvitation();
+} else {
+  bootstrapApplication({
+    onEscape: closeModal,
+    onHashChange: renderRoute,
+    start,
+    window,
+  });
+}

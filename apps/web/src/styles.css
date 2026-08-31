@@ -3407,3 +3407,51 @@ svg {
 .task-access.read-only {
   color: var(--muted);
 }
+
+.public-invitation-screen {
+  display: grid;
+  min-height: 100vh;
+  padding: 32px;
+  place-items: center;
+  color: #f3f0e7;
+  background: #173a40;
+}
+
+.public-invitation-screen > section {
+  box-sizing: border-box;
+  width: min(620px, 100%);
+  padding: clamp(28px, 6vw, 56px);
+  color: #18292c;
+  background: #fffdf8;
+  box-shadow: 0 24px 80px rgba(5, 23, 26, 0.32);
+}
+
+.public-invitation-screen h1 {
+  margin: 12px 0 18px;
+  font-size: clamp(36px, 7vw, 64px);
+}
+
+.public-invitation-screen p {
+  color: #667270;
+  line-height: 1.8;
+}
+
+.public-invitation-screen label {
+  display: grid;
+  gap: 8px;
+  margin: 28px 0 14px;
+}
+
+.public-invitation-screen input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #b9b19f;
+  background: #f8f5ed;
+}
+
+.public-invitation-screen small {
+  display: block;
+  margin-top: 18px;
+  color: #75807d;
+}

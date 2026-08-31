@@ -9,10 +9,16 @@
   <view class="login-panel">
     <text class="panel-index">01 / 身份识别</text>
 
+    <view wx:if="{{invitationToken}}" class="invitation-ready">
+      <text class="invitation-label">已读取邀请</text>
+      <text>正在使用一次性邀请确认微信身份和权限。</text>
+    </view>
+
     <view wx:if="{{awaitingAssignment}}" class="identity-waiting">
       <text class="identity-title">等待授权确认</text>
-      <text class="identity-copy">请将下方身份编号提供给授权人。确认完成后，点击“重新检查”即可进入。</text>
-      <text class="identity-code">{{bindingCode}}</text>
+      <text wx:if="{{bindingCode}}" class="identity-copy">请将下方身份编号提供给授权人。确认完成后，点击“重新检查”即可进入。</text>
+      <text wx:else class="identity-copy">请扫描有效的邀请二维码，或粘贴授权人发送的邀请链接。</text>
+      <text wx:if="{{bindingCode}}" class="identity-code">{{bindingCode}}</text>
     </view>
 
     <view wx:else class="identity-checking">
@@ -21,6 +27,26 @@
     </view>
 
     <text wx:if="{{error}}" class="error-line">{{error}}</text>
+    <view wx:if="{{awaitingAssignment && !invitationToken}}" class="invitation-actions">
+      <button
+        class="scan-invitation"
+        disabled="{{submitting}}"
+        bindtap="scanInvitation"
+      >扫描邀请二维码</button>
+      <text class="invitation-or">或粘贴授权人发送的邀请链接</text>
+      <input
+        class="invitation-input"
+        value="{{invitationDraft}}"
+        placeholder="邀请链接或 24 位邀请码"
+        maxlength="300"
+        bindinput="onInvitationInput"
+      />
+      <button
+        class="apply-invitation"
+        disabled="{{submitting}}"
+        bindtap="applyInvitation"
+      >使用邀请</button>
+    </view>
     <button
       class="login-submit"
       loading="{{submitting}}"

@@ -29,5 +29,10 @@
       { "pagePath": "pages/profile/index", "text": "我的" }
     ]
   },
+  "permission": {
+    "scope.writePhotosAlbum": {
+      "desc": "用于保存您生成的邀请二维码"
+    }
+  },
   "sitemapLocation": "sitemap.json"
 }

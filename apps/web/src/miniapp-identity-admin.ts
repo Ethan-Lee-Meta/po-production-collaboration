@@ -15,9 +15,30 @@ export interface MiniappRole {
   name: string;
 }
 
+export interface MiniappInvitation {
+  claimedAt: string | null;
+  claimedByIdentityId: string | null;
+  createdAt: string;
+  displayName: string;
+  id: string;
+  revokedAt: string | null;
+  roleKeys: string[];
+}
+
+interface MiniappInvitationCreation {
+  fallbackUrl: string;
+  invitation: MiniappInvitation;
+  invitationToken: string;
+  miniappPath: string;
+  miniProgramCodeDataUrl: string | null;
+  urlLink: string | null;
+  warnings: string[];
+}
+
 export interface MiniappIdentityAdminData {
   configured: boolean;
   identities: MiniappIdentity[];
+  invitations: MiniappInvitation[];
   roles: MiniappRole[];
 }
 
@@ -104,6 +125,62 @@ function identityRows(data: MiniappIdentityAdminData): string {
     .join("");
 }
 
+function invitationStatus(invitation: MiniappInvitation): {
+  active: boolean;
+  label: string;
+} {
+  if (invitation.claimedAt) return { active: false, label: "已领取" };
+  if (invitation.revokedAt) return { active: false, label: "已撤销" };
+  return { active: true, label: "待使用" };
+}
+
+function invitationRows(data: MiniappIdentityAdminData): string {
+  if (data.invitations.length === 0) {
+    return '<div class="miniapp-invitation-empty">尚未生成邀请。</div>';
+  }
+  return data.invitations
+    .map((invitation) => {
+      const status = invitationStatus(invitation);
+      return `<article class="miniapp-invitation-row">
+        <div><b>${escapeHtml(invitation.displayName)}</b><small>${escapeHtml(invitation.roleKeys.join(" / "))}</small></div>
+        <div><span class="miniapp-invitation-status ${status.active ? "active" : ""}">${status.label}</span><small>创建于 ${escapeHtml(formatTime(invitation.createdAt))} · 领取前长期有效</small></div>
+        <button type="button" class="button button-quiet" data-miniapp-invitation-revoke="${escapeHtml(invitation.id)}" ${status.active ? "" : "disabled"}>撤销</button>
+      </article>`;
+    })
+    .join("");
+}
+
+function invitationRoleOptions(roles: MiniappRole[]): string {
+  return roles
+    .map(
+      (role) =>
+        `<label class="miniapp-identity-role"><input type="checkbox" name="roleKeys" value="${escapeHtml(role.key)}" /><span>${escapeHtml(role.name)}</span></label>`,
+    )
+    .join("");
+}
+
+function invitationResult(result: MiniappInvitationCreation): string {
+  const primaryLink = result.urlLink ?? result.fallbackUrl;
+  return `<section class="miniapp-invitation-result">
+    <header><div><p class="section-code">INVITATION READY</p><h3>${escapeHtml(result.invitation.displayName)}的邀请已生成</h3></div><span>一次性 · 领取前长期有效</span></header>
+    <div class="miniapp-invitation-materials">
+      ${result.miniProgramCodeDataUrl ? `<figure><img src="${escapeHtml(result.miniProgramCodeDataUrl)}" alt="微信小程序邀请二维码" /><figcaption>使用微信扫一扫</figcaption></figure>` : '<div class="miniapp-invitation-no-code">微信暂未返回小程序码，可先复制邀请链接。</div>'}
+      <div class="miniapp-invitation-links">
+        <label><span>邀请链接</span><input readonly value="${escapeHtml(primaryLink)}" /></label>
+        <button type="button" class="button button-primary" data-copy-invitation="${escapeHtml(primaryLink)}">复制邀请链接</button>
+        <label><span>备用链接</span><input readonly value="${escapeHtml(result.fallbackUrl)}" /></label>
+        <button type="button" class="button button-secondary" data-copy-invitation="${escapeHtml(result.fallbackUrl)}">复制备用链接</button>
+        <details><summary>开发工具调试路径</summary><code>${escapeHtml(result.miniappPath)}</code></details>
+      </div>
+    </div>
+    ${result.warnings.length ? `<p class="miniapp-invitation-warning">${escapeHtml(result.warnings.join("；"))}</p>` : ""}
+  </section>`;
+}
+
+async function copyInvitation(value: string): Promise<void> {
+  await navigator.clipboard.writeText(value);
+}
+
 function renderOverlay(data: MiniappIdentityAdminData): HTMLElement {
   document.querySelector("#miniapp-identity-admin-overlay")?.remove();
   const overlay = document.createElement("div");
@@ -114,6 +191,16 @@ function renderOverlay(data: MiniappIdentityAdminData): HTMLElement {
     <section class="miniapp-identity-panel">
       <header><div><p class="section-code">WECHAT MINIAPP IDENTITY</p><h2>微信小程序身份分配</h2><p>员工首次打开小程序后，网页管理员可直接填写姓名并指定角色；被指定为“微信小程序管理员”的人员也可在小程序内继续分配。</p></div><button type="button" class="miniapp-identity-close" data-miniapp-identity-close>×</button></header>
       ${data.configured ? "" : '<div class="miniapp-identity-warning"><b>尚未配置正式微信认证</b><span>API 服务器需要设置 WECHAT_MINIAPP_APP_ID 与 WECHAT_MINIAPP_APP_SECRET。AppSecret 不会进入网页或小程序。</span></div>'}
+      <section class="miniapp-invitation-create">
+        <div><p class="section-code">INVITE · 邀请</p><h3>先分配角色，再发送邀请</h3><p>邀请领取前长期有效；领取一次或撤销后立即失效。</p></div>
+        <form id="miniapp-invitation-form" class="miniapp-invitation-form">
+          <label><span>称呼</span><input name="displayName" maxlength="120" required placeholder="例如：前整李师傅" /></label>
+          <fieldset><legend>权限（可多选）</legend><div class="miniapp-identity-roles">${invitationRoleOptions(data.roles)}</div></fieldset>
+          <button type="submit" class="button button-primary" ${data.configured ? "" : "disabled"}>生成邀请链接和二维码</button>
+        </form>
+        <div id="miniapp-invitation-result"></div>
+      </section>
+      <section class="miniapp-invitation-history"><header><h3>最近邀请</h3><small>只显示最近 100 条</small></header>${invitationRows(data)}</section>
       <div class="miniapp-identity-table-wrap"><table><thead><tr><th>身份编号</th><th>当前身份</th><th>首次出现</th><th>最近出现</th><th>人员姓名</th><th>角色（可多选）</th><th>操作</th></tr></thead><tbody>${identityRows(data)}</tbody></table></div>
       <p class="miniapp-identity-note">身份变更会立即撤销该微信用户原有会话，重新打开小程序后按最新角色登录。系统自动维护内部账号，不需要另设密码。</p>
     </section>`;
@@ -194,6 +281,94 @@ export async function openMiniappIdentityManager(): Promise<void> {
       "/admin/miniapp-identities",
     );
     const overlay = renderOverlay(data);
+    overlay
+      .querySelector<HTMLFormElement>("#miniapp-invitation-form")
+      ?.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget as HTMLFormElement;
+        const button = form.querySelector<HTMLButtonElement>(
+          "button[type=submit]",
+        );
+        const values = new FormData(form);
+        const displayName = String(values.get("displayName") ?? "").trim();
+        const roleKeys = values.getAll("roleKeys").map(String);
+        if (!displayName || roleKeys.length === 0) {
+          window.alert("请填写称呼，并至少选择一个角色。");
+          return;
+        }
+        if (button) {
+          button.disabled = true;
+          button.textContent = "正在生成...";
+        }
+        try {
+          const result = await request<MiniappInvitationCreation>(
+            "/admin/miniapp-identities/invitations",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                displayName,
+                roleKeys,
+              }),
+            },
+          );
+          const resultRoot = overlay.querySelector<HTMLElement>(
+            "#miniapp-invitation-result",
+          );
+          if (resultRoot) {
+            resultRoot.innerHTML = invitationResult(result);
+            resultRoot
+              .querySelectorAll<HTMLButtonElement>("[data-copy-invitation]")
+              .forEach((copyButton) => {
+                copyButton.addEventListener("click", async () => {
+                  const value = copyButton.dataset.copyInvitation;
+                  if (!value) return;
+                  try {
+                    await copyInvitation(value);
+                    copyButton.textContent = "已复制";
+                  } catch {
+                    window.alert("复制失败，请手动选择链接复制。");
+                  }
+                });
+              });
+          }
+          form.reset();
+        } catch (error) {
+          window.alert(
+            error instanceof Error ? error.message : "邀请生成失败。",
+          );
+        } finally {
+          if (button) {
+            button.disabled = false;
+            button.textContent = "生成邀请链接和二维码";
+          }
+        }
+      });
+    overlay
+      .querySelectorAll<HTMLButtonElement>("[data-miniapp-invitation-revoke]")
+      .forEach((button) => {
+        button.addEventListener("click", async () => {
+          const invitationId = button.dataset.miniappInvitationRevoke;
+          if (
+            !invitationId ||
+            !window.confirm("确定撤销这个尚未使用的邀请吗？")
+          ) {
+            return;
+          }
+          button.disabled = true;
+          try {
+            await request(
+              `/admin/miniapp-identities/invitations/${encodeURIComponent(invitationId)}`,
+              { method: "DELETE" },
+            );
+            await openMiniappIdentityManager();
+          } catch (error) {
+            window.alert(
+              error instanceof Error ? error.message : "邀请撤销失败。",
+            );
+            button.disabled = false;
+          }
+        });
+      });
     overlay
       .querySelectorAll<HTMLButtonElement>("[data-miniapp-identity-save]")
       .forEach((button) => {

@@ -5,6 +5,8 @@ const originalPage = global.Page;
 global.Page = () => {};
 const {
   displayRoleName,
+  invitationStatus,
+  invitationView,
   mayManage,
 } = require("../pages/miniapp-identities/index");
 global.Page = originalPage;
@@ -47,4 +49,44 @@ test("allows only system or miniapp identity administrators into assignment page
     false,
   );
   assert.equal(mayManage(null), false);
+});
+
+test("keeps unclaimed invitations active until claimed or revoked", () => {
+  assert.deepEqual(invitationStatus({ claimedAt: null, revokedAt: null }), {
+    active: true,
+    label: "待领取",
+  });
+  assert.deepEqual(
+    invitationStatus({
+      claimedAt: "2026-08-31T00:00:00.000Z",
+      revokedAt: null,
+    }),
+    { active: false, label: "已领取" },
+  );
+  assert.deepEqual(
+    invitationStatus({
+      claimedAt: null,
+      revokedAt: "2026-08-31T00:00:00.000Z",
+    }),
+    { active: false, label: "已撤销" },
+  );
+});
+
+test("presents invitation roles with neutral names", () => {
+  const invitation = invitationView(
+    {
+      claimedAt: null,
+      createdAt: "2026-08-31T08:00:00.000Z",
+      displayName: "前段使用者",
+      revokedAt: null,
+      roleKeys: ["front_finishing", "viewer"],
+    },
+    [
+      { key: "front_finishing", name: "前整" },
+      { key: "viewer", name: "只读" },
+    ],
+  );
+  assert.equal(invitation.active, true);
+  assert.equal(invitation.roleLabel, "制作前段 / 只读");
+  assert.equal(invitation.statusLabel, "待领取");
 });

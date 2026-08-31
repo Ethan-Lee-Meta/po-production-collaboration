@@ -1,5 +1,6 @@
 import {
   index,
+  jsonb,
   pgTable,
   timestamp,
   uniqueIndex,
@@ -44,5 +45,37 @@ export const wechatMiniappIdentities = pgTable(
     ),
     index("wechat_miniapp_identities_last_seen_index").on(table.lastSeenAt),
     index("wechat_miniapp_identities_user_index").on(table.userId),
+  ],
+);
+
+export const wechatMiniappInvitations = pgTable(
+  "wechat_miniapp_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    appId: varchar("app_id", { length: 64 }).notNull(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull(),
+    displayName: varchar("display_name", { length: 120 }).notNull(),
+    roleKeys: jsonb("role_keys").$type<string[]>().notNull(),
+    createdBy: uuid("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    claimedByIdentityId: uuid("claimed_by_identity_id").references(
+      () => wechatMiniappIdentities.id,
+      { onDelete: "set null" },
+    ),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("wechat_miniapp_invitations_token_hash_unique").on(
+      table.tokenHash,
+    ),
+    index("wechat_miniapp_invitations_app_created_index").on(
+      table.appId,
+      table.createdAt,
+    ),
   ],
 );

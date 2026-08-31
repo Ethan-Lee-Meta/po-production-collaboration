@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "releaseId": "production-strong-gates",
-  "currentSchema": "0020_production_operations",
+  "releaseId": "miniapp-invitations",
+  "currentSchema": "0021_lowly_overlord",
   "minimumDatabaseSchema": "0019_overrated_the_renegades",
-  "maximumDatabaseSchema": "0020_production_operations",
+  "maximumDatabaseSchema": "0021_lowly_overlord",
   "compatiblePreviousReleases": [
     {
       "releaseId": "main-edd49e4",
       "minimumDatabaseSchema": "0019_overrated_the_renegades",
-      "maximumDatabaseSchema": "0020_production_operations",
+      "maximumDatabaseSchema": "0021_lowly_overlord",
       "approval": {
-        "approvedAt": "2026-08-09T00:00:00.000Z",
-        "reviewer": "production-hardening-review",
-        "reason": "The previous release uses schema 0019 and remains read-compatible after additive migration 0020."
+        "approvedAt": "2026-08-31T00:00:00.000Z",
+        "reviewer": "miniapp-invitation-review",
+        "reason": "The previous release ignores the new invitation table and remains read-compatible after additive migration 0021."
       }
     }
   ]

@@ -39,6 +39,9 @@ const configSchema = z.object({
   ROLE_PREVIEW_ENABLED: z.enum(["true", "false"]).default("false"),
   WECHAT_MINIAPP_APP_ID: z.string().trim().min(1).max(64).optional(),
   WECHAT_MINIAPP_APP_SECRET: z.string().trim().min(1).max(256).optional(),
+  WECHAT_MINIAPP_ENV_VERSION: z
+    .enum(["develop", "trial", "release"])
+    .optional(),
   UPLOAD_MAX_BYTES: z.coerce
     .number()
     .int()
@@ -75,6 +78,7 @@ export interface AppConfig {
   rolePreviewEnabled: boolean;
   wechatMiniappAppId?: string;
   wechatMiniappAppSecret?: string;
+  wechatMiniappEnvVersion?: "develop" | "trial" | "release";
   uploadMaxBytes: number;
   fileScanMode?: "structure-only" | "clamav";
   clamavHost?: string;
@@ -233,6 +237,9 @@ export function loadConfig(environment: NodeJS.ProcessEnv): ResolvedAppConfig {
           wechatMiniappAppId: parsed.data.WECHAT_MINIAPP_APP_ID,
           wechatMiniappAppSecret: parsed.data.WECHAT_MINIAPP_APP_SECRET,
         }
+      : {}),
+    ...(parsed.data.WECHAT_MINIAPP_ENV_VERSION
+      ? { wechatMiniappEnvVersion: parsed.data.WECHAT_MINIAPP_ENV_VERSION }
       : {}),
     uploadMaxBytes: parsed.data.UPLOAD_MAX_BYTES,
     fileScanMode,

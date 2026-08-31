@@ -25,6 +25,7 @@ import {
   TestPurchaseOrderDeletionRepository,
   TranslationRepository,
   WechatMiniappIdentityRepository,
+  WechatMiniappInvitationRepository,
   WorkflowRepository,
   WorkflowTaskPaginationRepository,
 } from "@po-flow/database";
@@ -43,6 +44,10 @@ import {
   type WechatMiniappCodeExchange,
 } from "./auth/wechat-miniapp.js";
 import { WechatMiniappAuthService } from "./auth/wechat-miniapp-auth-service.js";
+import {
+  createWechatMiniappInvitationArtifactProvider,
+  type WechatMiniappInvitationArtifactProvider,
+} from "./auth/wechat-miniapp-invitation-artifacts.js";
 import type { AppConfig } from "./config.js";
 import {
   createDatabaseReadinessCheck,
@@ -80,6 +85,7 @@ export interface BuildAppOptions {
   maintenance?: MaintenanceModeOptions;
   readinessChecks?: readonly ReadinessCheck[];
   wechatMiniappCodeExchange?: WechatMiniappCodeExchange;
+  wechatMiniappInvitationArtifactProvider?: WechatMiniappInvitationArtifactProvider;
 }
 
 export async function buildApp(
@@ -164,6 +170,9 @@ export async function buildApp(
     const wechatIdentityRepository = new WechatMiniappIdentityRepository(
       options.databaseConnection.db,
     );
+    const wechatInvitationRepository = new WechatMiniappInvitationRepository(
+      options.databaseConnection.db,
+    );
     const recordListPaginationRepository = new RecordListPaginationRepository(
       options.databaseConnection.db,
     );
@@ -209,12 +218,25 @@ export async function buildApp(
             appSecret: options.config.wechatMiniappAppSecret,
           })
         : undefined);
+    const wechatInvitationArtifacts =
+      options.wechatMiniappInvitationArtifactProvider ??
+      (options.config.wechatMiniappAppId &&
+      options.config.wechatMiniappAppSecret
+        ? createWechatMiniappInvitationArtifactProvider({
+            appId: options.config.wechatMiniappAppId,
+            appSecret: options.config.wechatMiniappAppSecret,
+            envVersion:
+              options.config.wechatMiniappEnvVersion ??
+              (options.config.nodeEnv === "production" ? "release" : "trial"),
+          })
+        : undefined);
     const wechatMiniappAuth =
       options.config.wechatMiniappAppId && wechatCodeExchange
         ? new WechatMiniappAuthService(
             options.config.wechatMiniappAppId,
             wechatCodeExchange,
             wechatIdentityRepository,
+            wechatInvitationRepository,
             authService,
           )
         : undefined;
@@ -237,7 +259,12 @@ export async function buildApp(
       ...(options.config.wechatMiniappAppId
         ? { appId: options.config.wechatMiniappAppId }
         : {}),
+      ...(wechatInvitationArtifacts
+        ? { artifactProvider: wechatInvitationArtifacts }
+        : {}),
       guards: authGuards,
+      invitationRepository: wechatInvitationRepository,
+      publicOrigin: options.config.publicOrigin,
       repository: wechatIdentityRepository,
     });
     await app.register(auditLogRoutes, {

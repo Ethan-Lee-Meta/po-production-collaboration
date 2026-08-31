@@ -130,14 +130,20 @@ function downloadProtectedFile(contentUrl) {
 }
 
 module.exports = {
+  delete(path) {
+    return request(path, { method: "DELETE" });
+  },
   downloadProtectedFile,
   get(path) {
     return request(path);
   },
-  wechatLogin(code) {
+  wechatLogin(code, invitationToken) {
     return request("/auth/miniapp/wechat", {
       method: "POST",
-      data: { code },
+      data: {
+        code,
+        ...(invitationToken ? { invitationToken } : {}),
+      },
     });
   },
   patch(path, data) {

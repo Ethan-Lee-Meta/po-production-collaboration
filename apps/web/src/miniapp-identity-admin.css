@@ -150,6 +150,142 @@
   color: #9d352c;
 }
 
+.miniapp-invitation-create,
+.miniapp-invitation-history {
+  margin: 20px 0;
+  padding: 20px;
+  border: 1px solid #d7cfbe;
+  background: #f8f5ed;
+}
+
+.miniapp-invitation-create > div > p,
+.miniapp-invitation-create > div > h3 {
+  margin: 0 0 8px;
+}
+
+.miniapp-invitation-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(280px, 2fr) auto;
+  gap: 14px;
+  align-items: end;
+  margin-top: 18px;
+}
+
+.miniapp-invitation-form label,
+.miniapp-invitation-form fieldset {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+}
+
+.miniapp-invitation-form fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.miniapp-invitation-form input,
+.miniapp-invitation-form select,
+.miniapp-invitation-links input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #b9b19f;
+  background: #fffdf8;
+}
+
+.miniapp-invitation-history > header,
+.miniapp-invitation-row,
+.miniapp-invitation-result > header {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.miniapp-invitation-row {
+  padding: 13px 0;
+  border-top: 1px solid #ddd5c5;
+}
+
+.miniapp-invitation-row > div {
+  display: grid;
+  gap: 4px;
+}
+
+.miniapp-invitation-row small,
+.miniapp-invitation-empty {
+  color: #667270;
+}
+
+.miniapp-invitation-status {
+  font-weight: 700;
+}
+
+.miniapp-invitation-status.active {
+  color: #9b5d18;
+}
+
+.miniapp-invitation-result {
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid #b77718;
+  background: #fffdf8;
+}
+
+.miniapp-invitation-materials {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 20px;
+  margin-top: 16px;
+}
+
+.miniapp-invitation-materials figure {
+  margin: 0;
+  text-align: center;
+}
+
+.miniapp-invitation-materials img {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+  margin: auto;
+}
+
+.miniapp-invitation-materials figcaption,
+.miniapp-invitation-warning {
+  margin-top: 8px;
+  color: #667270;
+}
+
+.miniapp-invitation-links {
+  display: grid;
+  gap: 10px;
+}
+
+.miniapp-invitation-links label {
+  display: grid;
+  gap: 5px;
+}
+
+.miniapp-invitation-links code {
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  background: #efe9da;
+}
+
+.miniapp-invitation-no-code {
+  display: grid;
+  place-items: center;
+  min-height: 180px;
+  padding: 16px;
+  color: #667270;
+  border: 1px dashed #b9b19f;
+  text-align: center;
+}
+
 @media (max-width: 720px) {
   .miniapp-identity-overlay {
     padding: 12px;
@@ -158,5 +294,16 @@
   .miniapp-identity-panel {
     width: 100%;
     padding: 18px;
+  }
+
+  .miniapp-invitation-form,
+  .miniapp-invitation-materials {
+    grid-template-columns: 1fr;
+  }
+
+  .miniapp-invitation-result > header,
+  .miniapp-invitation-row {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }

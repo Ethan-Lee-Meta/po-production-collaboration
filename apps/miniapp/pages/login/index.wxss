@@ -87,6 +87,58 @@
   text-align: center;
 }
 
+.invitation-ready {
+  margin: 0 0 24rpx;
+  padding: 20rpx 22rpx;
+  color: #173a40;
+  background: #eef4ed;
+  font-size: 22rpx;
+  line-height: 1.6;
+}
+
+.invitation-label {
+  display: block;
+  color: #b47a27;
+  font-weight: 700;
+}
+
+.invitation-actions {
+  margin-top: 28rpx;
+}
+
+.scan-invitation {
+  margin-top: 0;
+  color: #173a40;
+  border: 2rpx solid #173a40;
+  background: transparent;
+  font-size: 26rpx;
+}
+
+.invitation-or {
+  display: block;
+  margin: 22rpx 0 12rpx;
+  color: #75807d;
+  font-size: 20rpx;
+  text-align: center;
+}
+
+.invitation-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 20rpx;
+  color: #173a40;
+  border: 2rpx solid #c8c1b2;
+  background: white;
+  font-size: 22rpx;
+}
+
+.apply-invitation {
+  margin-top: 14rpx;
+  color: white;
+  background: #b47a27;
+  font-size: 25rpx;
+}
+
 .error-line {
   display: block;
   margin-top: 24rpx;

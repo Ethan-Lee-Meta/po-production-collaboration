@@ -163,6 +163,7 @@ export class WechatMiniappIdentityRepository {
             eq(wechatMiniappIdentities.appId, input.appId),
           ),
         )
+        .for("update", { of: wechatMiniappIdentities })
         .limit(1);
       if (!identity) return null;
       const previousRoleRows = identity.userId
@@ -333,6 +334,7 @@ export class WechatMiniappIdentityRepository {
             eq(wechatMiniappIdentities.appId, input.appId),
           ),
         )
+        .for("update")
         .limit(1);
       if (!identity) return null;
 

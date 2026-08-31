@@ -1,33 +1,97 @@
 <view class="safe-page identity-page">
   <text class="eyebrow">WECHAT ACCESS</text>
   <text class="page-title">微信身份授权</text>
-  <text class="page-copy">使用者首次打开小程序后会出现在这里。填写称呼并选择一个或多个权限；可将某人设为“授权管理”，让其继续确认其他使用者。</text>
+  <text class="page-copy">授权管理员可以先填写称呼和权限，再把一次性邀请链接或二维码发给使用者；也可以继续按身份编号直接授权。</text>
 
-  <view wx:if="{{!configured}}" class="warning">服务器尚未配置正式微信认证，当前不能产生正式微信身份。</view>
-  <view wx:if="{{loading}}" class="state-card">正在读取微信身份…</view>
-  <view wx:elif="{{identities.length === 0}}" class="state-card">尚未发现微信身份。请让待授权的使用者先打开一次正式小程序。</view>
+  <view wx:if="{{!configured}}" class="warning">服务器尚未配置正式微信认证，当前不能生成正式邀请或身份。</view>
+  <view wx:if="{{loading}}" class="state-card">正在读取微信身份与邀请…</view>
 
-  <view wx:else class="identity-list">
-    <view class="identity-card" wx:for="{{identities}}" wx:key="id" wx:for-item="identity">
-      <view class="identity-head">
-        <view><text class="identity-code">{{identity.bindingCode}}</text><text class="identity-state">{{identity.userId ? "已分配" : "待分配"}}</text></view>
-        <text class="identity-current">{{identity.userDisplayName || "尚未指定使用者"}}</text>
-      </view>
-      <view class="identity-time"><text>首次 {{identity.firstSeenLabel}}</text><text>最近 {{identity.lastSeenLabel}}</text></view>
+  <block wx:else>
+    <view class="section-card invitation-create">
+      <text class="section-index">01 / 创建邀请</text>
+      <text class="section-title">发送一次性授权邀请</text>
+      <text class="section-copy">邀请在领取前长期有效；被领取一次或由管理员撤销后立即失效。</text>
+
       <text class="field-label">称呼</text>
-      <input class="name-input" maxlength="120" placeholder="填写称呼" value="{{identity.displayNameDraft}}" data-id="{{identity.id}}" bindinput="onNameInput" />
+      <input class="name-input" maxlength="120" placeholder="例如：前整李师傅" value="{{invitationDisplayName}}" bindinput="onInvitationNameInput" />
       <text class="field-label">权限（可多选）</text>
-      <checkbox-group class="role-grid" data-id="{{identity.id}}" bindchange="onRolesChange">
-        <label class="role-option" wx:for="{{identity.roleOptions}}" wx:key="key" wx:for-item="role">
+      <checkbox-group class="role-grid" bindchange="onInvitationRolesChange">
+        <label class="role-option" wx:for="{{invitationRoleOptions}}" wx:key="key" wx:for-item="role">
           <checkbox value="{{role.key}}" checked="{{role.checked}}" color="#b77718" />
           <text>{{role.name}}</text>
         </label>
       </checkbox-group>
-      <view class="actions">
-        <button class="save" data-id="{{identity.id}}" bindtap="save" loading="{{savingId === identity.id}}">保存授权</button>
-        <button class="unassign" wx:if="{{identity.userId}}" data-id="{{identity.id}}" bindtap="unassign" disabled="{{savingId !== ''}}">取消授权</button>
+      <button class="create-invitation" bindtap="createInvitation" loading="{{creatingInvitation}}" disabled="{{creatingInvitation || !configured}}">生成邀请链接和二维码</button>
+    </view>
+
+    <view wx:if="{{createdInvitation}}" class="section-card invitation-result">
+      <view class="result-head">
+        <view>
+          <text class="section-index">INVITATION READY</text>
+          <text class="section-title">{{createdInvitation.invitation.displayName}}</text>
+        </view>
+        <text class="long-lived">领取前长期有效</text>
+      </view>
+      <text class="result-role">{{createdInvitation.roleLabel}}</text>
+      <text class="single-display">链接和二维码仅在本页显示，请立即复制或保存。</text>
+
+      <image wx:if="{{createdInvitation.hasCode}}" class="invitation-code" mode="widthFix" src="{{createdInvitation.miniProgramCodeDataUrl}}" show-menu-by-longpress="{{true}}" />
+      <view wx:else class="code-unavailable">微信暂未返回小程序码，请先复制邀请链接。</view>
+
+      <view class="invitation-actions">
+        <button class="primary-action" data-kind="primary" bindtap="copyInvitation">复制邀请链接</button>
+        <button wx:if="{{createdInvitation.hasCode}}" class="secondary-action" bindtap="saveInvitationCode">保存二维码</button>
+        <button wx:if="{{createdInvitation.hasDistinctFallback}}" class="secondary-action" data-kind="fallback" bindtap="copyInvitation">复制备用链接</button>
+      </view>
+      <text wx:if="{{createdInvitation.warningText}}" class="artifact-warning">{{createdInvitation.warningText}}</text>
+    </view>
+
+    <view class="section-card invitation-history">
+      <view class="section-heading">
+        <view><text class="section-index">02 / 邀请记录</text><text class="section-title">最近邀请</text></view>
+        <text class="history-count">{{invitations.length}} 条</text>
+      </view>
+      <view wx:if="{{invitations.length === 0}}" class="empty-line">尚未生成邀请。</view>
+      <view wx:else class="invitation-list">
+        <view class="invitation-row" wx:for="{{invitations}}" wx:key="id" wx:for-item="invitation">
+          <view class="invitation-main">
+            <view><text class="invitation-name">{{invitation.displayName}}</text><text class="invitation-status {{invitation.active ? 'active' : ''}}">{{invitation.statusLabel}}</text></view>
+            <text class="invitation-role">{{invitation.roleLabel}}</text>
+            <text class="invitation-created">创建于 {{invitation.createdLabel}}</text>
+          </view>
+          <button wx:if="{{invitation.active}}" class="revoke" data-id="{{invitation.id}}" bindtap="revokeInvitation" loading="{{revokingInvitationId === invitation.id}}" disabled="{{revokingInvitationId !== ''}}">撤销</button>
+        </view>
       </view>
     </view>
-  </view>
-  <text class="footnote">授权变更会撤销该微信用户现有会话。重新打开小程序后，将按最新权限进入；无需另设账号密码。</text>
+
+    <view class="section-heading identity-section-heading">
+      <view><text class="section-index">03 / 身份编号</text><text class="section-title">直接授权</text></view>
+      <text class="history-count">{{identities.length}} 人</text>
+    </view>
+    <view wx:if="{{identities.length === 0}}" class="state-card">尚未发现微信身份。请让待授权的使用者先打开一次正式小程序，或直接向其发送上方邀请。</view>
+
+    <view wx:else class="identity-list">
+      <view class="identity-card" wx:for="{{identities}}" wx:key="id" wx:for-item="identity">
+        <view class="identity-head">
+          <view><text class="identity-code">{{identity.bindingCode}}</text><text class="identity-state">{{identity.userId ? "已分配" : "待分配"}}</text></view>
+          <text class="identity-current">{{identity.userDisplayName || "尚未指定使用者"}}</text>
+        </view>
+        <view class="identity-time"><text>首次 {{identity.firstSeenLabel}}</text><text>最近 {{identity.lastSeenLabel}}</text></view>
+        <text class="field-label">称呼</text>
+        <input class="name-input" maxlength="120" placeholder="填写称呼" value="{{identity.displayNameDraft}}" data-id="{{identity.id}}" bindinput="onNameInput" />
+        <text class="field-label">权限（可多选）</text>
+        <checkbox-group class="role-grid" data-id="{{identity.id}}" bindchange="onRolesChange">
+          <label class="role-option" wx:for="{{identity.roleOptions}}" wx:key="key" wx:for-item="role">
+            <checkbox value="{{role.key}}" checked="{{role.checked}}" color="#b77718" />
+            <text>{{role.name}}</text>
+          </label>
+        </checkbox-group>
+        <view class="actions">
+          <button class="save" data-id="{{identity.id}}" bindtap="save" loading="{{savingId === identity.id}}">保存授权</button>
+          <button class="unassign" wx:if="{{identity.userId}}" data-id="{{identity.id}}" bindtap="unassign" disabled="{{savingId !== ''}}">取消授权</button>
+        </view>
+      </view>
+    </view>
+  </block>
+  <text class="footnote">邀请和身份变更都会记录操作人。权限变更会撤销该微信用户现有会话，重新打开小程序后按最新权限进入。</text>
 </view>
