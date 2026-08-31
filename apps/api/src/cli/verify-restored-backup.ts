@@ -21,7 +21,9 @@ function argument(name: string): string {
 }
 
 function schemaMode(): "backup" | "upgraded" {
-  const value = argument("--schema-mode");
+  const index = process.argv.indexOf("--schema-mode");
+  if (index < 0) return "upgraded";
+  const value = process.argv[index + 1];
   if (value !== "backup" && value !== "upgraded") {
     throw new Error("--schema-mode must be backup or upgraded.");
   }
