@@ -125,6 +125,36 @@ test("recovery evidence injects every backup corruption and portability failure"
   }
 });
 
+test("restore rehearsal verifies the backup before migrating only the isolated database", async () => {
+  const [rehearsal, verifier] = await Promise.all([
+    readFile(`${repositoryRoot}/infra/scripts/restore-rehearsal.sh`, "utf8"),
+    readFile(
+      `${repositoryRoot}/apps/api/src/cli/verify-restored-backup.ts`,
+      "utf8",
+    ),
+  ]);
+  const orderedMarkers = [
+    "pg_restore --exit-on-error",
+    "--schema-mode backup",
+    "restored backup retained excluded runtime state",
+    "node node_modules/@po-flow/database/dist/migrate.js",
+    "--schema-mode upgraded",
+    "record-rehearsal",
+  ];
+  let previous = -1;
+  for (const marker of orderedMarkers) {
+    const index = rehearsal.indexOf(marker, previous + 1);
+    assert.ok(
+      index > previous,
+      `missing or out-of-order restore rehearsal gate: ${marker}`,
+    );
+    previous = index;
+  }
+  assert.match(rehearsal, /--network "container:\$rehearsal_container"/);
+  assert.match(verifier, /requireCurrent: false/);
+  assert.match(verifier, /minimumSupportedTag: manifest\.schemaHead/);
+  assert.match(verifier, /maximumSupportedTag: manifest\.schemaHead/);
+});
 test("deployment gates run in fail-closed order", async () => {
   const deployment = await readFile(
     `${repositoryRoot}/infra/scripts/deploy.sh`,

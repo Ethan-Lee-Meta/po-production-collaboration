@@ -20,6 +20,14 @@ function argument(name: string): string {
   return value;
 }
 
+function schemaMode(): "backup" | "upgraded" {
+  const value = argument("--schema-mode");
+  if (value !== "backup" && value !== "upgraded") {
+    throw new Error("--schema-mode must be backup or upgraded.");
+  }
+  return value;
+}
+
 async function countFiles(root: string): Promise<number> {
   let count = 0;
   const visit = async (directory: string): Promise<void> => {
@@ -70,12 +78,26 @@ function databaseUrl(): string {
 }
 const manifest = await readBackupManifest(argument("--manifest"));
 const storageRoot = path.resolve(argument("--storage-root"));
+const mode = schemaMode();
 const connection = createDatabase(databaseUrl(), 1);
 
 try {
-  const migration = await verifyMigrationState(connection.db);
-  if (migration.currentTag !== manifest.schemaHead) {
+  const migration =
+    mode === "backup"
+      ? await verifyMigrationState(connection.db, {
+          maximumSupportedTag: manifest.schemaHead,
+          minimumSupportedTag: manifest.schemaHead,
+          requireCurrent: false,
+        })
+      : await verifyMigrationState(connection.db);
+  if (mode === "backup" && migration.currentTag !== manifest.schemaHead) {
     throw new Error("Restored schema does not match the backup manifest.");
+  }
+  if (
+    mode === "upgraded" &&
+    !migration.expected.some(({ tag }) => tag === manifest.schemaHead)
+  ) {
+    throw new Error("Backup schema is not in the target migration chain.");
   }
   const identity = await readEnvironmentIdentity(storageRoot);
   if (
@@ -102,12 +124,27 @@ try {
       ([tableName]) => !excluded.has(tableName),
     ),
   );
+  const manifestTableCounts = manifest.durableData.tableCounts;
+  const sourceTablesMatch = Object.entries(manifestTableCounts).every(
+    ([tableName, count]) => restoredTableCounts[tableName] === count,
+  );
+  const additionalTablesAreEmpty = Object.entries(restoredTableCounts).every(
+    ([tableName, count]) => tableName in manifestTableCounts || count === 0,
+  );
+  const tableCountsMatch =
+    mode === "backup"
+      ? JSON.stringify(restoredTableCounts) ===
+        JSON.stringify(manifestTableCounts)
+      : sourceTablesMatch && additionalTablesAreEmpty;
+  const publicTableCountMatches =
+    mode === "backup"
+      ? summary.publicTableCount === manifest.durableData.publicTableCount
+      : summary.publicTableCount >= manifest.durableData.publicTableCount;
   if (
-    JSON.stringify(restoredTableCounts) !==
-      JSON.stringify(manifest.durableData.tableCounts) ||
+    !tableCountsMatch ||
     summary.auditEventCount !== manifest.durableData.auditEventCount ||
     summary.userCount !== manifest.durableData.userCount ||
-    summary.publicTableCount !== manifest.durableData.publicTableCount ||
+    !publicTableCountMatches ||
     JSON.stringify(keys) !== JSON.stringify(manifest.referencedStorageKeys) ||
     archivedFileCount !== manifest.archivedFileCount
   ) {
@@ -122,7 +159,7 @@ try {
     }
   }
   process.stdout.write(
-    `${JSON.stringify({ backupId: manifest.backupId, referencedFileCount: keys.length, status: "verified" })}\n`,
+    `${JSON.stringify({ backupId: manifest.backupId, referencedFileCount: keys.length, schemaMode: mode, status: "verified" })}\n`,
   );
 } finally {
   await connection.close();
