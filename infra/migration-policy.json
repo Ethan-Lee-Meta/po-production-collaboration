@@ -177,6 +177,13 @@
       "classification": "additive",
       "sqlSha256": "0013571e24298759a0757a64321da7c1e875692d701f2f3602f9eab20c5e9add",
       "snapshotSha256": "3513d0d7f88e59035d71a110cbab19e1053db7e70b6751250cf1272b98e50b33"
+    },
+    {
+      "index": 21,
+      "tag": "0021_lowly_overlord",
+      "classification": "additive",
+      "sqlSha256": "c78e08d5b24fcc703f206a351808e381883998277171cf0b34ee5df8d812c373",
+      "snapshotSha256": "bf5a58f5c8a2f8fe43c106c1a79588b2be3234ec5b8b13fa2eb6a9acad2310e8"
     }
   ]
 }

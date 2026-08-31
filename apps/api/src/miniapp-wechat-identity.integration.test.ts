@@ -66,7 +66,7 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
 
   beforeEach(async () => {
     await connection.client.unsafe(
-      'TRUNCATE TABLE "users", "roles", "audit_events", "wechat_miniapp_identities" CASCADE',
+      'TRUNCATE TABLE "users", "roles", "audit_events", "wechat_miniapp_invitations", "wechat_miniapp_identities" CASCADE',
     );
     await seedRoleMatrix(connection.db);
 
@@ -426,6 +426,120 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     expect(legacyBinding.statusCode).toBe(403);
   });
 
+  it("creates one-time invitations that assign roles and rejects reuse or revocation", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/miniapp-identities/invitations",
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        displayName: "受邀前整",
+        expiresInDays: 7,
+        roleKeys: ["front_finishing"],
+      },
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      invitation: {
+        claimedAt: null,
+        displayName: "受邀前整",
+        roleKeys: ["front_finishing"],
+      },
+      invitationToken: expect.stringMatching(/^[A-Za-z0-9_-]{24}$/),
+      fallbackUrl: expect.stringMatching(
+        /^http:\/\/127\.0\.0\.1:4173\/invite\//,
+      ),
+      miniappPath: expect.stringMatching(/^pages\/login\/index\?invite=/),
+      miniProgramCodeDataUrl: null,
+      urlLink: null,
+      warnings: expect.arrayContaining([expect.any(String)]),
+    });
+    const invitationToken = created.json().invitationToken as string;
+
+    const claimed = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "invited-worker", invitationToken },
+    });
+    expect(claimed.statusCode).toBe(200);
+    expect(claimed.json()).toMatchObject({
+      status: "authenticated",
+      user: {
+        displayName: "受邀前整",
+        roles: ["front_finishing"],
+      },
+    });
+
+    const reused = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "other-worker", invitationToken },
+    });
+    expect(reused.statusCode).toBe(410);
+    expect(reused.json()).toMatchObject({
+      code: "MINIAPP_INVITATION_INVALID",
+    });
+
+    const second = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/miniapp-identities/invitations",
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        displayName: "撤销邀请",
+        expiresInDays: 1,
+        roleKeys: ["viewer"],
+      },
+    });
+    expect(second.statusCode).toBe(200);
+    const revoked = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/admin/miniapp-identities/invitations/${second.json().invitation.id}`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+    });
+    expect(revoked.statusCode).toBe(200);
+    expect(revoked.json().revokedAt).toEqual(expect.any(String));
+
+    const revokedClaim = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: {
+        code: "revoked-worker",
+        invitationToken: second.json().invitationToken,
+      },
+    });
+    expect(revokedClaim.statusCode).toBe(410);
+
+    const list = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/miniapp-identities",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().invitations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: created.json().invitation.id,
+          claimedAt: expect.any(String),
+          claimedByIdentityId: expect.any(String),
+        }),
+        expect.objectContaining({
+          id: second.json().invitation.id,
+          revokedAt: expect.any(String),
+        }),
+      ]),
+    );
+  });
   it("does not register the legacy miniapp password endpoint in formal mode", async () => {
     const response = await app.inject({
       method: "POST",

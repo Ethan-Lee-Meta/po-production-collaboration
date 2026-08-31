@@ -93,7 +93,11 @@ if (/\b(username|password|bindUsername|bindPassword)\b/.test(loginJs)) {
 }
 
 const loginWxml = await text("pages/login/index.wxml");
-if (/<input\b/i.test(loginWxml)) {
+if (
+  /<input\b[^>]*(?:name\s*=\s*["'](?:username|password)["']|type\s*=\s*["']password["'])/i.test(
+    loginWxml,
+  )
+) {
   errors.push("正式登录页不能包含账号或密码输入控件。");
 }
 if (!loginWxml.includes("PERSONAL WORKSPACE")) {

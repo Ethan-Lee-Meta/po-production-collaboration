@@ -31,7 +31,10 @@ const wechatLoginBodySchema = {
   type: "object",
   additionalProperties: false,
   required: ["code"],
-  properties: { code: { type: "string", minLength: 1, maxLength: 512 } },
+  properties: {
+    code: { type: "string", minLength: 1, maxLength: 512 },
+    invitationToken: { type: "string", minLength: 24, maxLength: 24 },
+  },
 } as const;
 
 const rolePreviewBodySchema = z.object({ userId: z.uuid() });
@@ -91,7 +94,7 @@ export async function authRoutes(
     },
   );
 
-  app.post<{ Body: { code: string } }>(
+  app.post<{ Body: { code: string; invitationToken?: string } }>(
     "/miniapp/wechat",
     {
       config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
@@ -105,10 +108,14 @@ export async function authRoutes(
           statusCode: 503,
         });
       }
-      const result = await options.wechatMiniappAuth.login(request.body.code, {
-        requestId: request.id,
-        sourceClient: "miniapp",
-      });
+      const result = await options.wechatMiniappAuth.login(
+        request.body.code,
+        {
+          requestId: request.id,
+          sourceClient: "miniapp",
+        },
+        request.body.invitationToken,
+      );
       return result.status === "unassigned"
         ? reply.status(202).send(result)
         : reply.send(result);

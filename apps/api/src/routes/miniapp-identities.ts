@@ -1,16 +1,27 @@
 import { randomBytes } from "node:crypto";
 import { roleKeySchema } from "@po-flow/contracts";
-import type { WechatMiniappIdentityRepository } from "@po-flow/database";
+import type {
+  WechatMiniappIdentityRepository,
+  WechatMiniappInvitationRepository,
+} from "@po-flow/database";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import type { AuthGuards } from "../auth/guards.js";
+import type { WechatMiniappInvitationArtifactProvider } from "../auth/wechat-miniapp-invitation-artifacts.js";
+import {
+  createMiniappInvitationToken,
+  hashMiniappInvitationToken,
+} from "../auth/wechat-miniapp-invitation-token.js";
 import { hashPassword } from "../auth/password.js";
 import { ApplicationError } from "../plugins/error-handler.js";
 
 interface MiniappIdentityRoutesOptions {
   appId?: string;
+  artifactProvider?: WechatMiniappInvitationArtifactProvider;
   guards: AuthGuards;
+  invitationRepository: WechatMiniappInvitationRepository;
+  publicOrigin: string;
   repository: WechatMiniappIdentityRepository;
 }
 
@@ -22,6 +33,11 @@ const idParamsSchema = {
 } as const;
 
 const bindingSchema = z.object({ userId: z.uuid().nullable() });
+const invitationSchema = z.object({
+  displayName: z.string().trim().min(1).max(120),
+  expiresInDays: z.number().int().min(1).max(30).default(7),
+  roleKeys: z.array(roleKeySchema).min(1).max(10),
+});
 const assignmentSchema = z
   .object({
     displayName: z.string().trim().min(1).max(120).nullable(),
@@ -73,6 +89,9 @@ export async function miniappIdentityRoutes(
     identities: options.appId
       ? await options.repository.list(options.appId)
       : [],
+    invitations: options.appId
+      ? await options.invitationRepository.list(options.appId)
+      : [],
     roles: (await options.repository.listAssignableRoles()).filter(
       (role) => role.key !== "administrator",
     ),
@@ -80,6 +99,112 @@ export async function miniappIdentityRoutes(
       ? await options.repository.listAssignableUsers()
       : [],
   }));
+  app.post<{ Body: unknown }>(
+    "/invitations",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+      preHandler: writeGuards,
+    },
+    async (request) => {
+      if (!options.appId) {
+        throw new ApplicationError({
+          code: "MINIAPP_AUTH_NOT_CONFIGURED",
+          message: "服务器尚未配置微信小程序身份认证。",
+          statusCode: 409,
+        });
+      }
+      const parsed = invitationSchema.safeParse(request.body);
+      if (!parsed.success || parsed.data.roleKeys.includes("administrator")) {
+        throw new ApplicationError({
+          code: "VALIDATION_ERROR",
+          message: "邀请人员、有效期或角色无效。",
+          statusCode: 400,
+        });
+      }
+      const actorId = request.authContext?.user.id;
+      if (!actorId) {
+        throw new ApplicationError({
+          code: "UNAUTHORIZED",
+          message: "登录已失效，请重新登录。",
+          statusCode: 401,
+        });
+      }
+      const token = createMiniappInvitationToken();
+      const expiresAt = new Date(
+        Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1_000,
+      );
+      const invitation = await options.invitationRepository.create({
+        actorId,
+        appId: options.appId,
+        displayName: parsed.data.displayName,
+        expiresAt,
+        requestId: request.id,
+        roleKeys: parsed.data.roleKeys,
+        sourceClient: sourceClient(request),
+        tokenHash: hashMiniappInvitationToken(token),
+      });
+      if (!invitation) {
+        throw new ApplicationError({
+          code: "VALIDATION_ERROR",
+          message: "邀请角色不存在或不可分配。",
+          statusCode: 400,
+        });
+      }
+      const artifacts = options.artifactProvider
+        ? await options.artifactProvider.createArtifacts({ token })
+        : {
+            miniProgramCodeDataUrl: null,
+            urlLink: null,
+            warnings: ["微信正式邀请链接与二维码服务尚未配置。"],
+          };
+      const fallbackUrl = `${options.publicOrigin.replace(/\/$/, "")}/invite/${token}`;
+      return {
+        invitation,
+        invitationToken: token,
+        fallbackUrl,
+        miniappPath: `pages/login/index?invite=${encodeURIComponent(token)}`,
+        ...artifacts,
+      };
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/invitations/:id",
+    { preHandler: writeGuards, schema: { params: idParamsSchema } },
+    async (request) => {
+      if (!options.appId) {
+        throw new ApplicationError({
+          code: "MINIAPP_AUTH_NOT_CONFIGURED",
+          message: "服务器尚未配置微信小程序身份认证。",
+          statusCode: 409,
+        });
+      }
+      const actorId = request.authContext?.user.id;
+      if (!actorId) {
+        throw new ApplicationError({
+          code: "UNAUTHORIZED",
+          message: "登录已失效，请重新登录。",
+          statusCode: 401,
+        });
+      }
+      const revoked = await options.invitationRepository.revoke({
+        actorId,
+        appId: options.appId,
+        invitationId: request.params.id,
+        requestId: request.id,
+        sourceClient: sourceClient(request),
+      });
+      if (!revoked) {
+        throw new ApplicationError({
+          code: "NOT_FOUND",
+          message: "邀请不存在、已使用或已撤销。",
+          statusCode: 404,
+        });
+      }
+      return revoked;
+    },
+  );
+
   app.put<{ Params: { id: string }; Body: unknown }>(
     "/:id/assignment",
     { preHandler: writeGuards, schema: { params: idParamsSchema } },

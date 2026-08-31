@@ -144,7 +144,11 @@ test("formal release package excludes development-only identity switching", asyn
       loginJs,
       /\b(username|password|bindUsername|bindPassword)\b/,
     );
-    assert.doesNotMatch(loginWxml, /<input\b/i);
+    assert.match(loginWxml, /邀请链接或 .*邀请码/);
+    assert.doesNotMatch(
+      loginWxml,
+      /<input\b[^>]*(?:name\s*=\s*["'](?:username|password)["']|type\s*=\s*["']password["'])/i,
+    );
     assert.match(loginWxml, /PERSONAL WORKSPACE/);
     assert.doesNotMatch(loginWxml, /PO FLOW \/ INTERNAL|管理员|生产数据/);
 

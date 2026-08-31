@@ -25,6 +25,7 @@ export * from "./repositories/style-image-repository.js";
 export * from "./repositories/test-purchase-order-deletion-repository.js";
 export * from "./repositories/translation-repository.js";
 export * from "./repositories/wechat-miniapp-identity-repository.js";
+export * from "./repositories/wechat-miniapp-invitation-repository.js";
 export * from "./repositories/workflow-repository.js";
 export * from "./repositories/workflow-task-pagination-repository.js";
 export * as schema from "./schema/index.js";

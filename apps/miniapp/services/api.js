@@ -134,10 +134,13 @@ module.exports = {
   get(path) {
     return request(path);
   },
-  wechatLogin(code) {
+  wechatLogin(code, invitationToken) {
     return request("/auth/miniapp/wechat", {
       method: "POST",
-      data: { code },
+      data: {
+        code,
+        ...(invitationToken ? { invitationToken } : {}),
+      },
     });
   },
   patch(path, data) {

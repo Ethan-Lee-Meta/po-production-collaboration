@@ -60,7 +60,7 @@ describeWithDatabase("environment commands", () => {
       });
       expect(initialized).toMatchObject({
         environment: "local-test",
-        schema: "0020_production_operations",
+        schema: "0021_lowly_overlord",
         status: "initialized",
       });
       await expect(
