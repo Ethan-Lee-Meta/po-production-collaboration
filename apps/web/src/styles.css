@@ -30,6 +30,7 @@ body {
   background: var(--paper);
   font-family: var(--sans);
 }
+
 button,
 input,
 select,
@@ -47,6 +48,29 @@ button {
 a {
   color: inherit;
   text-decoration: none;
+}
+.site-footer {
+  display: flex;
+  min-height: 52px;
+  padding: 14px 24px;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+  background: var(--card);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.site-footer a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.site-footer a:hover,
+.site-footer a:focus-visible {
+  color: var(--amber-dark);
 }
 svg {
   width: 20px;
@@ -3037,6 +3061,11 @@ svg {
 }
 
 @media (max-width: 560px) {
+  .site-footer {
+    flex-direction: column;
+    gap: 3px;
+  }
+
   .topbar {
     padding: 0 18px;
   }

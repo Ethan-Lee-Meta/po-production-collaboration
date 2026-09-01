@@ -13,7 +13,11 @@ trap cleanup EXIT
 rendered="$test_root/po-flow.conf"
 bash "$renderer" "$template" app.example.com "$rendered"
 
-grep -Fq "server_name app.example.com;" "$rendered"
+server_name_count=$(grep -Fc "server_name app.example.com www.app.example.com;" "$rendered")
+if (( server_name_count != 2 )); then
+  echo "HTTP and HTTPS servers must both accept the primary and www hostnames." >&2
+  exit 1
+fi
 grep -Fq 'return 308 https://app.example.com$request_uri;' "$rendered"
 grep -Fq "return 444;" "$rendered"
 grep -Fq "ssl_reject_handshake on;" "$rendered"

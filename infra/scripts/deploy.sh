@@ -49,6 +49,7 @@ po_acquire_lock
 
 public_origin=
 public_host=
+public_www_host=
 
 load_public_origin() {
   public_origin=$(grep -m1 "^PUBLIC_ORIGIN=" "$api_environment_file" | cut -d= -f2- || true)
@@ -57,6 +58,7 @@ load_public_origin() {
     return 1
   fi
   public_host=$(printf '%s\n' "$public_origin" | sed 's#^https://##' | tr '[:upper:]' '[:lower:]')
+  public_www_host="www.$public_host"
 }
 
 load_public_origin
@@ -132,6 +134,10 @@ verify_tls_certificate() {
   fi
   if ! openssl x509 -in "$certificate" -noout -checkhost "$public_host"; then
     echo "TLS certificate does not match PUBLIC_ORIGIN host $public_host." >&2
+    return 1
+  fi
+  if ! openssl x509 -in "$certificate" -noout -checkhost "$public_www_host"; then
+    echo "TLS certificate does not match required alias $public_www_host." >&2
     return 1
   fi
   if ! cmp -s <(openssl x509 -in "$certificate" -noout -pubkey | openssl pkey -pubin -outform PEM) <(openssl pkey -in "$private_key" -pubout -outform PEM); then
@@ -349,6 +355,11 @@ verify_public_web() {
   local origin_url="https://$public_host"
   local https_resolver="$public_host:443:127.0.0.1"
   local http_resolver="$public_host:80:127.0.0.1"
+  local www_index_body
+  local www_http_status
+  local www_origin_url="https://$public_www_host"
+  local www_https_resolver="$public_www_host:443:127.0.0.1"
+  local www_http_resolver="$public_www_host:80:127.0.0.1"
 
   for attempt in $(seq 1 20); do
     if index_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/"); then
@@ -362,8 +373,14 @@ verify_public_web() {
     curl --silent --resolve "$https_resolver" --output /dev/null --write-out '%{http_code}' "$origin_url/assets/definitely-missing.js"
   )
   http_status=$(curl --silent --resolve "$http_resolver" --output /dev/null --write-out '%{http_code}' "http://$public_host/")
+  www_index_body=$(curl --fail --silent --show-error --resolve "$www_https_resolver" "$www_origin_url/")
+  www_http_status=$(curl --silent --resolve "$www_http_resolver" --output /dev/null --write-out '%{http_code}' "http://$public_www_host/")
 
   grep -Fq 'id="app"' <<<"$index_body"
+  grep -Fq '粤ICP备2026124020号' <<<"$index_body"
+  grep -Fq 'href="https://beian.miit.gov.cn/"' <<<"$index_body"
+  grep -Fq 'id="app"' <<<"$www_index_body"
+  grep -Fq '粤ICP备2026124020号' <<<"$www_index_body"
   grep -Fq 'id="translation-app"' <<<"$translation_body"
   grep -Fq '"commit"' <<<"$release_body"
   if [[ "$missing_status" != "404" ]]; then
@@ -374,7 +391,11 @@ verify_public_web() {
     echo "HTTP must redirect to HTTPS, received $http_status." >&2
     return 1
   fi
-  echo "Public web smoke test passed over HTTPS for main and translation pages."
+  if [[ "$www_http_status" != "308" ]]; then
+    echo "www HTTP must redirect to the primary HTTPS origin, received $www_http_status." >&2
+    return 1
+  fi
+  echo "Public web smoke test passed over HTTPS for primary, www and translation pages."
 }
 
 export APP_IMAGE="$image_tag"
