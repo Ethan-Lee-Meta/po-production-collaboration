@@ -73,12 +73,12 @@
 .miniapp-identity-table-wrap table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 920px;
+  min-width: 1080px;
 }
 
 .miniapp-identity-table-wrap th,
 .miniapp-identity-table-wrap td {
-  padding: 12px 14px;
+  padding: 9px 11px;
   border-bottom: 1px solid #e6e0d3;
   text-align: left;
   vertical-align: middle;
@@ -91,25 +91,33 @@
 }
 
 .miniapp-identity-name {
-  min-width: 150px;
-  padding: 9px 10px;
+  min-width: 130px;
+  padding: 7px 9px;
   border: 1px solid #bcb6a7;
   background: white;
 }
 
 .miniapp-identity-roles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(130px, 1fr));
-  gap: 7px 12px;
-  min-width: 300px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 250px;
 }
 
 .miniapp-identity-role {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 7px;
+  min-height: 28px;
+  gap: 6px;
   font-size: 13px;
   white-space: nowrap;
+}
+
+.miniapp-identity-role input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 0;
 }
 
 .miniapp-identity-actions {
@@ -126,6 +134,10 @@
 .miniapp-identity-pending {
   color: #9b5d18;
   font-weight: 700;
+}
+
+.miniapp-identity-muted {
+  color: #89918f;
 }
 
 .miniapp-identity-table-wrap td.miniapp-identity-empty {
@@ -165,23 +177,31 @@
 
 .miniapp-invitation-form {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(280px, 2fr) auto;
-  gap: 14px;
-  align-items: end;
+  grid-template-columns: 1fr;
+  gap: 12px;
   margin-top: 18px;
 }
 
-.miniapp-invitation-form label,
-.miniapp-invitation-form fieldset {
+.miniapp-invitation-form > label {
   display: grid;
   gap: 7px;
   margin: 0;
 }
 
-.miniapp-invitation-form fieldset {
-  min-width: 0;
-  padding: 0;
-  border: 0;
+.miniapp-invitation-name {
+  max-width: 420px;
+}
+
+.miniapp-invitation-permissions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.miniapp-invitation-permissions > span {
+  color: #536360;
+  font-size: 13px;
 }
 
 .miniapp-invitation-form input,
@@ -207,6 +227,13 @@
 .miniapp-invitation-row {
   padding: 13px 0;
   border-top: 1px solid #ddd5c5;
+}
+
+.miniapp-invitation-row-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
 }
 
 .miniapp-invitation-row > div {
@@ -301,9 +328,22 @@
     grid-template-columns: 1fr;
   }
 
+  .miniapp-invitation-permissions {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+
   .miniapp-invitation-result > header,
   .miniapp-invitation-row {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .miniapp-invitation-row-actions {
+    width: 100%;
+  }
+
+  .miniapp-invitation-row-actions .button {
+    flex: 1;
   }
 }
