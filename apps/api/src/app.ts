@@ -252,6 +252,12 @@ export async function buildApp(
     await app.register(accountRoutes, {
       prefix: "/api/v1",
       guards: authGuards,
+      ...(options.config.wechatMiniappAppId
+        ? {
+            miniappAppId: options.config.wechatMiniappAppId,
+            miniappIdentityRepository: wechatIdentityRepository,
+          }
+        : {}),
       service: new AccountService(identityRepository),
     });
     await app.register(miniappIdentityRoutes, {

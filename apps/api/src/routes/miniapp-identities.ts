@@ -163,6 +163,63 @@ export async function miniappIdentityRoutes(
     },
   );
 
+  app.post<{ Params: { id: string } }>(
+    "/invitations/:id/regenerate",
+    {
+      config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
+      preHandler: writeGuards,
+      schema: { params: idParamsSchema },
+    },
+    async (request) => {
+      if (!options.appId) {
+        throw new ApplicationError({
+          code: "MINIAPP_AUTH_NOT_CONFIGURED",
+          message: "服务器尚未配置微信小程序身份认证。",
+          statusCode: 409,
+        });
+      }
+      const actorId = request.authContext?.user.id;
+      if (!actorId) {
+        throw new ApplicationError({
+          code: "UNAUTHORIZED",
+          message: "登录已失效，请重新登录。",
+          statusCode: 401,
+        });
+      }
+      const token = createMiniappInvitationToken();
+      const invitation = await options.invitationRepository.rotate({
+        actorId,
+        appId: options.appId,
+        invitationId: request.params.id,
+        requestId: request.id,
+        sourceClient: sourceClient(request),
+        tokenHash: hashMiniappInvitationToken(token),
+      });
+      if (!invitation) {
+        throw new ApplicationError({
+          code: "CONFLICT",
+          message: "邀请不存在、已使用或已撤销，无法重新生成链接。",
+          statusCode: 409,
+        });
+      }
+      const artifacts = options.artifactProvider
+        ? await options.artifactProvider.createArtifacts({ token })
+        : {
+            miniProgramCodeDataUrl: null,
+            urlLink: null,
+            warnings: ["微信正式邀请链接与二维码服务尚未配置。"],
+          };
+      const fallbackUrl = `${options.publicOrigin.replace(/\/$/, "")}/invite/${token}`;
+      return {
+        invitation,
+        invitationToken: token,
+        fallbackUrl,
+        miniappPath: `pages/login/index?invite=${encodeURIComponent(token)}`,
+        ...artifacts,
+      };
+    },
+  );
+
   app.delete<{ Params: { id: string } }>(
     "/invitations/:id",
     { preHandler: writeGuards, schema: { params: idParamsSchema } },
@@ -197,6 +254,50 @@ export async function miniappIdentityRoutes(
         });
       }
       return revoked;
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/:id",
+    { preHandler: writeGuards, schema: { params: idParamsSchema } },
+    async (request, reply) => {
+      if (!options.appId) {
+        throw new ApplicationError({
+          code: "MINIAPP_AUTH_NOT_CONFIGURED",
+          message: "服务器尚未配置微信小程序身份认证。",
+          statusCode: 409,
+        });
+      }
+      const actorId = request.authContext?.user.id;
+      if (!actorId) {
+        throw new ApplicationError({
+          code: "UNAUTHORIZED",
+          message: "登录已失效，请重新登录。",
+          statusCode: 401,
+        });
+      }
+      const result = await options.repository.archive({
+        actorId,
+        appId: options.appId,
+        identityId: request.params.id,
+        requestId: request.id,
+        sourceClient: sourceClient(request),
+      });
+      if (result === "assigned") {
+        throw new ApplicationError({
+          code: "CONFLICT",
+          message: "已分配身份不能移除，请先取消分配。",
+          statusCode: 409,
+        });
+      }
+      if (result === "not_found") {
+        throw new ApplicationError({
+          code: "NOT_FOUND",
+          message: "待分配微信身份不存在或已经移除。",
+          statusCode: 404,
+        });
+      }
+      return reply.status(204).send();
     },
   );
 

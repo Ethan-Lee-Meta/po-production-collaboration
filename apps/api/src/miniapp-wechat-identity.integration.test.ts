@@ -189,6 +189,44 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     });
 
     const token = authenticated.json().accessToken as string;
+    const nicknameUpdated = await app.inject({
+      method: "PUT",
+      url: "/api/v1/account/miniapp-profile",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-client-kind": "miniapp",
+      },
+      payload: { wechatNickname: "  阿甲  " },
+    });
+    expect(nicknameUpdated.statusCode).toBe(200);
+    expect(nicknameUpdated.json()).toEqual({ wechatNickname: "阿甲" });
+
+    const listWithNickname = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/miniapp-identities",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(
+      listWithNickname
+        .json()
+        .identities.find(
+          (candidate: { id: string }) => candidate.id === identity.id,
+        ),
+    ).toMatchObject({ wechatNickname: "阿甲" });
+
+    const assignedArchiveAttempt = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/admin/miniapp-identities/${identity.id}`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+    });
+    expect(assignedArchiveAttempt.statusCode).toBe(409);
+    expect(assignedArchiveAttempt.json()).toMatchObject({
+      code: "CONFLICT",
+    });
+
     const sessionBeforeUnbind = await app.inject({
       method: "GET",
       url: "/api/v1/auth/session",
@@ -215,6 +253,29 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     });
     expect(sessionAfterUnbind.statusCode).toBe(401);
 
+    const archived = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/admin/miniapp-identities/${identity.id}`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+    });
+    expect(archived.statusCode).toBe(204);
+
+    const afterArchive = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/miniapp-identities",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(
+      afterArchive
+        .json()
+        .identities.some(
+          (candidate: { id: string }) => candidate.id === identity.id,
+        ),
+    ).toBe(false);
+
     const again = await app.inject({
       method: "POST",
       url: "/api/v1/auth/miniapp/wechat",
@@ -226,6 +287,29 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
       status: "unassigned",
       bindingCode: first.json().bindingCode,
     });
+    const restoredList = await app.inject({
+      method: "GET",
+      url: "/api/v1/admin/miniapp-identities",
+      headers: { cookie: adminAuth.cookie },
+    });
+    expect(
+      restoredList
+        .json()
+        .identities.find(
+          (candidate: { id: string }) => candidate.id === identity.id,
+        ),
+    ).toMatchObject({ wechatNickname: "阿甲", userId: null });
+
+    const auditActions = await connection.db
+      .select({ action: schema.auditEvents.action })
+      .from(schema.auditEvents);
+    expect(auditActions.map(({ action }) => action)).toEqual(
+      expect.arrayContaining([
+        "miniapp_identity.nickname_updated",
+        "miniapp_identity.archived",
+        "miniapp_identity.restored",
+      ]),
+    );
   });
 
   it("lets web admins assign roles directly and miniapp admins continue assigning without system escalation", async () => {
@@ -566,6 +650,73 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
         }),
       ]),
     );
+  });
+
+  it("rotates an active invitation so only the newly generated link can be claimed", async () => {
+    const created = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/miniapp-identities/invitations",
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+      payload: {
+        displayName: "轮换邀请",
+        roleKeys: ["viewer"],
+      },
+    });
+    expect(created.statusCode).toBe(200);
+    const oldToken = created.json().invitationToken as string;
+
+    const regenerated = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/miniapp-identities/invitations/${created.json().invitation.id}/regenerate`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+    });
+    expect(regenerated.statusCode).toBe(200);
+    expect(regenerated.json()).toMatchObject({
+      invitation: { id: created.json().invitation.id },
+      invitationToken: expect.stringMatching(/^[A-Za-z0-9_-]{24}$/),
+      fallbackUrl: expect.stringContaining("/invite/"),
+    });
+    const newToken = regenerated.json().invitationToken as string;
+    expect(newToken).not.toBe(oldToken);
+
+    const oldClaim = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "old-link-user", invitationToken: oldToken },
+    });
+    expect(oldClaim.statusCode).toBe(410);
+
+    const newClaim = await app.inject({
+      method: "POST",
+      url: "/api/v1/auth/miniapp/wechat",
+      headers: { "x-client-kind": "miniapp" },
+      payload: { code: "new-link-user", invitationToken: newToken },
+    });
+    expect(newClaim.statusCode).toBe(200);
+    expect(newClaim.json().user).toMatchObject({
+      displayName: "轮换邀请",
+      roles: ["viewer"],
+    });
+
+    const claimedRegeneration = await app.inject({
+      method: "POST",
+      url: `/api/v1/admin/miniapp-identities/invitations/${created.json().invitation.id}/regenerate`,
+      headers: {
+        cookie: adminAuth.cookie,
+        "x-csrf-token": adminAuth.csrf,
+      },
+    });
+    expect(claimedRegeneration.statusCode).toBe(409);
+    expect(claimedRegeneration.json()).toMatchObject({
+      code: "CONFLICT",
+    });
   });
   it("does not register the legacy miniapp password endpoint in formal mode", async () => {
     const response = await app.inject({

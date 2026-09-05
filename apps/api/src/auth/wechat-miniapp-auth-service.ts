@@ -73,6 +73,8 @@ export class WechatMiniappAuthService {
       appId: this.appId,
       bindingCode: bindingCode(),
       openidHash: openidHash(this.appId, openid),
+      requestId: metadata.requestId,
+      sourceClient: metadata.sourceClient,
     });
     if (!identity.userId && invitationToken) {
       if (!MINIAPP_INVITATION_TOKEN_PATTERN.test(invitationToken)) {
