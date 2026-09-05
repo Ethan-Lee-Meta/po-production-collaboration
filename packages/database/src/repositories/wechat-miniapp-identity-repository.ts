@@ -578,4 +578,25 @@ export class WechatMiniappIdentityRepository {
       return { wechatNickname: input.nickname };
     });
   }
+
+  async profileForUser(
+    appId: string,
+    userId: string,
+  ): Promise<{ bindingCode: string; wechatNickname: string | null } | null> {
+    const [identity] = await this.database
+      .select({
+        bindingCode: wechatMiniappIdentities.bindingCode,
+        wechatNickname: wechatMiniappIdentities.wechatNickname,
+      })
+      .from(wechatMiniappIdentities)
+      .where(
+        and(
+          eq(wechatMiniappIdentities.appId, appId),
+          eq(wechatMiniappIdentities.userId, userId),
+          isNull(wechatMiniappIdentities.archivedAt),
+        ),
+      )
+      .limit(1);
+    return identity ?? null;
+  }
 }

@@ -53,6 +53,7 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
   let app: FastifyInstance;
   let adminAuth: { cookie: string; csrf: string };
   let employeeId: string;
+  let loginAttempt = 0;
 
   beforeAll(async () => {
     connection = createDatabase(testDatabaseUrl as string, 4);
@@ -113,7 +114,7 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     const login = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
-      remoteAddress: "127.0.5.1",
+      remoteAddress: `127.0.5.${(loginAttempt += 1)}`,
       payload: { username: "admin", password: "correct-password" },
     });
     adminAuth = authCookies(login.headers["set-cookie"]);
@@ -200,6 +201,20 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     });
     expect(nicknameUpdated.statusCode).toBe(200);
     expect(nicknameUpdated.json()).toEqual({ wechatNickname: "阿甲" });
+
+    const profile = await app.inject({
+      method: "GET",
+      url: "/api/v1/account/miniapp-profile",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-client-kind": "miniapp",
+      },
+    });
+    expect(profile.statusCode).toBe(200);
+    expect(profile.json()).toMatchObject({
+      bindingCode: first.json().bindingCode,
+      wechatNickname: "阿甲",
+    });
 
     const listWithNickname = await app.inject({
       method: "GET",
@@ -731,7 +746,7 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
     const login = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
-      remoteAddress: "127.0.5.2",
+      remoteAddress: "127.0.6.1",
       payload: { username: "viewer", password: "correct-password" },
     });
     const viewerAuth = authCookies(login.headers["set-cookie"]);

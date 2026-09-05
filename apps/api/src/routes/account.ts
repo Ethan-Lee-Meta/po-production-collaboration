@@ -97,6 +97,23 @@ export async function accountRoutes(
     options.guards.requirePermission("system.admin"),
     options.guards.requireCsrf,
   ];
+  const requireMiniappProfile = (request: FastifyRequest) => {
+    if (
+      request.authContext?.authenticationMethod !== "bearer" ||
+      !options.miniappAppId ||
+      !options.miniappIdentityRepository
+    ) {
+      throw new ApplicationError({
+        code: "FORBIDDEN",
+        message: "仅微信小程序登录用户可以访问微信昵称。",
+        statusCode: 403,
+      });
+    }
+    return {
+      appId: options.miniappAppId,
+      repository: options.miniappIdentityRepository,
+    };
+  };
 
   app.put<{ Body: PasswordChangeBody }>(
     "/account/password",
@@ -125,17 +142,7 @@ export async function accountRoutes(
       schema: { body: miniappProfileSchema },
     },
     async (request) => {
-      if (
-        request.authContext?.authenticationMethod !== "bearer" ||
-        !options.miniappAppId ||
-        !options.miniappIdentityRepository
-      ) {
-        throw new ApplicationError({
-          code: "FORBIDDEN",
-          message: "仅微信小程序登录用户可以修改微信昵称。",
-          statusCode: 403,
-        });
-      }
+      const miniappProfile = requireMiniappProfile(request);
       const nickname = request.body.wechatNickname.trim();
       if (!nickname) {
         throw new ApplicationError({
@@ -144,15 +151,14 @@ export async function accountRoutes(
           statusCode: 400,
         });
       }
-      const updated =
-        await options.miniappIdentityRepository.updateNicknameForUser({
-          actorId: authenticatedUserId(request),
-          appId: options.miniappAppId,
-          nickname,
-          requestId: request.id,
-          sourceClient: "miniapp",
-          userId: authenticatedUserId(request),
-        });
+      const updated = await miniappProfile.repository.updateNicknameForUser({
+        actorId: authenticatedUserId(request),
+        appId: miniappProfile.appId,
+        nickname,
+        requestId: request.id,
+        sourceClient: "miniapp",
+        userId: authenticatedUserId(request),
+      });
       if (!updated) {
         throw new ApplicationError({
           code: "NOT_FOUND",
@@ -161,6 +167,26 @@ export async function accountRoutes(
         });
       }
       return updated;
+    },
+  );
+
+  app.get(
+    "/account/miniapp-profile",
+    { preHandler: [options.guards.authenticate] },
+    async (request) => {
+      const miniappProfile = requireMiniappProfile(request);
+      const profile = await miniappProfile.repository.profileForUser(
+        miniappProfile.appId,
+        authenticatedUserId(request),
+      );
+      if (!profile) {
+        throw new ApplicationError({
+          code: "NOT_FOUND",
+          message: "当前微信身份不存在或尚未分配。",
+          statusCode: 404,
+        });
+      }
+      return profile;
     },
   );
 
