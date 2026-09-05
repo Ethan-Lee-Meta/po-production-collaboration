@@ -44,6 +44,7 @@ TEST_DATABASE_URL=postgresql://…/po_flow_test pnpm check
 ### 迁移与发布安全
 
 - `pnpm migration:check`：通过；0022 被识别为追加式迁移，SQL 和快照哈希匹配。
+- `pnpm security:audit` 初检发现 Fastify 与 fast-uri 已公开修复的漏洞；已将 Fastify 升级到 5.12.3，并锁定 fast-uri 3.1.6/4.1.3 修复版本。升级后生产依赖审计通过，完整 `pnpm check` 再次通过。
 - Nginx 模板测试：通过；只允许翻译页同源嵌入，其余四个 HTTPS location 继续禁止嵌入。
 - 生产运维脚本 13 项测试：通过。
 - 正式小程序发布配置校验：通过；使用备案 HTTPS API、合法域名校验开启、角色预览关闭。
