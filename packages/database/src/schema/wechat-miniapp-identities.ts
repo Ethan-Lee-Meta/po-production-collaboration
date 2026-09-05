@@ -17,6 +17,8 @@ export const wechatMiniappIdentities = pgTable(
     appId: varchar("app_id", { length: 64 }).notNull(),
     openidHash: varchar("openid_hash", { length: 64 }).notNull(),
     bindingCode: varchar("binding_code", { length: 32 }).notNull(),
+    wechatNickname: varchar("wechat_nickname", { length: 80 }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
     userId: uuid("user_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -44,6 +46,11 @@ export const wechatMiniappIdentities = pgTable(
       table.userId,
     ),
     index("wechat_miniapp_identities_last_seen_index").on(table.lastSeenAt),
+    index("wechat_miniapp_identities_app_archived_index").on(
+      table.appId,
+      table.archivedAt,
+      table.lastSeenAt,
+    ),
     index("wechat_miniapp_identities_user_index").on(table.userId),
   ],
 );

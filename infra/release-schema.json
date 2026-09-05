@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "releaseId": "miniapp-invitations",
-  "currentSchema": "0021_lowly_overlord",
+  "releaseId": "admin-wechat-usability",
+  "currentSchema": "0022_admin_wechat_usability",
   "minimumDatabaseSchema": "0019_overrated_the_renegades",
-  "maximumDatabaseSchema": "0021_lowly_overlord",
+  "maximumDatabaseSchema": "0022_admin_wechat_usability",
   "compatiblePreviousReleases": [
     {
-      "releaseId": "main-edd49e4",
+      "releaseId": "miniapp-invitations",
       "minimumDatabaseSchema": "0019_overrated_the_renegades",
-      "maximumDatabaseSchema": "0021_lowly_overlord",
+      "maximumDatabaseSchema": "0022_admin_wechat_usability",
       "approval": {
-        "approvedAt": "2026-08-31T00:00:00.000Z",
-        "reviewer": "miniapp-invitation-review",
-        "reason": "The previous release ignores the new invitation table and remains read-compatible after additive migration 0021."
+        "approvedAt": "2026-09-05T00:00:00.000Z",
+        "reviewer": "admin-wechat-usability-review",
+        "reason": "The previous miniapp-invitations release ignores nullable nickname and archive columns and remains read-compatible after additive migration 0022."
       }
     }
   ]

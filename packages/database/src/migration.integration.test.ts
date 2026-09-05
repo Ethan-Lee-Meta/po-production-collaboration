@@ -32,7 +32,7 @@ describeWithDatabase("migration verification", () => {
     `);
 
     expect(verified).toMatchObject({
-      currentTag: "0021_lowly_overlord",
+      currentTag: "0022_admin_wechat_usability",
       status: "current",
     });
     expect(after?.count).toBe(before?.count);
@@ -47,14 +47,14 @@ describeWithDatabase("migration verification", () => {
         `);
         const inspection = await inspectMigrationState(transaction);
         expect(inspection).toMatchObject({
-          currentTag: "0020_production_operations",
+          currentTag: "0021_lowly_overlord",
           status: "behind",
         });
         await verifyMigrationState(transaction);
       }),
     ).rejects.toThrow("run the explicit migration command");
     await expect(verifyMigrationState(connection.db)).resolves.toMatchObject({
-      currentTag: "0021_lowly_overlord",
+      currentTag: "0022_admin_wechat_usability",
     });
   });
 
@@ -78,7 +78,7 @@ describeWithDatabase("migration verification", () => {
     await applyMigrations(connection.db);
     await applyMigrations(connection.db);
     const inspection = await inspectMigrationState(connection.db);
-    expect(inspection.applied).toHaveLength(22);
+    expect(inspection.applied).toHaveLength(23);
     expect(inspection.status).toBe("current");
   });
 });

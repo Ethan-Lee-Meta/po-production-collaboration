@@ -16,6 +16,7 @@ export interface WechatMiniappIdentityRecord {
   userDisplayName: string | null;
   userId: string | null;
   username: string | null;
+  wechatNickname: string | null;
 }
 
 export interface WechatMiniappUserRecord {
@@ -54,32 +55,75 @@ export class WechatMiniappIdentityRepository {
     appId: string;
     bindingCode: string;
     openidHash: string;
+    requestId?: string;
+    sourceClient?: string;
     now?: Date;
   }): Promise<{ id: string; bindingCode: string; userId: string | null }> {
     const now = input.now ?? new Date();
-    const [record] = await this.database
-      .insert(wechatMiniappIdentities)
-      .values({
-        appId: input.appId,
-        bindingCode: input.bindingCode,
-        openidHash: input.openidHash,
-        firstSeenAt: now,
-        lastSeenAt: now,
-      })
-      .onConflictDoUpdate({
-        target: [
-          wechatMiniappIdentities.appId,
-          wechatMiniappIdentities.openidHash,
-        ],
-        set: { lastSeenAt: now },
-      })
-      .returning({
-        bindingCode: wechatMiniappIdentities.bindingCode,
-        id: wechatMiniappIdentities.id,
-        userId: wechatMiniappIdentities.userId,
-      });
-    if (!record) throw new Error("Miniapp identity upsert returned no record");
-    return record;
+    return this.database.transaction(async (transaction) => {
+      const [created] = await transaction
+        .insert(wechatMiniappIdentities)
+        .values({
+          appId: input.appId,
+          bindingCode: input.bindingCode,
+          openidHash: input.openidHash,
+          firstSeenAt: now,
+          lastSeenAt: now,
+        })
+        .onConflictDoNothing({
+          target: [
+            wechatMiniappIdentities.appId,
+            wechatMiniappIdentities.openidHash,
+          ],
+        })
+        .returning({
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          id: wechatMiniappIdentities.id,
+          userId: wechatMiniappIdentities.userId,
+        });
+      if (created) return created;
+
+      const [existing] = await transaction
+        .select({
+          archivedAt: wechatMiniappIdentities.archivedAt,
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          id: wechatMiniappIdentities.id,
+          userId: wechatMiniappIdentities.userId,
+        })
+        .from(wechatMiniappIdentities)
+        .where(
+          and(
+            eq(wechatMiniappIdentities.appId, input.appId),
+            eq(wechatMiniappIdentities.openidHash, input.openidHash),
+          ),
+        )
+        .for("update")
+        .limit(1);
+      if (!existing)
+        throw new Error("Miniapp identity upsert returned no record");
+
+      await transaction
+        .update(wechatMiniappIdentities)
+        .set({ archivedAt: null, lastSeenAt: now })
+        .where(eq(wechatMiniappIdentities.id, existing.id));
+      if (existing.archivedAt) {
+        await transaction.insert(auditEvents).values({
+          action: "miniapp_identity.restored",
+          actorId: existing.userId,
+          entityId: existing.id,
+          entityType: "wechat_miniapp_identity",
+          oldValue: { archivedAt: existing.archivedAt.toISOString() },
+          newValue: { archivedAt: null, bindingCode: existing.bindingCode },
+          requestId: input.requestId,
+          sourceClient: input.sourceClient ?? "miniapp",
+        });
+      }
+      return {
+        bindingCode: existing.bindingCode,
+        id: existing.id,
+        userId: existing.userId,
+      };
+    });
   }
 
   async list(appId: string): Promise<WechatMiniappIdentityRecord[]> {
@@ -94,10 +138,16 @@ export class WechatMiniappIdentityRepository {
           userDisplayName: users.displayName,
           userId: wechatMiniappIdentities.userId,
           username: users.username,
+          wechatNickname: wechatMiniappIdentities.wechatNickname,
         })
         .from(wechatMiniappIdentities)
         .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
-        .where(eq(wechatMiniappIdentities.appId, appId))
+        .where(
+          and(
+            eq(wechatMiniappIdentities.appId, appId),
+            isNull(wechatMiniappIdentities.archivedAt),
+          ),
+        )
         .orderBy(desc(wechatMiniappIdentities.lastSeenAt)),
       userRoleKeys(this.database),
     ]);
@@ -296,6 +346,7 @@ export class WechatMiniappIdentityRepository {
           userDisplayName: users.displayName,
           userId: wechatMiniappIdentities.userId,
           username: users.username,
+          wechatNickname: wechatMiniappIdentities.wechatNickname,
         })
         .from(wechatMiniappIdentities)
         .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
@@ -412,6 +463,7 @@ export class WechatMiniappIdentityRepository {
           userDisplayName: users.displayName,
           userId: wechatMiniappIdentities.userId,
           username: users.username,
+          wechatNickname: wechatMiniappIdentities.wechatNickname,
         })
         .from(wechatMiniappIdentities)
         .leftJoin(users, eq(wechatMiniappIdentities.userId, users.id))
@@ -429,6 +481,101 @@ export class WechatMiniappIdentityRepository {
         ...updated,
         roleKeys: assignedRoleRows.map(({ key }) => key as RoleKey),
       };
+    });
+  }
+
+  async archive(input: {
+    actorId: string;
+    appId: string;
+    identityId: string;
+    requestId: string;
+    sourceClient: string;
+    now?: Date;
+  }): Promise<"archived" | "assigned" | "not_found"> {
+    const now = input.now ?? new Date();
+    return this.database.transaction(async (transaction) => {
+      const [identity] = await transaction
+        .select({
+          archivedAt: wechatMiniappIdentities.archivedAt,
+          bindingCode: wechatMiniappIdentities.bindingCode,
+          id: wechatMiniappIdentities.id,
+          userId: wechatMiniappIdentities.userId,
+        })
+        .from(wechatMiniappIdentities)
+        .where(
+          and(
+            eq(wechatMiniappIdentities.id, input.identityId),
+            eq(wechatMiniappIdentities.appId, input.appId),
+          ),
+        )
+        .for("update")
+        .limit(1);
+      if (!identity || identity.archivedAt) return "not_found";
+      if (identity.userId) return "assigned";
+
+      await transaction
+        .update(wechatMiniappIdentities)
+        .set({ archivedAt: now })
+        .where(eq(wechatMiniappIdentities.id, identity.id));
+      await transaction.insert(auditEvents).values({
+        action: "miniapp_identity.archived",
+        actorId: input.actorId,
+        entityId: identity.id,
+        entityType: "wechat_miniapp_identity",
+        oldValue: { archivedAt: null },
+        newValue: {
+          archivedAt: now.toISOString(),
+          bindingCode: identity.bindingCode,
+        },
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+      return "archived";
+    });
+  }
+
+  async updateNicknameForUser(input: {
+    actorId: string;
+    appId: string;
+    nickname: string;
+    requestId: string;
+    sourceClient: string;
+    userId: string;
+    now?: Date;
+  }): Promise<{ wechatNickname: string } | null> {
+    return this.database.transaction(async (transaction) => {
+      const [identity] = await transaction
+        .select({
+          id: wechatMiniappIdentities.id,
+          wechatNickname: wechatMiniappIdentities.wechatNickname,
+        })
+        .from(wechatMiniappIdentities)
+        .where(
+          and(
+            eq(wechatMiniappIdentities.appId, input.appId),
+            eq(wechatMiniappIdentities.userId, input.userId),
+            isNull(wechatMiniappIdentities.archivedAt),
+          ),
+        )
+        .for("update")
+        .limit(1);
+      if (!identity) return null;
+
+      await transaction
+        .update(wechatMiniappIdentities)
+        .set({ wechatNickname: input.nickname })
+        .where(eq(wechatMiniappIdentities.id, identity.id));
+      await transaction.insert(auditEvents).values({
+        action: "miniapp_identity.nickname_updated",
+        actorId: input.actorId,
+        entityId: identity.id,
+        entityType: "wechat_miniapp_identity",
+        oldValue: { wechatNickname: identity.wechatNickname },
+        newValue: { wechatNickname: input.nickname },
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+      return { wechatNickname: input.nickname };
     });
   }
 }

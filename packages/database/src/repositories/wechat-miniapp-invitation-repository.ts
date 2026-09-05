@@ -156,6 +156,53 @@ export class WechatMiniappInvitationRepository {
     });
   }
 
+  async rotate(input: {
+    actorId: string;
+    appId: string;
+    invitationId: string;
+    requestId: string;
+    sourceClient: string;
+    tokenHash: string;
+  }): Promise<WechatMiniappInvitationRecord | null> {
+    return this.database.transaction(async (transaction) => {
+      const [rotated] = await transaction
+        .update(wechatMiniappInvitations)
+        .set({ tokenHash: input.tokenHash })
+        .where(
+          and(
+            eq(wechatMiniappInvitations.id, input.invitationId),
+            eq(wechatMiniappInvitations.appId, input.appId),
+            isNull(wechatMiniappInvitations.claimedAt),
+            isNull(wechatMiniappInvitations.revokedAt),
+          ),
+        )
+        .returning({
+          claimedAt: wechatMiniappInvitations.claimedAt,
+          claimedByIdentityId: wechatMiniappInvitations.claimedByIdentityId,
+          createdAt: wechatMiniappInvitations.createdAt,
+          displayName: wechatMiniappInvitations.displayName,
+          id: wechatMiniappInvitations.id,
+          revokedAt: wechatMiniappInvitations.revokedAt,
+          roleKeys: wechatMiniappInvitations.roleKeys,
+        });
+      if (!rotated) return null;
+      await transaction.insert(auditEvents).values({
+        action: "miniapp_invitation.rotated",
+        actorId: input.actorId,
+        entityId: rotated.id,
+        entityType: "wechat_miniapp_invitation",
+        newValue: {
+          displayName: rotated.displayName,
+          roleKeys: rotated.roleKeys,
+          tokenRotated: true,
+        },
+        requestId: input.requestId,
+        sourceClient: input.sourceClient,
+      });
+      return { ...rotated, roleKeys: rotated.roleKeys as RoleKey[] };
+    });
+  }
+
   async claim(input: {
     appId: string;
     identityId: string;
