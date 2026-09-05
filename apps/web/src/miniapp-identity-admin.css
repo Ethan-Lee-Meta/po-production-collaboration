@@ -17,10 +17,11 @@
 .miniapp-identity-panel {
   position: relative;
   z-index: 1;
-  width: min(1180px, 96vw);
-  max-height: 90vh;
+  box-sizing: border-box;
+  width: min(1600px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
   overflow: auto;
-  padding: 28px;
+  padding: 24px;
   background: #fffdf8;
   box-shadow: 0 30px 90px rgba(7, 24, 27, 0.32);
 }
@@ -73,7 +74,36 @@
 .miniapp-identity-table-wrap table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1080px;
+  min-width: 1360px;
+  table-layout: fixed;
+}
+
+.miniapp-identity-col-code {
+  width: 150px;
+}
+
+.miniapp-identity-col-nickname {
+  width: 110px;
+}
+
+.miniapp-identity-col-current {
+  width: 145px;
+}
+
+.miniapp-identity-col-time {
+  width: 125px;
+}
+
+.miniapp-identity-col-name {
+  width: 155px;
+}
+
+.miniapp-identity-col-roles {
+  width: 390px;
+}
+
+.miniapp-identity-col-actions {
+  width: 135px;
 }
 
 .miniapp-identity-table-wrap th,
@@ -88,6 +118,20 @@
   background: #ede9df;
   color: #334846;
   font-size: 12px;
+}
+
+.miniapp-identity-table-wrap th:last-child,
+.miniapp-identity-table-wrap td:last-child {
+  position: sticky;
+  right: 0;
+  z-index: 2;
+  background: #fffdf8;
+  box-shadow: -8px 0 12px -12px rgba(7, 24, 27, 0.85);
+}
+
+.miniapp-identity-table-wrap th:last-child {
+  z-index: 3;
+  background: #ede9df;
 }
 
 .miniapp-identity-name {
@@ -123,7 +167,7 @@
 .miniapp-identity-actions {
   display: grid;
   gap: 8px;
-  min-width: 100px;
+  min-width: 112px;
 }
 
 .miniapp-identity-actions .button {
@@ -194,9 +238,9 @@
 
 .miniapp-invitation-permissions {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
-  gap: 12px;
+  gap: 10px 16px;
 }
 
 .miniapp-invitation-permissions > span {
@@ -204,7 +248,7 @@
   font-size: 13px;
 }
 
-.miniapp-invitation-form input,
+.miniapp-invitation-form input:not([type="checkbox"]),
 .miniapp-invitation-form select,
 .miniapp-invitation-links input {
   box-sizing: border-box;
@@ -216,7 +260,6 @@
 }
 
 .miniapp-invitation-history > header,
-.miniapp-invitation-row,
 .miniapp-invitation-result > header {
   display: flex;
   gap: 16px;
@@ -224,7 +267,31 @@
   justify-content: space-between;
 }
 
+.miniapp-invitation-history-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.miniapp-invitation-history-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.miniapp-invitation-history-controls input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
 .miniapp-invitation-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(260px, 1.25fr) max-content;
+  align-items: center;
+  gap: 18px;
   padding: 13px 0;
   border-top: 1px solid #ddd5c5;
 }
@@ -234,11 +301,23 @@
   flex: none;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
+}
+
+.miniapp-invitation-row-actions .button {
+  min-width: 0;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+
+.miniapp-invitation-row-actions-history {
+  min-width: 188px;
 }
 
 .miniapp-invitation-row > div {
   display: grid;
   gap: 4px;
+  min-width: 0;
 }
 
 .miniapp-invitation-row small,
@@ -252,6 +331,21 @@
 
 .miniapp-invitation-status.active {
   color: #9b5d18;
+}
+
+@media (max-width: 980px) {
+  .miniapp-invitation-row {
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .miniapp-invitation-meta {
+    grid-column: 1;
+  }
+
+  .miniapp-invitation-row-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
 
 .miniapp-invitation-result {
@@ -337,6 +431,26 @@
   .miniapp-invitation-row {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .miniapp-invitation-history > header,
+  .miniapp-invitation-history-controls {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .miniapp-invitation-history-controls {
+    gap: 8px;
+  }
+
+  .miniapp-invitation-row {
+    grid-template-columns: 1fr;
+  }
+
+  .miniapp-invitation-meta,
+  .miniapp-invitation-row-actions {
+    grid-column: 1;
+    grid-row: auto;
   }
 
   .miniapp-invitation-row-actions {

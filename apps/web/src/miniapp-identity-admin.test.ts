@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   identityMayArchive,
+  invitationHistoryCount,
   invitationStatus,
+  visibleInvitations,
   type MiniappIdentity,
   type MiniappInvitation,
 } from "./miniapp-identity-admin.js";
@@ -52,5 +54,16 @@ describe("miniapp identity administration", () => {
     expect(
       invitationStatus(invitation(null, "2026-09-05T01:00:00.000Z")),
     ).toEqual({ active: false, label: "已撤销" });
+  });
+
+  it("hides historical invitations by default and reveals them on request", () => {
+    const active = invitation(null, null);
+    const claimed = invitation("2026-09-05T01:00:00.000Z", null);
+    const revoked = invitation(null, "2026-09-05T02:00:00.000Z");
+    const invitations = [active, claimed, revoked];
+
+    expect(visibleInvitations(invitations, false)).toEqual([active]);
+    expect(visibleInvitations(invitations, true)).toEqual(invitations);
+    expect(invitationHistoryCount(invitations)).toBe(2);
   });
 });
