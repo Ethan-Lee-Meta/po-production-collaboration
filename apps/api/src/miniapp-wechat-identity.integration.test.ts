@@ -111,10 +111,11 @@ describeWithDatabase("formal WeChat miniapp identity flow", () => {
       { roleId: viewerRole.id, userId: viewer.id },
     ]);
 
+    loginAttempt += 1;
     const login = await app.inject({
       method: "POST",
       url: "/api/v1/auth/login",
-      remoteAddress: `127.0.5.${(loginAttempt += 1)}`,
+      remoteAddress: `127.0.5.${loginAttempt}`,
       payload: { username: "admin", password: "correct-password" },
     });
     adminAuth = authCookies(login.headers["set-cookie"]);
