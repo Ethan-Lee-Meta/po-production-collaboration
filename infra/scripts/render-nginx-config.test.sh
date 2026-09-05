@@ -31,6 +31,26 @@ if (( security_header_count != 5 )); then
   echo "Every HTTPS response location must retain the security header set." >&2
   exit 1
 fi
+same_origin_frame_count=$(grep -Fc 'add_header X-Frame-Options "SAMEORIGIN" always;' "$rendered")
+if (( same_origin_frame_count != 1 )); then
+  echo "Only the translation page may allow same-origin framing." >&2
+  exit 1
+fi
+deny_frame_count=$(grep -Fc 'add_header X-Frame-Options "DENY" always;' "$rendered")
+if (( deny_frame_count != 4 )); then
+  echo "Every other HTTPS response location must deny framing." >&2
+  exit 1
+fi
+self_frame_ancestor_count=$(grep -Fc "frame-ancestors 'self'" "$rendered")
+if (( self_frame_ancestor_count != 1 )); then
+  echo "Only the translation page may declare a same-origin frame ancestor." >&2
+  exit 1
+fi
+no_frame_ancestor_count=$(grep -Fc "frame-ancestors 'none'" "$rendered")
+if (( no_frame_ancestor_count != 4 )); then
+  echo "Every other HTTPS response location must block frame ancestors." >&2
+  exit 1
+fi
 grep -Fq 'add_header Cache-Control "no-store" always;' "$rendered"
 cache_revalidate_count=$(grep -Fc 'add_header Cache-Control "no-cache" always;' "$rendered")
 if (( cache_revalidate_count != 3 )); then
