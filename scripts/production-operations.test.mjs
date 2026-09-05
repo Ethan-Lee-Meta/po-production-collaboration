@@ -210,3 +210,12 @@ test("CI bounds public image pulls so retries cannot hang forever", async () => 
   );
   assert.equal(boundedPulls?.length, 2);
 });
+
+test("production deploy bundles Linux x64 native dependencies", async () => {
+  const preparation = await readFile(
+    `${repositoryRoot}/infra/scripts/prepare-pnpm-bootstrap-image.sh`,
+    "utf8",
+  );
+  const targetFlags = preparation.match(/--cpu x64 --os linux/g);
+  assert.equal(targetFlags?.length, 2);
+});
