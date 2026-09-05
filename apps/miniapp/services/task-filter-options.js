@@ -24,7 +24,14 @@ function taskScopeForRoles(roles) {
     : "mine";
 }
 
+function taskScopeLabelForRoles(roles) {
+  return taskScopeForRoles(roles) === "all"
+    ? "全部 PO 与全部节点"
+    : "仅本人已分配节点";
+}
+
 module.exports = {
   stageOptions,
   taskScopeForRoles,
+  taskScopeLabelForRoles,
 };

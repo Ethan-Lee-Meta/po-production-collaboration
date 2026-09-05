@@ -5,6 +5,7 @@ const require = createRequire(import.meta.url);
 const {
   stageOptions,
   taskScopeForRoles,
+  taskScopeLabelForRoles,
 } = require("../services/task-filter-options.js");
 
 assert.deepEqual(
@@ -39,5 +40,9 @@ assert.equal(taskScopeForRoles(["sales"]), "all");
 assert.equal(taskScopeForRoles(["viewer"]), "all");
 assert.equal(taskScopeForRoles(["front_finishing"]), "mine");
 assert.equal(taskScopeForRoles([]), "mine");
+assert.equal(taskScopeLabelForRoles(["administrator"]), "全部 PO 与全部节点");
+assert.equal(taskScopeLabelForRoles(["sales"]), "全部 PO 与全部节点");
+assert.equal(taskScopeLabelForRoles(["viewer"]), "全部 PO 与全部节点");
+assert.equal(taskScopeLabelForRoles(["front_finishing"]), "仅本人已分配节点");
 
 console.log("小程序节点筛选与账号范围校验通过。");

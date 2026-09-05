@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 
 const {
   buildQuery,
+  didFieldUpdateCommit,
   fieldInputType,
   poStateLabels,
   progressPercent,
@@ -14,6 +15,33 @@ test("caps displayed task progress at one hundred percent", () => {
   assert.equal(
     progressPercent({ releasedQuantity: 1_050, orderedQuantity: 1_000 }),
     100,
+  );
+});
+
+test("reconciles a committed update after the success response is lost", () => {
+  assert.equal(
+    didFieldUpdateCommit(
+      { type: "text", status: { version: 2, value: "old" } },
+      "new value",
+      { type: "text", status: { version: 3, value: "new value" } },
+    ),
+    true,
+  );
+  assert.equal(
+    didFieldUpdateCommit(
+      { type: "number", status: { version: 4, numericValue: 100 } },
+      "25",
+      { type: "number", status: { version: 5, numericValue: 125 } },
+    ),
+    true,
+  );
+  assert.equal(
+    didFieldUpdateCommit(
+      { type: "text", status: { version: 2, value: "old" } },
+      "ours",
+      { type: "text", status: { version: 3, value: "another update" } },
+    ),
+    false,
   );
 });
 

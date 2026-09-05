@@ -50,6 +50,11 @@ import type {
   WorkflowTask,
   WorkflowTaskDetail,
 } from "./types.js";
+import {
+  WORKFLOW_FIELD_COUNT,
+  WORKFLOW_STAGE_COUNT,
+  workflowSummaryText,
+} from "./workflow-summary.js";
 
 const appRootElement = document.querySelector<HTMLDivElement>("#app");
 if (!appRootElement) throw new Error("Application root is missing");
@@ -262,7 +267,7 @@ function renderShell(): void {
             )
             .join("")}
         </nav>
-        <div class="sidebar-note"><span>V3</span><p>13 个生产节点<br />53 个状态字段</p></div>
+        <div class="sidebar-note"><span>V3</span><p>${workflowSummaryText()}</p></div>
         <button class="user-card" data-action="logout" type="button"><span>${escapeHtml(initials)}</span><span><strong>${escapeHtml(state.session.user.displayName)}</strong><small>${escapeHtml(state.session.user.username)}</small></span><b>退出</b></button>
       </aside>
       <div class="app-main">
@@ -941,7 +946,7 @@ async function renderProgress(): Promise<void> {
   state.tasks = response.items;
   const groups = groupTasks(response.items);
   workspace().innerHTML = `
-    ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", "查看每张 PO 的 13 个节点和 53 个小状态。", exportAction)}
+    ${pageHeading("03", "FULL PROGRESS · 全节点状态", "完整进度", `查看每张 PO 的 ${WORKFLOW_STAGE_COUNT} 个节点和 ${WORKFLOW_FIELD_COUNT} 个小状态。`, exportAction)}
     ${progressAccessNotice()}
     ${filterForm("progress")}
     <section id="progress-results" class="results-panel progress-results"><header><p><b>${groups.length}</b> 张 PO · ${response.items.length} 个节点</p><div class="track-legend"><span class="ready">当前</span><span class="complete">完成</span><span class="locked">等待</span><span class="skipped">跳过</span></div></header>${progressMatrix(groups)}<details class="progress-card-section"><summary>查看流程卡片</summary>${progressRows(groups)}</details></section>`;
@@ -985,7 +990,7 @@ function bindProgressButtons(): void {
 
 async function showProgressDetail(poId: string): Promise<void> {
   const root = modal(
-    '<aside class="drawer progress-drawer"><div class="drawer-loading"><span></span>正在合并 53 个状态...</div></aside>',
+    `<aside class="drawer progress-drawer"><div class="drawer-loading"><span></span>正在合并 ${WORKFLOW_FIELD_COUNT} 个状态...</div></aside>`,
   );
   try {
     const progress = await api.purchaseOrderProgress(poId);

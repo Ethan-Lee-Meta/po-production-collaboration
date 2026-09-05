@@ -7,6 +7,7 @@ import {
   seedWorkflowV3,
 } from "@po-flow/database";
 import type { FastifyInstance } from "fastify";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "./app.js";
@@ -47,6 +48,7 @@ describeWithDatabase("global progress read scope", () => {
   let app: FastifyInstance;
   let connection: DatabaseConnection;
   let auth: Map<string, { cookie: string; csrf: string }>;
+  let userIds: Map<string, string>;
 
   beforeAll(async () => {
     connection = createDatabase(testDatabaseUrl as string, 4);
@@ -72,9 +74,7 @@ describeWithDatabase("global progress read scope", () => {
         { username: "viewer", displayName: "只读人员", passwordHash },
       ])
       .returning({ id: schema.users.id, username: schema.users.username });
-    const userIds = new Map(
-      insertedUsers.map((user) => [user.username, user.id]),
-    );
+    userIds = new Map(insertedUsers.map((user) => [user.username, user.id]));
 
     for (const [username, roleKey] of [
       ["admin", "administrator"],
@@ -203,6 +203,36 @@ describeWithDatabase("global progress read scope", () => {
     });
     expect(forbidden.statusCode).toBe(403);
     expect(forbidden.json().code).toBe("FORBIDDEN");
+  });
+
+  it("keeps an assigned read-only task non-editable in task details", async () => {
+    await createAndActivate();
+    const viewer = requiredAuth("viewer");
+    const listed = await app.inject({
+      method: "GET",
+      url: "/api/v1/workflow-tasks?scope=all&bucket=all&stageKey=production_order",
+      headers: { cookie: viewer.cookie },
+    });
+    expect(listed.statusCode).toBe(200);
+    const task = listed.json().items[0] as { id: string } | undefined;
+    const viewerId = userIds.get("viewer");
+    if (!task || !viewerId) throw new Error("Expected viewer task fixture");
+    await connection.db
+      .update(schema.purchaseOrderStageTasks)
+      .set({ assigneeUserId: viewerId })
+      .where(eq(schema.purchaseOrderStageTasks.id, task.id));
+
+    const detail = await app.inject({
+      method: "GET",
+      url: `/api/v1/workflow-tasks/${task.id}`,
+      headers: { cookie: viewer.cookie },
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toMatchObject({
+      id: task.id,
+      canEdit: false,
+      editBlockReason: "read_only_account",
+    });
   });
 
   it("returns explicit edit rights and block reasons for full PO progress", async () => {

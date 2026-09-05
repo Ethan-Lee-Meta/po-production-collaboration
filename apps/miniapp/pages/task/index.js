@@ -12,6 +12,7 @@ const {
 } = require("../../services/style-image-domain");
 const {
   fieldInputType,
+  didFieldUpdateCommit,
   progressPercent,
   progressStateLabels,
   statusValue,
@@ -479,6 +480,27 @@ Page({
       await this.loadTask(field.key);
       wx.showToast({ title: "更新成功", icon: "success" });
     } catch (error) {
+      if (!error.statusCode) {
+        await this.loadTask(field.key);
+        const refreshedField = this.data.fields.find(
+          (candidate) => candidate.key === field.key,
+        );
+        if (didFieldUpdateCommit(field, field.draft, refreshedField)) {
+          this.setData({
+            error: "",
+            note: "",
+            lastUpdate: {
+              fieldKey: field.key,
+              title: "状态更新成功",
+              message: `${field.label}已由服务器保存；网络返回延迟，页面已同步最新结果。`,
+              releasedQuantity: this.data.task.releasedQuantity,
+              orderedQuantity: this.data.task.orderedQuantity,
+            },
+          });
+          wx.showToast({ title: "更新成功", icon: "success" });
+          return;
+        }
+      }
       if (error.code === "OVERPRODUCTION_CONFIRMATION_REQUIRED") {
         wx.showModal({
           title: "数量超过订单",

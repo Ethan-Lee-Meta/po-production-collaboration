@@ -1,6 +1,9 @@
 const config = require("../../config");
 const api = require("../../services/api");
 const session = require("../../services/session");
+const {
+  taskScopeLabelForRoles,
+} = require("../../services/task-filter-options");
 
 const roleLabels = {
   administrator: "管理者 / 订单管理",
@@ -37,9 +40,7 @@ Page({
         roleLabels: user.roles.map((role) => roleLabels[role] || role),
       },
       initials: user.displayName.slice(0, 1),
-      taskScope: user.roles.includes("administrator")
-        ? "全部 PO 与全部节点"
-        : "仅本人已分配节点",
+      taskScope: taskScopeLabelForRoles(user.roles),
       isRolePreview,
       canPreviewRoles:
         config.ROLE_PREVIEW_ENABLED &&

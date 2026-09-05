@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@po-flow/contracts": "workspace:*",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
