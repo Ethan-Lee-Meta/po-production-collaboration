@@ -268,7 +268,7 @@ function renderShell(): void {
             .join("")}
         </nav>
         <div class="sidebar-note"><span>V3</span><p>${workflowSummaryText()}</p></div>
-        <button class="user-card" data-action="logout" type="button"><span>${escapeHtml(initials)}</span><span><strong>${escapeHtml(state.session.user.displayName)}</strong><small>${escapeHtml(state.session.user.username)}</small></span><b>退出</b></button>
+        <div class="user-card"><span>${escapeHtml(initials)}</span><span><strong>${escapeHtml(state.session.user.displayName)}</strong><small>${escapeHtml(state.session.user.username)}</small></span><button class="user-card-logout" data-action="logout" type="button">退出登录</button></div>
       </aside>
       <div class="app-main">
         <header class="topbar">
@@ -303,6 +303,7 @@ function bindGlobalActions(): void {
     .querySelectorAll<HTMLElement>("[data-action=logout]")
     .forEach((button) => {
       button.addEventListener("click", async () => {
+        if (!window.confirm("确定退出当前账号吗？")) return;
         try {
           await closeSession(api.logout);
         } finally {
