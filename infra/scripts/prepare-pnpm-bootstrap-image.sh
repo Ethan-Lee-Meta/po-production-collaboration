@@ -72,8 +72,10 @@ mkdir -p \
 (
   cd "$repository_root"
   pnpm --filter @po-flow/api deploy --prod --legacy \
+    --cpu x64 --os linux \
     "$staging_root/rootfs/opt/po-flow-api"
   pnpm --filter @po-flow/worker deploy --prod --legacy \
+    --cpu x64 --os linux \
     "$staging_root/rootfs/opt/po-flow-worker"
 ) >&2
 cp -a "$repository_root/apps/web/dist/." \
