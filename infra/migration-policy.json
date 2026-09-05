@@ -190,7 +190,7 @@
       "tag": "0022_admin_wechat_usability",
       "classification": "additive",
       "sqlSha256": "aaef4748643afe3cfb25d3bd8b035e7f64b94c279e1a1e0fd90c5942620c4a88",
-      "snapshotSha256": "6b910ab45cdf62d884161e0a3bc435d1b6a11ac408241e7f98b4dd369c4b4040"
+      "snapshotSha256": "0e1ae1d161f7d4b0194485e31740de953f9d1e76a4a0dccf25d3251c883665a7"
     }
   ]
 }
