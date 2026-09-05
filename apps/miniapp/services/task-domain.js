@@ -72,8 +72,31 @@ function updatePayload(field, draft, overproductionConfirmed = false) {
   return { kind: "value", value: String(draft).trim(), expectedVersion };
 }
 
+function didFieldUpdateCommit(previousField, draft, refreshedField) {
+  const previousStatus = previousField?.status;
+  const refreshedStatus = refreshedField?.status;
+  if (
+    !previousStatus ||
+    !refreshedStatus ||
+    refreshedStatus.version !== previousStatus.version + 1
+  ) {
+    return false;
+  }
+  if (previousField.type === "number") {
+    return (
+      refreshedStatus.numericValue ===
+      (previousStatus.numericValue || 0) + Number(draft)
+    );
+  }
+  if (previousField.type === "boolean") {
+    return refreshedStatus.value === Boolean(draft);
+  }
+  return refreshedStatus.value === String(draft).trim();
+}
+
 module.exports = {
   buildQuery,
+  didFieldUpdateCommit,
   fieldInputType,
   poStateLabels,
   progressPercent,

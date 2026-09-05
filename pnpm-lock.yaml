@@ -156,6 +156,9 @@ importers:
 
   apps/web:
     devDependencies:
+      '@po-flow/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       typescript:
         specifier: 'catalog:'
         version: 7.0.2

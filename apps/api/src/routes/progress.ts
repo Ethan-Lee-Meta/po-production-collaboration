@@ -310,7 +310,19 @@ export async function progressRoutes(
       if (!actor.canViewAll && task.assigneeUserId !== actor.id) {
         throw forbidden();
       }
-      return task;
+      const access = progressEditAccess({
+        actorId: actor.id,
+        assigneeUserId: task.assigneeUserId,
+        canWrite: actor.canWrite,
+        isAdmin: actor.isAdmin,
+        purchaseOrderState: task.purchaseOrderState,
+        taskState: task.state,
+      });
+      return {
+        ...task,
+        canEdit: access.canEdit,
+        editBlockReason: access.blockReason,
+      };
     },
   );
 
