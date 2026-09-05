@@ -20,9 +20,13 @@ const roleLabels = {
 
 Page({
   data: {
+    bindingCode: "",
     user: null,
     loggingOut: false,
+    nicknameDraft: "",
     rolePreviewEnabled: config.ROLE_PREVIEW_ENABLED,
+    savedNickname: "",
+    savingNickname: false,
   },
 
   onShow() {
@@ -51,6 +55,52 @@ Page({
         user.roles.includes("administrator") ||
         user.permissions.includes("miniapp.identity.manage"),
     });
+    if (!isRolePreview) void this.loadMiniappProfile();
+  },
+
+  async loadMiniappProfile() {
+    try {
+      const profile = await api.get("/account/miniapp-profile");
+      this.setData({
+        bindingCode: profile.bindingCode || "",
+        nicknameDraft: profile.wechatNickname || "",
+        savedNickname: profile.wechatNickname || "",
+      });
+    } catch {
+      /* A legacy or preview session can continue without miniapp profile data. */
+    }
+  },
+
+  onNicknameInput(event) {
+    this.setData({ nicknameDraft: event.detail.value });
+  },
+
+  async saveNickname() {
+    if (this.data.savingNickname) return;
+    const wechatNickname = this.data.nicknameDraft.trim();
+    if (!wechatNickname) {
+      wx.showToast({ title: "请填写微信昵称", icon: "none" });
+      return;
+    }
+    this.setData({ savingNickname: true });
+    try {
+      const profile = await api.put("/account/miniapp-profile", {
+        wechatNickname,
+      });
+      this.setData({
+        nicknameDraft: profile.wechatNickname,
+        savedNickname: profile.wechatNickname,
+      });
+      wx.showToast({ title: "昵称已保存" });
+    } catch (error) {
+      wx.showToast({
+        title: error.message || "昵称保存失败",
+        icon: "none",
+        duration: 3000,
+      });
+    } finally {
+      this.setData({ savingNickname: false });
+    }
   },
 
   openMiniappIdentities() {

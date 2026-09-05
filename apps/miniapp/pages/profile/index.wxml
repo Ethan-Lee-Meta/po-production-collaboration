@@ -2,6 +2,12 @@
   <text class="eyebrow">ACCOUNT / ROLE</text>
   <view class="identity"><text class="avatar">{{initials}}</text><view><text class="name">{{user.displayName}}</text><text class="username">{{user.username}}</text></view></view>
   <view wx:if="{{isRolePreview}}" class="test-identity-note">本机测试身份：后续操作会以此账号写入流程和审计记录。</view>
+  <view wx:else class="nickname-card">
+    <view><text class="nickname-title">微信昵称</text><text class="nickname-code">{{bindingCode || '微信身份已连接'}}</text></view>
+    <text class="nickname-help">请填写便于管理员识别的微信昵称；这是您主动填写的称呼。</text>
+    <input maxlength="80" placeholder="例如：阿芳" value="{{nicknameDraft}}" bindinput="onNicknameInput" />
+    <button bindtap="saveNickname" loading="{{savingNickname}}" disabled="{{savingNickname || !nicknameDraft}}">{{savedNickname ? '更新昵称' : '保存昵称'}}</button>
+  </view>
   <view class="role-card"><text>当前角色</text><text wx:for="{{user.roleLabels}}" wx:key="*this">{{item}}</text></view>
   <view class="profile-rules"><view><text>任务范围</text><text>{{taskScope}}</text></view><view><text>流程规则</text><text>上游放行后才可更新</text></view><view><text>操作记录</text><text>每次更新永久留痕</text></view></view>
   <button wx:if="{{canManageSpecialProcess}}" class="workflow-settings-entry" bindtap="openWorkflowSettings">特殊工序授权</button>

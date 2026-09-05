@@ -5,6 +5,7 @@ const originalPage = global.Page;
 global.Page = () => {};
 const {
   displayRoleName,
+  invitationResultView,
   invitationStatus,
   invitationView,
   mayManage,
@@ -89,4 +90,20 @@ test("presents invitation roles with neutral names", () => {
   assert.equal(invitation.active, true);
   assert.equal(invitation.roleLabel, "制作前段 / 只读");
   assert.equal(invitation.statusLabel, "待领取");
+});
+
+test("presents regenerated invitation materials with a reusable primary link", () => {
+  const result = invitationResultView(
+    {
+      fallbackUrl: "https://example.test/invite/new-token",
+      invitation: { roleKeys: ["front_finishing"] },
+      miniProgramCodeDataUrl: null,
+      urlLink: "https://wxaurl.cn/new-link",
+      warnings: [],
+    },
+    [{ key: "front_finishing", name: "前整" }],
+  );
+  assert.equal(result.primaryLink, "https://wxaurl.cn/new-link");
+  assert.equal(result.roleLabel, "制作前段");
+  assert.equal(result.hasDistinctFallback, true);
 });
