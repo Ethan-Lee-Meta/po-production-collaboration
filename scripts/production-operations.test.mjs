@@ -219,3 +219,27 @@ test("production deploy bundles Linux x64 native dependencies", async () => {
   const targetFlags = preparation.match(/--cpu x64 --os linux/g);
   assert.equal(targetFlags?.length, 2);
 });
+
+test("public web verification waits for the target release after Nginx reload", async () => {
+  const deployment = await readFile(
+    `${repositoryRoot}/infra/scripts/deploy.sh`,
+    "utf8",
+  );
+  const verification = deployment.slice(
+    deployment.indexOf("verify_public_web()"),
+    deployment.indexOf('export APP_IMAGE="$image_tag"'),
+  );
+  const retryEnd = verification.indexOf("  done");
+  assert.ok(retryEnd > 0);
+  for (const marker of [
+    "public_web_ready=false",
+    "id=\"app\"",
+    "id=\"translation-app\"",
+    '"commit"',
+    "public_web_ready=true",
+  ]) {
+    const index = verification.indexOf(marker);
+    assert.ok(index >= 0 && index < retryEnd, `marker is not retried: ${marker}`);
+  }
+  assert.match(verification, /Public web did not switch to the target release in time/);
+});

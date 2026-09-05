@@ -349,23 +349,29 @@ verify_public_web() {
   local origin_url="https://$public_host"
   local https_resolver="$public_host:443:127.0.0.1"
   local http_resolver="$public_host:80:127.0.0.1"
+  local public_web_ready=false
 
   for attempt in $(seq 1 20); do
-    if index_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/"); then
+    if index_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/") &&
+      grep -Fq 'id="app"' <<<"$index_body" &&
+      translation_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/translations.html") &&
+      grep -Fq 'id="translation-app"' <<<"$translation_body" &&
+      release_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/release.json") &&
+      grep -Fq '"commit"' <<<"$release_body"; then
+      public_web_ready=true
       break
     fi
     sleep 1
   done
-  translation_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/translations.html")
-  release_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/release.json")
+  if [[ "$public_web_ready" != true ]]; then
+    echo "Public web did not switch to the target release in time." >&2
+    return 1
+  fi
   missing_status=$(
     curl --silent --resolve "$https_resolver" --output /dev/null --write-out '%{http_code}' "$origin_url/assets/definitely-missing.js"
   )
   http_status=$(curl --silent --resolve "$http_resolver" --output /dev/null --write-out '%{http_code}' "http://$public_host/")
 
-  grep -Fq 'id="app"' <<<"$index_body"
-  grep -Fq 'id="translation-app"' <<<"$translation_body"
-  grep -Fq '"commit"' <<<"$release_body"
   if [[ "$missing_status" != "404" ]]; then
     echo "Missing static assets must return 404, received $missing_status." >&2
     return 1
