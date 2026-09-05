@@ -235,11 +235,21 @@ test("public web verification waits for the target release after Nginx reload", 
     "public_web_ready=false",
     "id=\"app\"",
     "id=\"translation-app\"",
-    '"commit"',
+    "$release_sha",
     "public_web_ready=true",
   ]) {
     const index = verification.indexOf(marker);
     assert.ok(index >= 0 && index < retryEnd, `marker is not retried: ${marker}`);
   }
   assert.match(verification, /Public web did not switch to the target release in time/);
+});
+
+test("Nginx keeps the public company portal separate from the workspace", async () => {
+  const nginx = await readFile(
+    `${repositoryRoot}/infra/nginx/po-flow.conf`,
+    "utf8",
+  );
+  assert.match(nginx, /location = \/ \{[\s\S]*root \/var\/www\/jianyi-icp;/);
+  assert.match(nginx, /location = \/portal\.css \{/);
+  assert.match(nginx, /location = \/system \{[\s\S]*return 308 \/system\//);
 });

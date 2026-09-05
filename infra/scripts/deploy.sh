@@ -342,9 +342,11 @@ extract_web_client() {
 
 verify_public_web() {
   local index_body
+  local portal_body
   local translation_body
   local release_body
   local missing_status
+  local portal_css_status
   local http_status
   local origin_url="https://$public_host"
   local https_resolver="$public_host:443:127.0.0.1"
@@ -352,12 +354,12 @@ verify_public_web() {
   local public_web_ready=false
 
   for attempt in $(seq 1 20); do
-    if index_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/") &&
+    if index_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/system/") &&
       grep -Fq 'id="app"' <<<"$index_body" &&
       translation_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/translations.html") &&
       grep -Fq 'id="translation-app"' <<<"$translation_body" &&
       release_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/release.json") &&
-      grep -Fq '"commit"' <<<"$release_body"; then
+      grep -Fq "$release_sha" <<<"$release_body"; then
       public_web_ready=true
       break
     fi
@@ -367,11 +369,20 @@ verify_public_web() {
     echo "Public web did not switch to the target release in time." >&2
     return 1
   fi
+  portal_body=$(curl --fail --silent --show-error --resolve "$https_resolver" "$origin_url/")
+  portal_css_status=$(
+    curl --silent --resolve "$https_resolver" --output /dev/null --write-out '%{http_code}' "$origin_url/portal.css"
+  )
   missing_status=$(
     curl --silent --resolve "$https_resolver" --output /dev/null --write-out '%{http_code}' "$origin_url/assets/definitely-missing.js"
   )
   http_status=$(curl --silent --resolve "$http_resolver" --output /dev/null --write-out '%{http_code}' "http://$public_host/")
 
+  grep -Fq '东莞市建意针织有限公司' <<<"$portal_body"
+  if [[ "$portal_css_status" != "200" ]]; then
+    echo "Public portal stylesheet must return 200, received $portal_css_status." >&2
+    return 1
+  fi
   if [[ "$missing_status" != "404" ]]; then
     echo "Missing static assets must return 404, received $missing_status." >&2
     return 1
@@ -380,7 +391,7 @@ verify_public_web() {
     echo "HTTP must redirect to HTTPS, received $http_status." >&2
     return 1
   fi
-  echo "Public web smoke test passed over HTTPS for main and translation pages."
+  echo "Public web smoke test passed for the company portal, workspace and translation pages."
 }
 
 export APP_IMAGE="$image_tag"
