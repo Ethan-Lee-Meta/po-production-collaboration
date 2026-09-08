@@ -116,6 +116,152 @@ function conditionalRequired(
 export class ProgressRepository {
   constructor(private readonly database: Database) {}
 
+  // The caller holds the PO row lock and creates the PO version in this transaction.
+  async synchronizeOrderedQuantity(
+    transaction: Parameters<Parameters<Database["transaction"]>[0]>[0],
+    previous: typeof purchaseOrders.$inferSelect,
+    updated: typeof purchaseOrders.$inferSelect,
+    actor: WorkflowActor,
+    reason: string,
+  ): Promise<typeof purchaseOrders.$inferSelect> {
+    if (previous.orderedQuantity === updated.orderedQuantity) return updated;
+    const tasks = await transaction
+      .select()
+      .from(purchaseOrderStageTasks)
+      .where(eq(purchaseOrderStageTasks.purchaseOrderId, updated.id))
+      .orderBy(asc(purchaseOrderStageTasks.sequence))
+      .for("update");
+    const setup = tasks.find((task) => task.stageKey === "po_setup");
+    if (!setup) return updated;
+    const [snapshot] = await transaction
+      .select()
+      .from(purchaseOrderWorkflowSnapshots)
+      .where(eq(purchaseOrderWorkflowSnapshots.id, setup.workflowSnapshotId))
+      .limit(1);
+    if (!snapshot) throw new Error("PO setup has no workflow snapshot");
+    const definition = snapshot.definition as WorkflowSnapshotDefinition;
+    const values = await transaction
+      .select()
+      .from(statusValues)
+      .where(eq(statusValues.workflowSnapshotId, setup.workflowSnapshotId))
+      .for("update");
+    const valueByField = new Map(
+      values.map((value) => [value.fieldKey, value]),
+    );
+    const now = new Date();
+    for (const current of values) {
+      const isOrderQuantity =
+        current.stageKey === "po_setup" &&
+        current.fieldKey === "order_quantity";
+      const field = definition.fields.find(
+        (candidate) => candidate.key === current.fieldKey,
+      );
+      if (
+        !isOrderQuantity &&
+        (field?.type !== "number" ||
+          current.stageKey === "po_setup" ||
+          current.manuallyCompleted ||
+          current.state === "locked" ||
+          current.state === "skipped" ||
+          current.numericValue === null)
+      )
+        continue;
+      const numericValue = isOrderQuantity
+        ? updated.orderedQuantity
+        : current.numericValue;
+      const state =
+        isOrderQuantity || (numericValue ?? 0) >= updated.orderedQuantity
+          ? "complete"
+          : (numericValue ?? 0) > 0
+            ? "partial"
+            : "ready";
+      if (!isOrderQuantity && state === current.state) continue;
+      const [next] = await transaction
+        .update(statusValues)
+        .set({
+          ...(isOrderQuantity
+            ? {
+                value: updated.orderedQuantity,
+                numericValue: updated.orderedQuantity,
+              }
+            : {}),
+          state,
+          version: current.version + 1,
+          updatedBy: actor.id,
+          updatedAt: now,
+          completedAt:
+            state === "complete" ? (current.completedAt ?? now) : null,
+        })
+        .where(eq(statusValues.id, current.id))
+        .returning();
+      if (!next)
+        throw new Error("PO quantity synchronization did not update a field");
+      valueByField.set(next.fieldKey, next);
+      await transaction.insert(statusEvents).values({
+        customerId: updated.customerId,
+        purchaseOrderId: updated.id,
+        statusValueId: next.id,
+        stageKey: next.stageKey,
+        fieldKey: next.fieldKey,
+        eventType: "order_quantity_revised",
+        oldValue: current.value,
+        newValue: next.value,
+        cumulativeQuantity: next.numericValue,
+        actorId: actor.id,
+        sourceClient: actor.sourceClient,
+        note: reason,
+      });
+    }
+    const [nextSetup] = await transaction
+      .update(purchaseOrderStageTasks)
+      .set({
+        releasedQuantity: updated.orderedQuantity,
+        version: setup.version + 1,
+        updatedAt: now,
+      })
+      .where(eq(purchaseOrderStageTasks.id, setup.id))
+      .returning();
+    if (!nextSetup)
+      throw new Error("PO quantity synchronization did not update setup");
+    tasks[tasks.findIndex((task) => task.id === setup.id)] = nextSetup;
+    // Revisit each reachable stage: an unchanged upstream release does not imply
+    // downstream completion thresholds stayed unchanged. Actual production is retained.
+    for (let index = 0; index < tasks.length - 1; index += 1) {
+      const task = tasks[index];
+      if (task && task.state !== "locked" && task.releasedQuantity > 0) {
+        await this.propagate(
+          transaction,
+          updated,
+          definition,
+          tasks,
+          valueByField,
+          task.sequence,
+          now,
+        );
+      }
+    }
+    const finalTask = tasks[tasks.length - 1];
+    const isComplete =
+      finalTask?.state === "complete" &&
+      finalTask.releasedQuantity >= updated.orderedQuantity;
+    const state = isComplete
+      ? "completed"
+      : updated.state === "completed"
+        ? "active"
+        : updated.state;
+    if (state !== updated.state) {
+      const [result] = await transaction
+        .update(purchaseOrders)
+        .set({ state, updatedAt: now })
+        .where(eq(purchaseOrders.id, updated.id))
+        .returning();
+      if (!result)
+        throw new Error("PO quantity synchronization did not update lifecycle");
+      return result;
+    }
+    return updated;
+  }
+
   async canDecideSpecialProcess(userId: string): Promise<boolean> {
     const [assignment] = await this.database
       .select({ id: workflowResponsibilityAssignments.id })

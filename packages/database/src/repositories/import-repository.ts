@@ -5,6 +5,7 @@ import {
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 
 import type { Database } from "../client.js";
+import { ProgressRepository } from "./progress-repository.js";
 import { auditEvents } from "../schema/audit.js";
 import { customers } from "../schema/customers.js";
 import { jobs } from "../schema/jobs.js";
@@ -522,7 +523,16 @@ export class ImportRepository {
                 throw new Error("Imported PO update did not return a record");
               }
               const oldSnapshot = purchaseOrderSnapshot(current);
-              const nextSnapshot = purchaseOrderSnapshot(updated);
+              const synchronized = await new ProgressRepository(
+                this.database,
+              ).synchronizeOrderedQuantity(
+                transaction,
+                current,
+                updated,
+                actor,
+                translatedInput.reason,
+              );
+              const nextSnapshot = purchaseOrderSnapshot(synchronized);
               await transaction.insert(purchaseOrderVersions).values({
                 changeReason: translatedInput.reason,
                 createdBy: actor.id,

@@ -700,9 +700,11 @@ function showEditPoForm(po: PurchaseOrder): void {
           reason: text("reason"),
           customerStyle: text("customerStyle"),
           descriptionOriginal: optional("descriptionOriginal"),
-          descriptionZh: text("descriptionZh") || po.descriptionZh,
+          ...(text("descriptionZh")
+            ? { descriptionZh: text("descriptionZh") }
+            : {}),
           colorOriginal: optional("colorOriginal"),
-          colorZh: text("colorZh") || po.colorZh,
+          ...(text("colorZh") ? { colorZh: text("colorZh") } : {}),
           destinationCountry: text("destinationCountry").toUpperCase(),
           destinationAddress: optional("destinationAddress"),
           freightMethodOriginal: optional("freightMethodOriginal"),

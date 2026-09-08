@@ -12,6 +12,7 @@ import {
 } from "drizzle-orm";
 
 import type { Database } from "../client.js";
+import { ProgressRepository } from "./progress-repository.js";
 import { isTestPurchaseOrderExtraData } from "./test-purchase-order-deletion-repository.js";
 import { auditEvents } from "../schema/audit.js";
 import { customers } from "../schema/customers.js";
@@ -357,7 +358,16 @@ export class PurchaseOrderRepository {
         throw new Error("PO update did not return a record");
       }
       const oldSnapshot = purchaseOrderSnapshot(current);
-      const nextSnapshot = purchaseOrderSnapshot(updated);
+      const synchronized = await new ProgressRepository(
+        this.database,
+      ).synchronizeOrderedQuantity(
+        transaction,
+        current,
+        updated,
+        actor,
+        reason,
+      );
+      const nextSnapshot = purchaseOrderSnapshot(synchronized);
       await transaction.insert(purchaseOrderVersions).values({
         purchaseOrderId: id,
         version: nextVersion,
