@@ -29,3 +29,13 @@ export async function csrfToken(page: Page): Promise<string> {
   if (!cookie) throw new Error("CSRF cookie is missing");
   return cookie.value;
 }
+
+export async function logout(page: Page): Promise<void> {
+  page.once("dialog", async (dialog) => {
+    expect(dialog.type()).toBe("confirm");
+    expect(dialog.message()).toBe("确定退出当前账号吗？");
+    await dialog.accept();
+  });
+  await page.getByRole("button", { name: /退出/ }).click();
+  await expect(page.getByRole("heading", { name: "进入工作台" })).toBeVisible();
+}
