@@ -2,6 +2,7 @@ import { inspectOoxmlBuffer } from "@po-flow/file-security";
 import ExcelJS from "exceljs";
 import { readParserFile } from "../content-cache.js";
 import type { ParserFile } from "../contracts.js";
+import { normalizeXlsx } from "./normalize-xlsx.js";
 import {
   assertParserActive,
   parserDeadline,
@@ -67,9 +68,15 @@ async function loadWorkbook(file: ParserFile): Promise<ExcelJS.Workbook> {
     const buffer = await readParserFile(file);
     assertParserActive(file, deadline);
     inspectOoxmlBuffer(buffer);
+    const normalized = await withinParserDeadline(
+      normalizeXlsx(buffer),
+      file,
+      deadline,
+    );
+    assertParserActive(file, deadline);
     const workbook = new ExcelJS.Workbook();
     await withinParserDeadline(
-      workbook.xlsx.load(Uint8Array.from(buffer).buffer),
+      workbook.xlsx.load(Uint8Array.from(normalized).buffer),
       file,
       deadline,
     );

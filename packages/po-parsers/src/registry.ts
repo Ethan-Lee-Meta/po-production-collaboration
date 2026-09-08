@@ -10,6 +10,7 @@ import { extractStyleImages } from "./style-image-extractor.js";
 interface DetectedParser {
   detection: DetectionResult;
   parser: PurchaseOrderParser;
+  failedParserKeys?: readonly string[];
 }
 
 function validateConfidence(confidence: number, parserKey: string): void {
@@ -58,6 +59,7 @@ export class ParserRegistry {
   }
 
   async select(file: ParserFile): Promise<DetectedParser> {
+    const failedParserKeys: string[] = [];
     const detections = await Promise.all(
       this.parsers.map(async (parser): Promise<DetectedParser | null> => {
         try {
@@ -65,6 +67,7 @@ export class ParserRegistry {
           validateConfidence(detection.confidence, parser.key);
           return { detection, parser };
         } catch {
+          failedParserKeys.push(parser.key);
           return null;
         }
       }),
@@ -77,7 +80,11 @@ export class ParserRegistry {
     }
     const fallbackDetection = await this.fallback.detect(file);
     validateConfidence(fallbackDetection.confidence, this.fallback.key);
-    return { detection: fallbackDetection, parser: this.fallback };
+    return {
+      detection: fallbackDetection,
+      parser: this.fallback,
+      failedParserKeys: failedParserKeys.sort(),
+    };
   }
 
   async parse(file: ParserFile): Promise<ParserRunResult> {
@@ -96,7 +103,16 @@ export class ParserRegistry {
         detection: selected.detection,
         fields,
         drafts,
-        issues: parserIssues,
+        issues: selected.failedParserKeys?.length
+          ? [
+              ...parserIssues,
+              {
+                code: "PARSER_DETECTION_FAILED",
+                message: `文件读取或格式解析失败（${selected.failedParserKeys.join(", ")}），请检查文件内容，或使用 Excel 另存为 XLSX 后重试。`,
+                severity: "review" as const,
+              },
+            ]
+          : parserIssues,
         masterDataCandidates,
         styleImages: [],
       };
