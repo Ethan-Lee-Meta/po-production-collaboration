@@ -39,6 +39,7 @@ const actionLabels: Record<string, string> = {
   "status.image_uploaded": "上传款式图片",
   "status.manually_completed": "手工完成状态",
   "status.quantity_added": "增加完成数量",
+  "status.order_quantity_revised": "同步订单修订数量",
   "status.value_updated": "更新节点状态",
   "trade_profile.created": "新增主体资料",
   "trade_profile.updated": "更新主体资料",

@@ -10,9 +10,17 @@ import {
   purchaseOrders,
   purchaseOrderWorkflowSnapshots,
   statusValues,
+  statusEvents,
+  sourceFiles,
+  purchaseOrderVersions,
   users,
 } from "../schema/index.js";
 import { seedWorkflowV3 } from "../seeds/workflow-v3.js";
+import {
+  PurchaseOrderRepository,
+  PurchaseOrderConflictError,
+} from "./purchase-order-repository.js";
+import { ImportRepository } from "./import-repository.js";
 import {
   WorkflowActivationConflictError,
   WorkflowAlreadyActivatedError,
@@ -116,6 +124,213 @@ describeWithDatabase("WorkflowRepository", () => {
     }
     return { id, requestId: "test-request", sourceClient: "test" };
   }
+
+  it("revises 1200 to 1000 atomically with setup, history and concurrency protection", async () => {
+    const po = await createPurchaseOrder("K14", "WM8455819");
+    await connection.db
+      .update(purchaseOrders)
+      .set({ orderedQuantity: 1200 })
+      .where(eq(purchaseOrders.id, po.id));
+    await repository.activatePurchaseOrder(po.id, po.rowVersion, actor());
+    const orders = new PurchaseOrderRepository(connection.db);
+    await orders.mutate(
+      po.id,
+      { rowVersion: 2, orderedQuantity: 1000, reason: "客户确认减量" },
+      actor(),
+    );
+    const [updated] = await connection.db
+      .select()
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.id, po.id));
+    expect(updated).toMatchObject({
+      orderedQuantity: 1000,
+      currentVersion: 2,
+      rowVersion: 3,
+      batchNumber: "K14",
+    });
+    const tasks = await connection.db
+      .select()
+      .from(purchaseOrderStageTasks)
+      .where(eq(purchaseOrderStageTasks.purchaseOrderId, po.id));
+    expect(tasks.find((task) => task.stageKey === "po_setup")).toMatchObject({
+      releasedQuantity: 1000,
+      state: "complete",
+    });
+    expect(
+      tasks
+        .filter((task) => task.stageKey !== "po_setup")
+        .every((task) => task.releasedQuantity === 0),
+    ).toBe(true);
+    const [quantity] = await connection.db
+      .select()
+      .from(statusValues)
+      .where(
+        and(
+          eq(statusValues.purchaseOrderId, po.id),
+          eq(statusValues.fieldKey, "order_quantity"),
+        ),
+      );
+    expect(quantity).toMatchObject({
+      value: 1000,
+      numericValue: 1000,
+      version: 2,
+    });
+    const events = await connection.db
+      .select()
+      .from(statusEvents)
+      .where(eq(statusEvents.purchaseOrderId, po.id));
+    expect(events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          eventType: "order_quantity_revised",
+          oldValue: 1200,
+          newValue: 1000,
+          note: "客户确认减量",
+        }),
+      ]),
+    );
+    await expect(
+      orders.mutate(
+        po.id,
+        { rowVersion: 2, orderedQuantity: 800, reason: "stale edit" },
+        actor(),
+      ),
+    ).rejects.toBeInstanceOf(PurchaseOrderConflictError);
+    const versions = await connection.db
+      .select()
+      .from(purchaseOrderVersions)
+      .where(eq(purchaseOrderVersions.purchaseOrderId, po.id));
+    expect(versions).toHaveLength(1);
+    expect(versions[0]?.snapshot.orderedQuantity).toBe(1000);
+  });
+
+  it.each([800, 1200])(
+    "retains real production counts when target changes to %i",
+    async (quantity) => {
+      const po = await createPurchaseOrder("K14", "PO-PRODUCTION");
+      await repository.activatePurchaseOrder(po.id, po.rowVersion, actor());
+      const [field] = await connection.db
+        .select()
+        .from(statusValues)
+        .where(
+          and(
+            eq(statusValues.purchaseOrderId, po.id),
+            eq(statusValues.stageKey, "po_setup"),
+            eq(statusValues.fieldKey, "order_quantity"),
+          ),
+        );
+      expect(field).toBeDefined();
+      // Use an actual numeric production field from the frozen workflow definition.
+      const [snapshot] = await connection.db
+        .select()
+        .from(purchaseOrderWorkflowSnapshots)
+        .where(eq(purchaseOrderWorkflowSnapshots.purchaseOrderId, po.id));
+      const definition = snapshot?.definition as {
+        fields: { key: string; stageKey: string; type: string }[];
+      };
+      const production = definition.fields.find(
+        (item) => item.type === "number" && item.stageKey !== "po_setup",
+      );
+      if (!production) throw new Error("Expected a numeric production field");
+      await connection.db
+        .update(statusValues)
+        .set({ value: 1000, numericValue: 1000, state: "complete", version: 1 })
+        .where(
+          and(
+            eq(statusValues.purchaseOrderId, po.id),
+            eq(statusValues.fieldKey, production.key),
+          ),
+        );
+      await new PurchaseOrderRepository(connection.db).mutate(
+        po.id,
+        { rowVersion: 2, orderedQuantity: quantity, reason: "客户调整" },
+        actor(),
+      );
+      const [actual] = await connection.db
+        .select()
+        .from(statusValues)
+        .where(
+          and(
+            eq(statusValues.purchaseOrderId, po.id),
+            eq(statusValues.fieldKey, production.key),
+          ),
+        );
+      expect(actual).toMatchObject({
+        value: 1000,
+        numericValue: 1000,
+        state: quantity < 1000 ? "complete" : "partial",
+      });
+    },
+  );
+
+  it("synchronizes a revised import without replacing its workflow or batch", async () => {
+    const po = await createPurchaseOrder("K14", "PO-REVISED");
+    await repository.activatePurchaseOrder(po.id, po.rowVersion, actor());
+    const [source] = await connection.db
+      .insert(sourceFiles)
+      .values({
+        customerId,
+        sha256: "c".repeat(64),
+        originalName: "revised.xlsx",
+        storedName: "revised.xlsx",
+        storageKey: "source-files/revised.xlsx",
+        mediaType:
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        sizeBytes: 100,
+        state: "review",
+        uploadedBy: actor().id,
+        metadata: {
+          drafts: [{ draftKey: "revision" }],
+          fields: [],
+          issues: [],
+        },
+      })
+      .returning();
+    if (!source) throw new Error("Expected source fixture");
+    await new ImportRepository(connection.db).acceptReview(
+      source.id,
+      {
+        reason: "客户修订文件",
+        drafts: [
+          {
+            draftKey: "revision",
+            customerCode: "WALLIS",
+            poNumber: po.poNumber,
+            customerStyle: po.customerStyle,
+            descriptionZh: po.descriptionZh,
+            colorZh: po.colorZh,
+            destinationCountry: "GB",
+            orderedQuantity: 800,
+          },
+        ],
+      },
+      actor(),
+    );
+    const [updated] = await connection.db
+      .select()
+      .from(purchaseOrders)
+      .where(eq(purchaseOrders.id, po.id));
+    expect(updated).toMatchObject({
+      orderedQuantity: 800,
+      batchNumber: "K14",
+      currentVersion: 2,
+    });
+    const [setup] = await connection.db
+      .select()
+      .from(purchaseOrderStageTasks)
+      .where(
+        and(
+          eq(purchaseOrderStageTasks.purchaseOrderId, po.id),
+          eq(purchaseOrderStageTasks.stageKey, "po_setup"),
+        ),
+      );
+    expect(setup).toMatchObject({ releasedQuantity: 800 });
+    const versions = await connection.db
+      .select()
+      .from(purchaseOrderVersions)
+      .where(eq(purchaseOrderVersions.purchaseOrderId, po.id));
+    expect(versions[0]).toMatchObject({ sourceFileId: source.id, version: 2 });
+  });
 
   it("activates the complete V3 snapshot and releases the first real task", async () => {
     const purchaseOrder = await createPurchaseOrder("K101", "PO-ODD");

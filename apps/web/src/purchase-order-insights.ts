@@ -63,6 +63,7 @@ const actionLabels: Record<string, string> = {
   "status.image_uploaded": "上传款式图片",
   "status.manually_completed": "手工完成状态",
   "status.quantity_added": "增加完成数量",
+  "status.order_quantity_revised": "同步订单修订数量",
   "status.value_updated": "更新节点状态",
   "workflow.activated": "激活生产流程",
   "workflow.special_process_decided": "决定特殊工序",

@@ -74,7 +74,7 @@ export function inferNextExFactoryDate(
   const month = Number(match[2]);
   const submitted = shanghaiYearAndMonth(submittedAt);
   const year =
-    submitted.month >= 11 && month <= 2 ? submitted.year + 1 : submitted.year;
+    submitted.month >= 9 && month <= 2 ? submitted.year + 1 : submitted.year;
   return isoDate(year, month, day);
 }
 
@@ -158,7 +158,12 @@ export function extractNextFields(
           quantity ? normalizeInteger(quantity.text) : undefined,
         ),
       ].filter((field): field is ExtractedField => field !== undefined);
-      fields.push(...extracted);
+      fields.push(
+        ...extracted.map((field) => ({
+          ...field,
+          provenance: { ...field.provenance, sheet: sheet.name },
+        })),
+      );
     }
   }
   fields.push(...extractExplicitXlsxMasterDataFields(content));
@@ -167,7 +172,7 @@ export function extractNextFields(
 
 export class NextPurchaseOrderParser implements PurchaseOrderParser {
   readonly key = "next-po-xlsx";
-  readonly version = "1.0.0";
+  readonly version = "1.0.1";
   readonly priority = 30;
 
   async detect(file: ParserFile): Promise<DetectionResult> {

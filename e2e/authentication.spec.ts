@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { adminPassword, csrfToken, login } from "./helpers.js";
+import { adminPassword, csrfToken, login, logout } from "./helpers.js";
 
 test("remembered login has a long-lived cookie and logout revokes it", async ({
   page,
@@ -10,8 +10,8 @@ test("remembered login has a long-lived cookie and logout revokes it", async ({
     ({ name }) => name === "po_session",
   );
   expect(session?.expires ?? 0).toBeGreaterThan(Date.now() / 1_000 + 29 * 86400);
-  await page.getByRole("button", { name: /退出/ }).click();
-  await expect(page.getByRole("heading", { name: "进入工作台" })).toBeVisible();
+  await logout(page);
+  expect((await page.context().cookies()).some(({name}) => name === "po_session")).toBe(false);
 });
 
 test("a reset user must change password before hash navigation", async ({ page }) => {
@@ -36,7 +36,7 @@ test("a reset user must change password before hash navigation", async ({ page }
   );
   expect(reset.status()).toBe(200);
   const temporaryPassword = (await reset.json()).temporaryPassword as string;
-  await page.getByRole("button", { name: /退出/ }).click();
+  await logout(page);
   await login(page, { password: temporaryPassword, username: "liu-liang" });
   await page.evaluate(() => {
     window.location.hash = "#admin";

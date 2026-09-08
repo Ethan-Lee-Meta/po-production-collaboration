@@ -306,6 +306,9 @@ Totals : 500`);
     ).toBe("2027-02-02");
     expect(
       inferNextExFactoryDate("15/01", new Date("2026-10-20T04:00:00Z")),
+    ).toBe("2027-01-15");
+    expect(
+      inferNextExFactoryDate("15/01", new Date("2026-08-20T04:00:00Z")),
     ).toBe("2026-01-15");
   });
 });
