@@ -287,6 +287,9 @@ export interface SourceFileRecord {
 }
 
 export interface ParsedImportDraft {
+  batchNumber?: string;
+  batchNumberManual?: boolean;
+  existingBatchNumber?: string;
   draftKey?: string;
   customerCode?: string;
   poNumber?: string;

@@ -11,6 +11,7 @@ import {
   type ImportedStyleImageRepository,
   ImportMixedCustomerError,
   ImportPurchaseOrderConflictError,
+  ImportBatchNumberConflictError,
   type ImportRepository,
   ImportReviewMismatchError,
   ImportReviewStateError,
@@ -191,6 +192,9 @@ function mapUploadError(error: unknown): never {
 }
 
 function mapReviewError(error: unknown): never {
+  if (error instanceof ImportBatchNumberConflictError) {
+    throw applicationError("CONFLICT", error.message, 409);
+  }
   if (error instanceof SourceFileNotFoundError) {
     throw applicationError("NOT_FOUND", "导入文件不存在。", 404);
   }
@@ -290,6 +294,32 @@ export async function importRoutes(
     options.guards.requirePermission("import.write"),
     options.guards.requireCsrf,
   ];
+
+  app.post(
+    "/batch-number-context",
+    { preHandler: writeGuards },
+    async (request) => {
+      const input = parse(
+        z.object({
+          drafts: z
+            .array(
+              z.object({
+                customerCode: z
+                  .string()
+                  .trim()
+                  .max(30)
+                  .toUpperCase()
+                  .optional(),
+                poNumber: z.string().trim().max(100).optional(),
+              }),
+            )
+            .max(2000),
+        }),
+        request.body,
+      );
+      return options.repository.batchNumberContext(input.drafts);
+    },
+  );
 
   app.get<{ Querystring: Record<string, string | undefined> }>(
     "/",

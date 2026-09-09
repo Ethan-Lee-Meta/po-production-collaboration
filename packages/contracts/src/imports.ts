@@ -18,6 +18,12 @@ export type ImportStyleImageDecision = z.infer<
 >;
 
 export const importReviewDraftSchema = z.object({
+  batchNumber: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^K[1-9][0-9]{0,14}$/)
+    .optional(),
   draftKey: z.string().trim().min(1).max(150),
   customerCode: z.string().trim().min(1).max(30).toUpperCase(),
   poNumber: z.string().trim().min(1).max(100),

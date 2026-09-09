@@ -249,6 +249,140 @@ describeWithDatabase("source-file import API", () => {
     expect(audit?.action).toBe("source_file.queued");
   });
 
+  it("previews global batches, saves the chosen number, and rejects occupied or revised batch changes", async () => {
+    const context = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/imports/batch-number-context",
+        headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+        payload: {
+          drafts: [
+            { customerCode: "wallis", poNumber: reviewedDraft.poNumber },
+          ],
+        },
+      });
+    expect((await context()).json()).toEqual({
+      nextBatchNumber: "K1",
+      existingOrders: [],
+    });
+    const id = (await upload()).json().sourceFile.id as string;
+    await markReadyForReview(id);
+    const accepted = await accept(id, { ...reviewedDraft, batchNumber: "k40" });
+    expect(accepted.statusCode).toBe(200);
+    expect(accepted.json().activationFailures).toEqual([]);
+    const [po] = await connection.db.select().from(schema.purchaseOrders);
+    expect(po).toMatchObject({ batchNumber: "K40", currentVersion: 1 });
+    const [setup] = await connection.db
+      .select()
+      .from(schema.statusValues)
+      .where(eq(schema.statusValues.fieldKey, "factory_number"));
+    expect(setup?.value).toBe("K40");
+    expect((await context()).json()).toEqual({
+      nextBatchNumber: "K41",
+      existingOrders: [
+        {
+          customerCode: "WALLIS",
+          poNumber: reviewedDraft.poNumber,
+          batchNumber: "K40",
+        },
+      ],
+    });
+    const revisionId = (
+      await upload({ content: Buffer.from("%PDF-1.7\nrevision batch fixture") })
+    ).json().sourceFile.id as string;
+    await markReadyForReview(revisionId);
+    const conflict = await accept(revisionId, {
+      ...reviewedDraft,
+      poNumber: "NEW-PO",
+      batchNumber: "K40",
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json().detail).toContain("K40");
+    expect(
+      (await accept(revisionId, { ...reviewedDraft, batchNumber: "K41" }))
+        .statusCode,
+    ).toBe(409);
+    expect(
+      (
+        await accept(revisionId, {
+          ...reviewedDraft,
+          batchNumber: "K40",
+          orderedQuantity: 200,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      await connection.db.select().from(schema.purchaseOrders),
+    ).toMatchObject([
+      { batchNumber: "K40", currentVersion: 2, orderedQuantity: 200 },
+    ]);
+  });
+
+  it("rolls back the entire file on batch conflicts and serializes competing imports", async () => {
+    const createReview = async (suffix: string, keys: string[]) => {
+      const id = (
+        await upload({ content: Buffer.from(`%PDF-1.7\n${suffix}`) })
+      ).json().sourceFile.id as string;
+      await markReadyForReview(id);
+      await connection.db
+        .update(schema.sourceFiles)
+        .set({
+          metadata: {
+            drafts: keys.map((draftKey) => ({ draftKey })),
+            fields: [],
+            issues: [],
+          },
+        })
+        .where(eq(schema.sourceFiles.id, id));
+      return id;
+    };
+    const first = await createReview("first", [reviewedDraft.draftKey]);
+    const second = await createReview("second", [reviewedDraft.draftKey]);
+    const results = await Promise.all([
+      accept(first, {
+        ...reviewedDraft,
+        poNumber: "RACE-A",
+        batchNumber: "K50",
+      }),
+      accept(second, {
+        ...reviewedDraft,
+        poNumber: "RACE-B",
+        batchNumber: "K50",
+      }),
+    ]);
+    expect(results.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    const multi = await createReview("multi", ["a", "b"]);
+    const submit = (batches: string[]) =>
+      app.inject({
+        method: "POST",
+        url: `/api/v1/imports/${multi}/accept`,
+        headers: { cookie: auth.cookie, "x-csrf-token": auth.csrf },
+        payload: {
+          reason: "核对批号",
+          drafts: ["a", "b"].map((draftKey, index) => ({
+            ...reviewedDraft,
+            draftKey,
+            poNumber: `MULTI-${draftKey}`,
+            batchNumber: batches[index],
+          })),
+        },
+      });
+    expect((await submit(["K51", "K50"])).statusCode).toBe(409);
+    expect((await submit(["K51", "K51"])).statusCode).toBe(409);
+    expect(
+      await connection.db.select().from(schema.purchaseOrders),
+    ).toHaveLength(1);
+    const [pending] = await connection.db
+      .select()
+      .from(schema.sourceFiles)
+      .where(eq(schema.sourceFiles.id, multi));
+    expect(pending?.state).toBe("review");
+    expect((await submit(["K51", "K52"])).statusCode).toBe(200);
+    expect(
+      await connection.db.select().from(schema.purchaseOrders),
+    ).toHaveLength(3);
+  });
+
   it("rejects identical content even when the filename changes", async () => {
     expect((await upload()).statusCode).toBe(202);
     const duplicate = await upload({ filename: "renamed.pdf" });

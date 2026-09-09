@@ -30,6 +30,29 @@ describe("importReviewDraftSchema", () => {
     expect(parsed.colorZh).toBeUndefined();
   });
 
+  it("normalizes explicit batch numbers and rejects invalid or overflowing numbers", () => {
+    expect(
+      importReviewDraftSchema.parse({
+        ...sourceOnlyDraft,
+        batchNumber: " k27 ",
+      }).batchNumber,
+    ).toBe("K27");
+    for (const batchNumber of [
+      "",
+      "27",
+      "K0",
+      "K01",
+      "K-1",
+      "K1.5",
+      "K9999999999999999999",
+    ]) {
+      expect(
+        importReviewDraftSchema.safeParse({ ...sourceOnlyDraft, batchNumber })
+          .success,
+      ).toBe(false);
+    }
+  });
+
   it("accepts explicit image decisions and a bounded candidate key", () => {
     expect(
       importReviewDraftSchema.parse({

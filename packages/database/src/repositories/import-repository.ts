@@ -40,6 +40,7 @@ export class ImportMixedCustomerError extends Error {}
 export class ImportCustomerMismatchError extends Error {}
 export class ImportCancelledPurchaseOrderError extends Error {}
 export class ImportPurchaseOrderConflictError extends Error {}
+export class ImportBatchNumberConflictError extends Error {}
 export class ImportTestFlagForbiddenError extends Error {}
 
 export interface QueueSourceFileInput {
@@ -136,6 +137,51 @@ export class ImportRepository {
 
   constructor(private readonly database: Database) {
     this.translations = new TranslationRepository(database);
+  }
+
+  async batchNumberContext(
+    drafts: readonly {
+      customerCode?: string | undefined;
+      poNumber?: string | undefined;
+    }[],
+  ) {
+    const next = await this.database.execute<{ next: string }>(
+      sql`select (coalesce(max(substring(${purchaseOrders.batchNumber} from 2)::bigint), 0) + 1)::text as next from ${purchaseOrders}`,
+    );
+    const codes = [
+      ...new Set(
+        drafts.flatMap((d) => (d.customerCode ? [d.customerCode] : [])),
+      ),
+    ];
+    const numbers = [
+      ...new Set(drafts.flatMap((d) => (d.poNumber ? [d.poNumber] : []))),
+    ];
+    const rows =
+      codes.length && numbers.length
+        ? await this.database
+            .select({
+              customerCode: customers.code,
+              poNumber: purchaseOrders.poNumber,
+              batchNumber: purchaseOrders.batchNumber,
+            })
+            .from(purchaseOrders)
+            .innerJoin(customers, eq(customers.id, purchaseOrders.customerId))
+            .where(
+              and(
+                inArray(customers.code, codes),
+                inArray(purchaseOrders.poNumber, numbers),
+              ),
+            )
+        : [];
+    return {
+      nextBatchNumber: `K${next[0]?.next ?? "1"}`,
+      existingOrders: rows.filter((row) =>
+        drafts.some(
+          (d) =>
+            d.customerCode === row.customerCode && d.poNumber === row.poNumber,
+        ),
+      ),
+    };
   }
 
   async findById(id: string) {
@@ -470,6 +516,15 @@ export class ImportRepository {
             sql`select (coalesce(max(substring(${purchaseOrders.batchNumber} from 2)::bigint), 0) + 1)::text as next from ${purchaseOrders}`,
           );
           let nextBatch = BigInt(nextBatchResult[0]?.next ?? "1");
+          const requestedBatches = translatedInput.drafts.flatMap((d) =>
+            d.batchNumber ? [d.batchNumber] : [],
+          );
+          if (new Set(requestedBatches).size !== requestedBatches.length) {
+            throw new ImportBatchNumberConflictError(
+              "核对表中的 K 批号重复，请修改后重新导入。",
+            );
+          }
+          const reservedBatches = new Set(requestedBatches);
           const acceptedIds: string[] = [];
 
           for (const draft of translatedInput.drafts) {
@@ -486,6 +541,15 @@ export class ImportRepository {
               .limit(1);
             if (current?.state === "cancelled") {
               throw new ImportCancelledPurchaseOrderError();
+            }
+            if (
+              current &&
+              draft.batchNumber &&
+              draft.batchNumber !== current.batchNumber
+            ) {
+              throw new ImportBatchNumberConflictError(
+                `合同 ${current.poNumber} 已存在，须保留原批号 ${current.batchNumber}。请重新核对。`,
+              );
             }
             const values = {
               colorOriginal: draft.colorOriginal ?? null,
@@ -560,8 +624,18 @@ export class ImportRepository {
               continue;
             }
 
-            const batchNumber = `K${nextBatch}`;
-            nextBatch += 1n;
+            while (reservedBatches.has(`K${nextBatch}`)) nextBatch += 1n;
+            const batchNumber = draft.batchNumber ?? `K${nextBatch++}`;
+            const [occupied] = await transaction
+              .select({ id: purchaseOrders.id })
+              .from(purchaseOrders)
+              .where(eq(purchaseOrders.batchNumber, batchNumber))
+              .limit(1);
+            if (occupied) {
+              throw new ImportBatchNumberConflictError(
+                `批号 ${batchNumber} 已被占用，请修改批号或刷新自动编号后重试。`,
+              );
+            }
             const [created] = await transaction
               .insert(purchaseOrders)
               .values({
