@@ -1,6 +1,10 @@
 import { mountPasswordChange } from "./account-security.js";
 import { renderAdminPage } from "./admin-page.js";
 import { ApiError, api } from "./api.js";
+import {
+  assignImportBatchNumbers,
+  duplicateImportBatchNumber,
+} from "./import-batch-numbers.js";
 import { bootstrapApplication } from "./bootstrap.js";
 import {
   documentSelectionPage,
@@ -1183,6 +1187,8 @@ function sourceIssues(sourceFile: SourceFileRecord): ImportReviewIssue[] {
 
 function directImportMissing(draft: ParsedImportDraft): string[] {
   const missing: string[] = [];
+  if (!draft.batchNumber || !/^K[1-9][0-9]{0,14}$/.test(draft.batchNumber))
+    missing.push("有效 K 批号（如 K27）");
   if (!draft.customerCode?.trim()) missing.push("客户");
   if (!draft.poNumber?.trim()) missing.push("PO 号");
   if (!draft.customerStyle?.trim()) missing.push("客款号");
@@ -1205,6 +1211,7 @@ function canDirectImport(
 
 function directImportDraft(draft: ParsedImportDraft, index: number) {
   return {
+    batchNumber: draft.batchNumber,
     draftKey: draft.draftKey ?? `manual-${index + 1}`,
     customerCode: draft.customerCode?.trim() ?? "",
     poNumber: draft.poNumber?.trim() ?? "",
@@ -1237,8 +1244,9 @@ function importEditor(options: {
   placeholder?: string;
   type?: "date" | "number" | "text";
   value: unknown;
+  disabled?: boolean;
 }): string {
-  return `<input class="import-cell-input" data-import-entry="${options.entryIndex}" data-import-draft="${options.draftIndex}" data-import-field="${String(options.field)}" type="${options.type ?? "text"}" value="${safeValue(options.value)}" placeholder="${escapeHtml(options.placeholder ?? "")} " ${options.type === "number" ? 'min="0" step="any"' : ""} />`;
+  return `<input class="import-cell-input" aria-label="${options.field === "batchNumber" ? "K 批号" : escapeHtml(String(options.field))}" data-import-entry="${options.entryIndex}" data-import-draft="${options.draftIndex}" data-import-field="${String(options.field)}" type="${options.type ?? "text"}" value="${safeValue(options.value)}" placeholder="${escapeHtml(options.placeholder ?? "")} " ${options.type === "number" ? 'min="0" step="any"' : ""} ${options.disabled ? "disabled" : ""} />`;
 }
 
 function importPreviewRows(
@@ -1259,11 +1267,14 @@ function importPreviewRows(
           placeholder,
           type,
           value: draft[field],
+          disabled:
+            field === "batchNumber" && Boolean(draft.existingBatchNumber),
         });
       return `<tr class="import-editor-row">
         <td><span class="po-image-placeholder po-image-small"><i>IMAGE</i><small>待上传</small></span></td>
         <td>${editor("customerCode", "text", "自动识别")}</td>
         <td>${editor("poNumber")}</td>
+        <td>${editor("batchNumber", "text", "自动编号")}${draft.existingBatchNumber ? "<small>已有 PO，保留批号</small>" : ""}</td>
         <td>${editor("customerStyle")}</td>
         <td class="import-wide-cell">${editor("descriptionOriginal")}</td>
         <td class="import-wide-cell">${editor("descriptionZh", "text", "可选")}</td>
@@ -1313,18 +1324,28 @@ function importBatchCard(entry: BatchImportEntry, index: number): string {
     ${sourceFile.state === "rejected" ? `<p class="import-batch-error">${escapeHtml(failureMessage)}</p>` : ""}
     ${sourceFile.state === "review" && missing.length ? `<p class="import-batch-warning">请直接在下方表格补全：${missing.map(escapeHtml).join("、")}。订单日期和出厂日期可在导入后补充。</p>` : ""}
     ${issues.length ? `<div class="import-batch-issues">${issues.map(({ message, severity }) => `<span class="issue-${severity}">${escapeHtml(message)}</span>`).join("")}</div>` : ""}
-    ${drafts.length ? `<div class="import-preview-table"><table><thead><tr><th>图片</th><th>客户 *</th><th>PO 号 *</th><th>客款号 *</th><th>原始款式</th><th>中文款式</th><th>原始颜色</th><th>中文颜色</th><th>数量 *</th><th>订单日期<br><small>可后补</small></th><th>出厂日期<br><small>可后补</small></th><th>目的国 *</th><th>出货地址</th><th>原始运输</th><th>中文运输</th><th>币种</th><th>单价</th><th>其他识别信息</th></tr></thead><tbody>${importPreviewRows(drafts, index)}</tbody></table></div>` : progress ? '<div class="import-batch-waiting"><span></span>正在读取 PO 内容，完成后会自动显示...</div>' : ""}
+    ${drafts.length ? `<div class="import-preview-table"><table><thead><tr><th>图片</th><th>客户 *</th><th>PO 号 *</th><th>K 批号 *<br><small>可修改</small></th><th>客款号 *</th><th>原始款式</th><th>中文款式</th><th>原始颜色</th><th>中文颜色</th><th>数量 *</th><th>订单日期<br><small>可后补</small></th><th>出厂日期<br><small>可后补</small></th><th>目的国 *</th><th>出货地址</th><th>原始运输</th><th>中文运输</th><th>币种</th><th>单价</th><th>其他识别信息</th></tr></thead><tbody>${importPreviewRows(drafts, index)}</tbody></table></div>` : progress ? '<div class="import-batch-waiting"><span></span>正在读取 PO 内容，完成后会自动显示...</div>' : ""}
   </article>`;
 }
 
 function showImportBatch(entries: BatchImportEntry[]): void {
+  let batchNumbersReady = false;
+  let batchNumberError = "";
+  let previewRevision = 0;
+  let acceptingBatch = false;
+  const reviewDrafts = () =>
+    entries.flatMap((entry) =>
+      entry.sourceFile?.state === "review" ? workingDrafts(entry) : [],
+    );
   for (const entry of entries) {
     if (entry.sourceFile?.state === "review") workingDrafts(entry);
   }
   const root = modal(`<section class="import-batch-modal" data-import-batch>
     <header><div><p>BATCH PO IMPORT · 批量 PO 导入</p><h2>核对源文件内容</h2><span data-import-batch-summary>正在准备预览...</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
     <div class="import-batch-files" data-import-batch-files></div>
-    <footer><small>页面仅展示并导入源 PO 中识别到的内容；中文款式和中文颜色均非必填。</small><button class="button button-primary" type="button" data-action="accept-ready">导入全部可导入 PO</button></footer>
+    <p class="import-batch-warning" data-batch-number-message></p>
+    <button class="button button-secondary" type="button" data-action="refresh-batch-numbers">刷新自动批号</button>
+    <footer><small>核对 PO 内容和批号后再导入；中文款式和中文颜色均非必填。</small><button class="button button-primary" type="button" data-action="accept-ready">导入全部可导入 PO</button></footer>
   </section>`);
   const batch = root.querySelector<HTMLElement>("[data-import-batch]");
   if (!batch) return;
@@ -1333,6 +1354,8 @@ function showImportBatch(entries: BatchImportEntry[]): void {
     if (!root.querySelector("[data-import-batch]")) return;
     const readyCount = entries.filter(
       (entry) =>
+        batchNumbersReady &&
+        !duplicateImportBatchNumber(reviewDrafts()) &&
         entry.sourceFile &&
         canDirectImport(entry.sourceFile, workingDrafts(entry)) &&
         !entry.accepting,
@@ -1355,11 +1378,26 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       files.innerHTML = entries
         .map((entry, index) => importBatchCard(entry, index))
         .join("");
+    const message = batch.querySelector<HTMLElement>(
+      "[data-batch-number-message]",
+    );
+    const duplicate = duplicateImportBatchNumber(reviewDrafts());
+    if (message)
+      message.textContent =
+        batchNumberError ||
+        (duplicate
+          ? `批号 ${duplicate} 重复，请修改后导入。`
+          : batchNumbersReady
+            ? "新 PO 默认递增编号，可直接修改 K 批号；清空后恢复自动编号。已有 PO 保留原批号。提交时会再次检查是否被占用。"
+            : "正在获取自动批号...");
     const acceptAll = batch.querySelector<HTMLButtonElement>(
       "[data-action=accept-ready]",
     );
     if (acceptAll) {
-      acceptAll.disabled = readyCount === 0;
+      acceptAll.disabled =
+        readyCount === 0 ||
+        acceptingBatch ||
+        entries.some((entry) => entry.accepting);
       acceptAll.textContent = readyCount
         ? `导入全部可导入 PO（${readyCount}）`
         : processingCount
@@ -1369,12 +1407,84 @@ function showImportBatch(entries: BatchImportEntry[]): void {
     batch
       .querySelectorAll<HTMLButtonElement>("[data-action=accept-batch-file]")
       .forEach((button) => {
+        button.disabled =
+          !batchNumbersReady ||
+          Boolean(duplicate) ||
+          acceptingBatch ||
+          entries.some((entry) => entry.accepting);
         button.addEventListener("click", () => {
           const index = Number(button.dataset.index);
           void acceptEntry(index, true);
         });
       });
+    if (acceptingBatch || entries.some((entry) => entry.accepting)) {
+      batch
+        .querySelectorAll<HTMLInputElement>("[data-import-field]")
+        .forEach((input) => {
+          input.disabled = true;
+        });
+    }
   };
+
+  const refreshBatchNumbers = async () => {
+    const revision = ++previewRevision;
+    batchNumbersReady = false;
+    batchNumberError = "";
+    render();
+    try {
+      const drafts = reviewDrafts();
+      if (drafts.length) {
+        const context = await api.importBatchNumberContext(
+          drafts.map((d) => ({
+            customerCode: d.customerCode,
+            poNumber: d.poNumber,
+          })),
+        );
+        if (revision !== previewRevision) return;
+        assignImportBatchNumbers(drafts, context);
+      }
+      batchNumbersReady = true;
+    } catch (error) {
+      if (revision !== previewRevision) return;
+      batchNumberError = `${errorMessage(error)} 请点击“刷新自动批号”重试。`;
+    }
+    render();
+  };
+  batch
+    .querySelector<HTMLButtonElement>("[data-action=refresh-batch-numbers]")
+    ?.addEventListener("click", () => void refreshBatchNumbers());
+
+  batch.addEventListener("input", (event) => {
+    const input = (event.target as HTMLElement).closest<HTMLInputElement>(
+      "[data-import-field]",
+    );
+    if (!input) return;
+    const entry = entries[Number(input.dataset.importEntry)];
+    const draft = entry
+      ? workingDrafts(entry)[Number(input.dataset.importDraft)]
+      : undefined;
+    const field = input.dataset.importField as keyof ParsedImportDraft;
+    if (!draft || !field || entry?.sourceFile?.state !== "review") return;
+    const value = input.value.trim();
+    (draft as unknown as Record<string, unknown>)[field] =
+      field === "orderedQuantity" || field === "unitPrice"
+        ? value
+          ? Number(value)
+          : undefined
+        : value || undefined;
+    if (field === "batchNumber") {
+      draft.batchNumberManual = Boolean(value);
+      if (value) draft.batchNumber = value.toUpperCase();
+    }
+    if (
+      field === "batchNumber" ||
+      field === "customerCode" ||
+      field === "poNumber"
+    ) {
+      previewRevision += 1;
+      batchNumbersReady = false;
+    }
+  });
 
   batch.addEventListener("change", (event) => {
     const input = (event.target as HTMLElement).closest<HTMLInputElement>(
@@ -1387,6 +1497,18 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       : undefined;
     const field = input.dataset.importField as keyof ParsedImportDraft;
     if (!draft || !field) return;
+    if (field === "batchNumber") {
+      if (draft.existingBatchNumber) return;
+      draft.batchNumber = input.value.trim().toUpperCase();
+      if (!draft.batchNumber) delete draft.batchNumber;
+      draft.batchNumberManual = Boolean(draft.batchNumber);
+      void refreshBatchNumbers();
+      return;
+    }
+    if (field === "customerCode" || field === "poNumber") {
+      delete draft.batchNumberManual;
+      delete draft.existingBatchNumber;
+    }
     if (field === "orderedQuantity" || field === "unitPrice") {
       const value = input.value.trim();
       (draft as unknown as Record<string, unknown>)[field] = value
@@ -1396,12 +1518,17 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       (draft as unknown as Record<string, unknown>)[field] =
         input.value.trim() || undefined;
     }
-    render();
+    if (field === "customerCode" || field === "poNumber")
+      void refreshBatchNumbers();
+    else render();
   });
 
   const acceptEntry = async (index: number, notify = false) => {
     const entry = entries[index];
     if (
+      !batchNumbersReady ||
+      duplicateImportBatchNumber(reviewDrafts()) ||
+      entry?.accepting ||
       !entry?.sourceFile ||
       !canDirectImport(entry.sourceFile, workingDrafts(entry))
     )
@@ -1412,7 +1539,7 @@ function showImportBatch(entries: BatchImportEntry[]): void {
     try {
       const accepted = await api.acceptImport(entry.sourceFile.id, {
         drafts: workingDrafts(entry).map(directImportDraft),
-        reason: "直接导入原始 PO",
+        reason: "核对 PO 资料及 K 批号后确认导入",
       });
       entry.sourceFile = accepted.sourceFile;
       if (notify) {
@@ -1430,7 +1557,7 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       return false;
     } finally {
       entry.accepting = false;
-      render();
+      await refreshBatchNumbers();
       if (notify && state.route === "imports") void renderImports();
     }
   };
@@ -1438,6 +1565,16 @@ function showImportBatch(entries: BatchImportEntry[]): void {
   batch
     .querySelector<HTMLButtonElement>("[data-action=accept-ready]")
     ?.addEventListener("click", async () => {
+      if (
+        !batchNumbersReady ||
+        acceptingBatch ||
+        entries.some((entry) => entry.accepting)
+      )
+        return;
+      acceptingBatch = true;
+      // Keep every reviewed number fixed while a multi-file import is submitted.
+      for (const draft of reviewDrafts())
+        if (!draft.existingBatchNumber) draft.batchNumberManual = true;
       const indexes = entries.flatMap((entry, index) =>
         entry.sourceFile &&
         canDirectImport(entry.sourceFile, workingDrafts(entry))
@@ -1448,6 +1585,8 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       for (const index of indexes) {
         if (await acceptEntry(index)) accepted += 1;
       }
+      acceptingBatch = false;
+      render();
       toast(
         accepted === indexes.length
           ? `已完成 ${accepted} 个文件的批量导入。`
@@ -1479,7 +1618,7 @@ function showImportBatch(entries: BatchImportEntry[]): void {
         }
       }),
     );
-    render();
+    await refreshBatchNumbers();
     if (
       entries.some(({ sourceFile }) =>
         sourceFile

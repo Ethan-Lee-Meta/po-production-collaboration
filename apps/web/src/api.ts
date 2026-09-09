@@ -293,6 +293,23 @@ export const api = {
     ),
   imports: registeredImports,
   import: registeredImport,
+  importBatchNumberContext: (
+    drafts: readonly {
+      customerCode?: string | undefined;
+      poNumber?: string | undefined;
+    }[],
+  ) =>
+    request<{
+      nextBatchNumber: string;
+      existingOrders: {
+        customerCode: string;
+        poNumber: string;
+        batchNumber: string;
+      }[];
+    }>("/imports/batch-number-context", {
+      method: "POST",
+      body: JSON.stringify({ drafts }),
+    }),
   acceptImport: async (id: string, body: Record<string, unknown>) => {
     const result = await request<{
       activatedPurchaseOrderIds: string[];
