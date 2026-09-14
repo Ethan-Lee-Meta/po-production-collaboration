@@ -37,10 +37,16 @@ test("reviews automatic batch numbers, edits a batch and quantity, and preserves
     await page.getByRole("button", { name: "直接导入", exact: true }).click();
     expect((await response).status()).toBe(200);
     await expect(page.locator("[data-import-batch-summary]")).toContainText("1 个已导入");
+    await expect(page.locator("[data-import-batch-title]")).toHaveText("导入成功");
+    await expect(page.locator("[data-import-batch] [data-import-field]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "刷新自动批号" })).toBeHidden();
+    await page.getByRole("button", { name: "查看已导入 PO", exact: true }).click();
+    await expect(page).toHaveURL(/#purchase-orders$/);
+    await expect(page.locator("[data-import-batch]")).toHaveCount(0);
     const saved = (await connection.db.select().from(purchaseOrders)).find(p => p.poNumber === drafts[0]!.poNumber);
     expect(saved).toMatchObject({ batchNumber: chosen, orderedQuantity: 250, exFactoryDate: "2027-01-22", state: "active" });
     const revision = await makeSource(`${prefix}-revision.pdf`, [drafts[0]!]);
-    await page.reload();
+    await page.getByRole("link", { name: "PO 导入 04" }).click();
     await page.locator(".import-list article").filter({ hasText: revision.originalName }).getByRole("button", { name: "核对 →" }).click();
     await expect(page.locator('[data-import-field="batchNumber"]')).toHaveValue(chosen);
     await expect(page.locator('[data-import-field="batchNumber"]')).toBeDisabled();
