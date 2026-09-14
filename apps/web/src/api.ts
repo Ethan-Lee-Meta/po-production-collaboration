@@ -314,6 +314,7 @@ export const api = {
     const result = await request<{
       activatedPurchaseOrderIds: string[];
       activationFailures: Array<{ purchaseOrderId: string; message: string }>;
+      styleImageFailures?: Array<{ purchaseOrderId: string; message: string }>;
       purchaseOrderIds: string[];
       sourceFile: SourceFileRecord;
     }>(

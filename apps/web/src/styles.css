@@ -1856,13 +1856,19 @@ svg {
 .import-batch-modal {
   position: relative;
   z-index: 1;
-  display: grid;
+  display: flex;
   width: min(1320px, 97vw);
   max-height: 96vh;
   overflow: hidden;
   background: #f3f0e7;
   animation: rise 0.25s both;
-  grid-template-rows: auto minmax(160px, 1fr) auto;
+  flex-direction: column;
+}
+.import-batch-modal [hidden] {
+  display: none;
+}
+.import-batch-modal > :not(.import-batch-files) {
+  flex-shrink: 0;
 }
 .import-batch-modal > header {
   position: relative;
@@ -1898,8 +1904,38 @@ svg {
   color: white;
 }
 .import-batch-files {
+  min-height: 100px;
+  flex: 1 1 auto;
   overflow: auto;
   padding: 22px 28px;
+}
+
+.import-batch-result {
+  margin: 20px 28px 0;
+  padding: 18px 22px;
+  color: #185444;
+  background: #eaf5ef;
+  border: 1px solid #98c6ae;
+  font-weight: 700;
+}
+
+.import-batch-result.has-warning {
+  color: #7a4b0b;
+  background: #fff5e4;
+  border-color: #d6b980;
+}
+
+.import-saved-orders {
+  margin: 0;
+  padding: 12px 24px;
+  list-style: none;
+}
+
+.import-saved-orders li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 6px 0;
 }
 .import-batch-file {
   margin-bottom: 17px;

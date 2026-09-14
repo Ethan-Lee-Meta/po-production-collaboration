@@ -1146,6 +1146,7 @@ interface BatchImportEntry {
   accepting?: boolean;
   drafts?: ParsedImportDraft[];
   error?: string;
+  postImportWarnings?: string[];
   fileName: string;
   sourceFile?: SourceFileRecord;
 }
@@ -1300,6 +1301,13 @@ function importBatchCard(entry: BatchImportEntry, index: number): string {
     return `<article class="import-batch-file has-error"><header><span class="file-type">${entry.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(entry.fileName)}</b><small>文件未进入解析队列</small></div><i>上传失败</i></header><p class="import-batch-error">${escapeHtml(entry.error ?? "文件上传失败，请重试。")}</p></article>`;
   }
   const sourceFile = entry.sourceFile;
+  if (sourceFile.state === "accepted") {
+    const savedDrafts = Array.isArray(sourceFile.metadata.acceptedDrafts)
+      ? (sourceFile.metadata.acceptedDrafts as ParsedImportDraft[])
+      : workingDrafts(entry);
+    const warnings = entry.postImportWarnings ?? [];
+    return `<article class="import-batch-file import-batch-accepted"><header><span class="file-type">${entry.fileName.toLowerCase().endsWith(".pdf") ? "PDF" : "XLSX"}</span><div><b>${escapeHtml(entry.fileName)}</b><small>${escapeHtml(sourceFile.customerName ?? sourceFile.customerCode ?? "")}</small></div><i>${warnings.length ? "已导入 · 需处理" : "导入成功"}</i></header><ul class="import-saved-orders">${savedDrafts.map((draft) => `<li><b>${escapeHtml(draft.poNumber ?? "")}</b><span>${escapeHtml(draft.batchNumber ?? "")}</span><span>${formatQuantity(draft.orderedQuantity ?? 0)} 件</span></li>`).join("")}</ul>${warnings.map((message) => `<p class="import-batch-warning" role="alert">${escapeHtml(message)}</p>`).join("")}</article>`;
+  }
   const drafts = workingDrafts(entry);
   const issues = sourceIssues(sourceFile);
   const missing = [
@@ -1341,11 +1349,12 @@ function showImportBatch(entries: BatchImportEntry[]): void {
     if (entry.sourceFile?.state === "review") workingDrafts(entry);
   }
   const root = modal(`<section class="import-batch-modal" data-import-batch>
-    <header><div><p>BATCH PO IMPORT · 批量 PO 导入</p><h2>核对源文件内容</h2><span data-import-batch-summary>正在准备预览...</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
+    <header><div><p>BATCH PO IMPORT · 批量 PO 导入</p><h2 data-import-batch-title>核对源文件内容</h2><span data-import-batch-summary>正在准备预览...</span></div><button class="modal-close" type="button" data-action="close-overlay">×</button></header>
+    <div class="import-batch-result" data-import-batch-result role="status" hidden></div>
     <div class="import-batch-files" data-import-batch-files></div>
     <p class="import-batch-warning" data-batch-number-message></p>
     <button class="button button-secondary" type="button" data-action="refresh-batch-numbers">刷新自动批号</button>
-    <footer><small>核对 PO 内容和批号后再导入；中文款式和中文颜色均非必填。</small><button class="button button-primary" type="button" data-action="accept-ready">导入全部可导入 PO</button></footer>
+    <footer><small data-import-footer-note>核对 PO 内容和批号后再导入；中文款式和中文颜色均非必填。</small><button class="button button-secondary" type="button" data-action="finish-import" hidden>完成</button><button class="button button-primary" type="button" data-action="view-imported-pos" hidden>查看已导入 PO</button><button class="button button-primary" type="button" data-action="accept-ready">导入全部可导入 PO</button></footer>
   </section>`);
   const batch = root.querySelector<HTMLElement>("[data-import-batch]");
   if (!batch) return;
@@ -1363,6 +1372,54 @@ function showImportBatch(entries: BatchImportEntry[]): void {
     const acceptedCount = entries.filter(
       ({ sourceFile }) => sourceFile?.state === "accepted",
     ).length;
+    const allAccepted =
+      entries.length > 0 &&
+      acceptedCount === entries.length &&
+      !acceptingBatch &&
+      !entries.some((entry) => entry.accepting);
+    const hasWarnings = entries.some(
+      (entry) => entry.postImportWarnings?.length,
+    );
+    const result = batch.querySelector<HTMLElement>(
+      "[data-import-batch-result]",
+    );
+    if (result) {
+      result.hidden = acceptedCount === 0;
+      result.classList.toggle("has-warning", hasWarnings);
+      result.textContent = allAccepted
+        ? hasWarnings
+          ? `全部 ${acceptedCount} 个文件的 PO 已保存，但生产流程或图片仍有待处理事项，请查看下方提示。`
+          : `全部 ${acceptedCount} 个文件已导入成功。PO 已保存，可前往 PO 管理查看，无需重复上传。`
+        : `已成功导入 ${acceptedCount} / ${entries.length} 个文件。其余文件请继续核对或查看错误提示。`;
+    }
+    const title = batch.querySelector<HTMLElement>("[data-import-batch-title]");
+    if (title)
+      title.textContent = allAccepted
+        ? hasWarnings
+          ? "PO 已导入，仍有待处理事项"
+          : "导入成功"
+        : "核对源文件内容";
+    const note = batch.querySelector<HTMLElement>("[data-import-footer-note]");
+    if (note)
+      note.textContent = allAccepted
+        ? "导入记录和原始文件已保留。后续修改请到 PO 管理中操作。"
+        : "核对 PO 内容和批号后再导入；中文款式和中文颜色均非必填。";
+    const finish = batch.querySelector<HTMLButtonElement>(
+      "[data-action=finish-import]",
+    );
+    if (finish) finish.hidden = !allAccepted;
+    const view = batch.querySelector<HTMLButtonElement>(
+      "[data-action=view-imported-pos]",
+    );
+    if (view)
+      view.hidden =
+        acceptedCount === 0 ||
+        acceptingBatch ||
+        entries.some((entry) => entry.accepting);
+    const refresh = batch.querySelector<HTMLButtonElement>(
+      "[data-action=refresh-batch-numbers]",
+    );
+    if (refresh) refresh.hidden = allAccepted;
     const processingCount = entries.filter(({ sourceFile }) =>
       sourceFile
         ? ["uploaded", "queued", "processing"].includes(sourceFile.state)
@@ -1381,6 +1438,7 @@ function showImportBatch(entries: BatchImportEntry[]): void {
     const message = batch.querySelector<HTMLElement>(
       "[data-batch-number-message]",
     );
+    if (message) message.hidden = allAccepted;
     const duplicate = duplicateImportBatchNumber(reviewDrafts());
     if (message)
       message.textContent =
@@ -1394,6 +1452,7 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       "[data-action=accept-ready]",
     );
     if (acceptAll) {
+      acceptAll.hidden = allAccepted;
       acceptAll.disabled =
         readyCount === 0 ||
         acceptingBatch ||
@@ -1425,6 +1484,20 @@ function showImportBatch(entries: BatchImportEntry[]): void {
         });
     }
   };
+
+  batch
+    .querySelector<HTMLButtonElement>("[data-action=finish-import]")
+    ?.addEventListener("click", () => {
+      closeModal();
+      void renderRoute();
+    });
+  batch
+    .querySelector<HTMLButtonElement>("[data-action=view-imported-pos]")
+    ?.addEventListener("click", () => {
+      closeModal();
+      if (window.location.hash === "#purchase-orders") void renderRoute();
+      else window.location.hash = "#purchase-orders";
+    });
 
   const refreshBatchNumbers = async () => {
     const revision = ++previewRevision;
@@ -1496,7 +1569,7 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       ? workingDrafts(entry)[Number(input.dataset.importDraft)]
       : undefined;
     const field = input.dataset.importField as keyof ParsedImportDraft;
-    if (!draft || !field) return;
+    if (!draft || !field || entry?.sourceFile?.state !== "review") return;
     if (field === "batchNumber") {
       if (draft.existingBatchNumber) return;
       draft.batchNumber = input.value.trim().toUpperCase();
@@ -1542,12 +1615,16 @@ function showImportBatch(entries: BatchImportEntry[]): void {
         reason: "核对 PO 资料及 K 批号后确认导入",
       });
       entry.sourceFile = accepted.sourceFile;
+      entry.postImportWarnings = [
+        ...accepted.activationFailures,
+        ...(accepted.styleImageFailures ?? []),
+      ].map((failure) => failure.message);
       if (notify) {
         toast(
-          accepted.activationFailures.length
-            ? `已导入 ${accepted.purchaseOrderIds.length} 张 PO；${accepted.activationFailures.length} 张生产流程需重试。`
+          entry.postImportWarnings.length
+            ? `已导入 ${accepted.purchaseOrderIds.length} 张 PO；生产流程或图片仍有待处理事项，请查看提示。`
             : `已导入 ${accepted.purchaseOrderIds.length} 张 PO，并已激活生产流程。`,
-          accepted.activationFailures.length ? "error" : "success",
+          entry.postImportWarnings.length ? "error" : "success",
         );
       }
       return true;
@@ -1588,10 +1665,15 @@ function showImportBatch(entries: BatchImportEntry[]): void {
       acceptingBatch = false;
       render();
       toast(
-        accepted === indexes.length
-          ? `已完成 ${accepted} 个文件的批量导入。`
-          : `已导入 ${accepted} 个文件，${indexes.length - accepted} 个失败。`,
-        accepted ? "success" : "error",
+        entries.some((entry) => entry.postImportWarnings?.length)
+          ? `已导入 ${accepted} 个文件，生产流程或图片仍有待处理事项，请查看提示。`
+          : accepted === indexes.length
+            ? `已完成 ${accepted} 个文件的批量导入。`
+            : `已导入 ${accepted} 个文件，${indexes.length - accepted} 个失败。`,
+        accepted === indexes.length &&
+          !entries.some((entry) => entry.postImportWarnings?.length)
+          ? "success"
+          : "error",
       );
       if (state.route === "imports") await renderImports();
     });
