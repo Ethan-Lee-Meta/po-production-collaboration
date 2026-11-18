@@ -7,9 +7,45 @@ function progressPercent(task) {
 }
 
 function fieldInputType(field) {
-  if (field.type === "date") return "date";
-  if (field.type === "number") return "number";
+  if (["number", "date", "datetime"].includes(field.type)) return field.type;
+  // V3 keeps some date columns as free text. Offer a calendar alongside typing.
+  if (field.type === "text" && /_(at|date)$/.test(field.key)) return "date";
   return "text";
+}
+
+function twoDigits(value) {
+  return String(value).padStart(2, "0");
+}
+
+function localPickerValues(now = new Date()) {
+  return {
+    date: `${now.getFullYear()}-${twoDigits(now.getMonth() + 1)}-${twoDigits(now.getDate())}`,
+    time: `${twoDigits(now.getHours())}:${twoDigits(now.getMinutes())}`,
+  };
+}
+
+function dateDraftParts(value) {
+  const parts =
+    /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[T ](\d{1,2}):([0-5]\d)((?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?))?$/.exec(
+      String(value ?? "").trim(),
+    );
+  if (parts) {
+    const [, year, month, day, hour, minute, timeSuffix] = parts;
+    const date = `${year}-${twoDigits(month)}-${twoDigits(day)}`;
+    const calendarDay = new Date(`${date}T00:00:00Z`);
+    if (
+      Number.isFinite(calendarDay.getTime()) &&
+      calendarDay.toISOString().startsWith(date) &&
+      (hour === undefined || Number(hour) < 24)
+    ) {
+      return {
+        draftDate: date,
+        draftTime: hour ? `${twoDigits(hour)}:${minute}` : "",
+        timeSuffix: timeSuffix || "",
+      };
+    }
+  }
+  return { draftDate: "", draftTime: "", timeSuffix: "" };
 }
 
 function buildQuery(filters) {
@@ -96,8 +132,10 @@ function didFieldUpdateCommit(previousField, draft, refreshedField) {
 
 module.exports = {
   buildQuery,
+  dateDraftParts,
   didFieldUpdateCommit,
   fieldInputType,
+  localPickerValues,
   poStateLabels,
   progressPercent,
   progressStateLabels,

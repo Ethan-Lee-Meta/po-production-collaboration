@@ -412,14 +412,19 @@
   font-size: 28rpx;
 }
 
-.editor-input-line picker {
-  width: 100%;
+.editor-picker {
+  display: block;
+  margin-top: 24rpx;
+  background: #fffdf8;
 }
 
 .date-picker {
-  min-height: 82rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 88rpx;
+  padding: 0 20rpx;
   font-size: 27rpx;
-  line-height: 82rpx;
 }
 
 .editor-input-line > text {

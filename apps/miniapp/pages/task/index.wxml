@@ -52,7 +52,7 @@
     </view>
 
     <view wx:if="{{!task.canEdit}}" class="readonly-hint">
-      当前节点不可编辑。可能尚未轮到该节点，或任务未分配给当前账号。
+      {{task.readOnlyReason}}
     </view>
 
     <view class="field-list">
@@ -76,7 +76,7 @@
           </view>
           <view class="field-state">
             <text>{{item.statusLabel}}</text>
-            <text wx:if="{{item.type !== 'image'}}">{{selectedFieldIndex === index ? '收起' : '更新'}}</text>
+            <text wx:if="{{item.type !== 'image'}}">{{selectedFieldIndex === index ? '收起' : (task.canEdit ? '更新' : '只读')}}</text>
             <text wx:else>图片</text>
           </view>
         </view>
@@ -206,8 +206,10 @@
           <view class="editor-heading">
             <view>
               <text>更新 {{item.label}}</text>
-              <text wx:if="{{item.type === 'number'}}">填写本次新增数量，系统自动累计</text>
+              <text wx:if="{{!task.canEdit}}">{{task.readOnlyReason}}</text>
+              <text wx:elif="{{item.type === 'number'}}">填写本次新增数量，系统自动累计</text>
               <text wx:elif="{{item.type === 'boolean'}}">选择状态后再提交</text>
+              <text wx:elif="{{item.type === 'datetime'}}">选择日期和时间后提交</text>
               <text wx:else>修改后提交，页面会立即显示新状态</text>
             </view>
             <text>{{item.statusLabel}}</text>
@@ -230,17 +232,41 @@
             >完成</button>
           </view>
 
-          <view wx:elif="{{item.type === 'date'}}" class="editor-input-line">
+          <block wx:elif="{{item.inputType === 'date' || item.inputType === 'datetime'}}">
             <picker
+              class="editor-picker"
               mode="date"
-              value="{{item.draft}}"
+              value="{{item.draftDate || pickerDefaults.date}}"
               disabled="{{!task.canEdit || item.updating}}"
               data-index="{{index}}"
+              data-part="date"
               bindchange="bindDatePicker"
             >
-              <view class="date-picker">{{item.draft || '选择日期'}}</view>
+              <view class="date-picker"><text>{{item.draftDate || '选择日期'}}</text><text>⌄</text></view>
             </picker>
-          </view>
+            <picker
+              wx:if="{{item.inputType === 'datetime'}}"
+              class="editor-picker"
+              mode="time"
+              value="{{item.draftTime || pickerDefaults.time}}"
+              disabled="{{!task.canEdit || item.updating}}"
+              data-index="{{index}}"
+              data-part="time"
+              bindchange="bindDatePicker"
+            >
+              <view class="date-picker"><text>{{item.draftTime || '选择时间'}}</text><text>⌄</text></view>
+            </picker>
+            <view wx:if="{{item.type === 'text'}}" class="editor-input-line">
+              <input
+                type="text"
+                value="{{item.draft}}"
+                disabled="{{!task.canEdit || item.updating}}"
+                placeholder="也可手动填写原文"
+                data-index="{{index}}"
+                bindinput="bindDraft"
+              />
+            </view>
+          </block>
 
           <view wx:else class="editor-input-line">
             <input

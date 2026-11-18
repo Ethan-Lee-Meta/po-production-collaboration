@@ -3,8 +3,10 @@ const assert = require("node:assert/strict");
 
 const {
   buildQuery,
+  dateDraftParts,
   didFieldUpdateCommit,
   fieldInputType,
+  localPickerValues,
   poStateLabels,
   progressPercent,
   statusValue,
@@ -58,8 +60,34 @@ test("builds additive quantity updates with optimistic concurrency", () => {
 });
 
 test("maps dynamic V3 field types to native controls", () => {
-  assert.equal(fieldInputType({ type: "datetime" }), "text");
+  assert.equal(fieldInputType({ type: "date" }), "date");
+  assert.equal(fieldInputType({ type: "datetime" }), "datetime");
+  for (const key of [
+    "ex_factory_date",
+    "production_order_opened_at",
+    "yarn_arrived_at",
+  ]) {
+    assert.equal(fieldInputType({ type: "text", key }), "date");
+  }
+  assert.equal(fieldInputType({ type: "text", key: "factory_number" }), "text");
+  assert.equal(fieldInputType({ type: "number" }), "number");
   assert.equal(fieldInputType({ type: "boolean" }), "text");
+});
+
+test("separates valid calendar values from empty or free-form drafts", () => {
+  for (const value of [null, "另行通知", "2026-02-30", "2026-11-18 25:41"]) {
+    assert.equal(dateDraftParts(value).draftDate, "");
+  }
+  assert.equal(dateDraftParts("2024/2/29").draftDate, "2024-02-29");
+  assert.deepEqual(dateDraftParts("2026-11-18T00:05:30.123+08:00"), {
+    draftDate: "2026-11-18",
+    draftTime: "00:05",
+    timeSuffix: ":30.123+08:00",
+  });
+  assert.deepEqual(localPickerValues(new Date(2026, 0, 2, 0, 3)), {
+    date: "2026-01-02",
+    time: "00:03",
+  });
 });
 
 test("builds encoded non-empty task queries", () => {

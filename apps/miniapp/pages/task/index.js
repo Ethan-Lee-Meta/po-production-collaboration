@@ -11,8 +11,10 @@ const {
   validateStyleImageSelection,
 } = require("../../services/style-image-domain");
 const {
-  fieldInputType,
+  dateDraftParts,
   didFieldUpdateCommit,
+  fieldInputType,
+  localPickerValues,
   progressPercent,
   progressStateLabels,
   statusValue,
@@ -34,6 +36,13 @@ function booleanDraft(field) {
   return null;
 }
 
+const readOnlyReasons = {
+  read_only_account: "当前账号没有更新权限。",
+  purchase_order_inactive: "这张 PO 当前不在生产中。",
+  task_not_assigned: "该节点未分配给当前账号。",
+  task_not_ready: "该节点尚未放行或已经结束。",
+};
+
 Page({
   data: {
     taskId: "",
@@ -41,6 +50,7 @@ Page({
     fields: [],
     fieldSummary: { complete: 0, partial: 0, pending: 0 },
     selectedFieldIndex: -1,
+    pickerDefaults: localPickerValues(),
     note: "",
     loading: true,
     error: "",
@@ -82,6 +92,7 @@ Page({
       const task = await api.get(`/workflow-tasks/${this.data.taskId}`);
       const fields = task.fields.map((field) => {
         const state = field.status?.state || "ready";
+        const inputType = fieldInputType(field);
         return {
           ...field,
           draft:
@@ -90,7 +101,10 @@ Page({
               : field.type === "boolean"
                 ? booleanDraft(field)
                 : (field.status?.value ?? ""),
-          inputType: fieldInputType(field),
+          inputType,
+          ...(inputType === "date" || inputType === "datetime"
+            ? dateDraftParts(field.status?.value)
+            : {}),
           updating: false,
           statusLabel: progressStateLabels[state] || state,
           statusClass: statusClass(state),
@@ -118,6 +132,8 @@ Page({
       );
       const decoratedTask = {
         ...task,
+        readOnlyReason:
+          readOnlyReasons[task.editBlockReason] || "当前任务仅供查看。",
         stateLabel: progressStateLabels[task.state] || task.state,
         progressPercent: progressPercent(task),
       };
@@ -401,6 +417,7 @@ Page({
     if (!field || field.type === "image") return;
     this.setData({
       selectedFieldIndex: this.data.selectedFieldIndex === index ? -1 : index,
+      pickerDefaults: localPickerValues(),
       note: "",
       error: "",
     });
@@ -412,12 +429,30 @@ Page({
 
   bindDraft(event) {
     const index = Number(event.currentTarget.dataset.index);
-    this.setData({ [`fields[${index}].draft`]: event.detail.value });
+    const value = event.detail.value;
+    const updates = { [`fields[${index}].draft`]: value };
+    if (this.data.fields[index]?.inputType === "date") {
+      updates[`fields[${index}].draftDate`] = dateDraftParts(value).draftDate;
+    }
+    this.setData(updates);
   },
 
   bindDatePicker(event) {
-    const index = Number(event.currentTarget.dataset.index);
-    this.setData({ [`fields[${index}].draft`]: event.detail.value });
+    const { index, part } = event.currentTarget.dataset;
+    const field = this.data.fields[index];
+    if (!this.data.task?.canEdit || !field || field.updating) return;
+    const value = event.detail.value;
+    const date = part === "date" ? value : field.draftDate;
+    const time = part === "time" ? value : field.draftTime;
+    let draft = date;
+    if (field.inputType === "datetime") {
+      draft = date && time ? `${date}T${time}${field.timeSuffix}` : "";
+    }
+    this.setData({
+      [`fields[${index}].draftDate`]: date,
+      [`fields[${index}].draftTime`]: time,
+      [`fields[${index}].draft`]: draft,
+    });
   },
 
   bindNote(event) {
@@ -445,7 +480,11 @@ Page({
       field.type !== "boolean" &&
       !String(field.draft).trim();
     if (invalidNumber || invalidBoolean || invalidText) {
-      wx.showToast({ title: "请先填写更新内容", icon: "none" });
+      wx.showToast({
+        title:
+          field.type === "datetime" ? "请选择日期和时间" : "请先填写更新内容",
+        icon: "none",
+      });
       return;
     }
 
