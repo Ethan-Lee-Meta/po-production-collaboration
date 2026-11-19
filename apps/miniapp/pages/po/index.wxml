@@ -69,6 +69,7 @@
             </view>
           </button>
           <view wx:if="{{expandedSequence === item.sequence}}" class="status-list">
+            <button wx:if="{{item.canCorrect}}" class="secondary" bindtap="openCorrectionTask" data-id="{{item.id}}">{{purchaseOrder.state === "cancelled" ? "查看记录或补充说明" : "查看填报与更正"}}</button>
             <view
               wx:for="{{item.fields}}"
               wx:for-item="field"

@@ -17,6 +17,8 @@ export * from "./repositories/maintenance-repository.js";
 export * from "./repositories/overview-repository.js";
 export * from "./repositories/operations-repository.js";
 export * from "./repositories/progress-repository.js";
+export * from "./repositories/progress-correction-repository.js";
+export * from "./repositories/progress-correction-plan.js";
 export * from "./repositories/purchase-order-insights-repository.js";
 export * from "./repositories/purchase-order-list-pagination-repository.js";
 export * from "./repositories/purchase-order-repository.js";

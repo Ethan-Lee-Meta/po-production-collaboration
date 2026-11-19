@@ -37,6 +37,13 @@ Page({
     this.loadProgress();
   },
 
+  onShow() {
+    if (this.refreshOnReturn) {
+      this.refreshOnReturn = false;
+      this.loadProgress();
+    }
+  },
+
   onPullDownRefresh() {
     this.loadProgress().finally(() => wx.stopPullDownRefresh());
   },
@@ -147,6 +154,18 @@ Page({
 
   toggleTimeline() {
     this.setData({ timelineExpanded: !this.data.timelineExpanded });
+  },
+
+  openCorrectionTask(event) {
+    const id = event.currentTarget.dataset.id;
+    if (id) {
+      wx.navigateTo({
+        url: "/pages/task/index?id=" + encodeURIComponent(id),
+        success: () => {
+          this.refreshOnReturn = true;
+        },
+      });
+    }
   },
 
   toggleStage(event) {

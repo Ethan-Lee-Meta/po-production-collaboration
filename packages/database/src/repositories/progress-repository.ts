@@ -31,6 +31,7 @@ export class ProgressPermissionError extends Error {}
 export class ProgressFieldNotFoundError extends Error {}
 export class ProgressVersionConflictError extends Error {}
 export class ProgressInvalidUpdateError extends Error {}
+export class ExistingReportCorrectionRequired extends Error {}
 export class ProgressOverproductionConfirmationError extends Error {}
 export class SpecialProcessDecisionLockedError extends Error {}
 
@@ -49,7 +50,7 @@ const conditionalStageKeys = new Set([
   "special_back_post",
 ]);
 
-function activeFields(
+export function activeFields(
   definition: WorkflowSnapshotDefinition,
   task: StageTask,
 ): V3FieldDefinition[] {
@@ -64,7 +65,7 @@ function completed(status: StatusValue | undefined): boolean {
   return status?.state === "complete" || status?.state === "skipped";
 }
 
-function calculateTaskProgress(
+export function calculateTaskProgress(
   fields: V3FieldDefinition[],
   valueByField: Map<string, StatusValue>,
   incomingQuantity: number,
@@ -108,7 +109,7 @@ function isConditionalStage(stageKey: string): boolean {
   return conditionalStageKeys.has(stageKey);
 }
 
-function conditionalRequired(
+export function conditionalRequired(
   stageKey: string,
   decision: typeof specialProcessDecisions.$inferSelect | undefined,
 ): boolean | undefined {
@@ -414,6 +415,14 @@ export class ProgressRepository {
           (field.type !== "boolean" && typeof input.value !== "string")
         ) {
           throw new ProgressInvalidUpdateError();
+        }
+        if (
+          current.value !== null &&
+          current.value !== "" &&
+          current.value !== false &&
+          current.value !== input.value
+        ) {
+          throw new ExistingReportCorrectionRequired();
         }
         nextValue = input.value;
         nextState = input.value === false ? "ready" : "complete";

@@ -1,6 +1,7 @@
 {
   "navigationBarTitleText": "更新任务",
   "usingComponents": {
-    "task-date": "../../components/task-date/index"
+    "task-date": "../../components/task-date/index",
+    "progress-correction": "../../components/progress-correction/index"
   }
 }

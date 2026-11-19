@@ -1,6 +1,7 @@
 const api = require("../../services/api");
 const {
   presentAuditTimeline,
+  formatTimelineTime,
 } = require("../../services/audit-timeline-domain");
 const {
   currentStyleImage,
@@ -24,6 +25,12 @@ const {
 function updatedLabel(value) {
   if (!value) return "尚未更新";
   return String(value).slice(0, 16).replace("T", " ");
+}
+
+function correctionValue(value) {
+  if (value === null || value === undefined) return "未填写";
+  if (typeof value === "boolean") return value ? "完成" : "未完成";
+  return String(value);
 }
 
 function statusClass(state) {
@@ -85,7 +92,45 @@ Page({
       const fields = task.fields.map((field) => {
         const state = field.status?.state || "ready";
         const inputType = fieldInputType(field);
+        const reportEntries = (task.quantityEntries || [])
+          .filter((e) => e.fieldKey === field.key)
+          .map((e) => ({ ...e, timeLabel: formatTimelineTime(e.createdAt) }));
+        const hasValue =
+          field.status?.value !== undefined &&
+          field.status?.value !== null &&
+          field.status?.value !== "";
+        const canCorrect =
+          task.canCorrect &&
+          field.status &&
+          field.type !== "image" &&
+          (task.purchaseOrderState === "cancelled" ||
+            (field.type === "number"
+              ? reportEntries.length > 0 || field.status.manuallyCompleted
+              : hasValue));
         return {
+          reportEntries,
+          canCorrect,
+          correctionRecords: (task.corrections || [])
+            .filter((r) => r.fieldKey === field.key)
+            .map((r) => ({
+              ...r,
+              statusText: {
+                pending: "待管理员核对",
+                applied: "已生效",
+                rejected: "已退回",
+              }[r.status],
+              valueChange:
+                r.kind === "note"
+                  ? ""
+                  : correctionValue(r.beforeValue) +
+                    " → " +
+                    correctionValue(r.afterValue),
+              time: formatTimelineTime(r.createdAt),
+            })),
+          correctionOnly:
+            canCorrect &&
+            (task.purchaseOrderState === "cancelled" ||
+              (field.type !== "number" && field.status.value !== false)),
           ...field,
           draft:
             field.type === "number"
@@ -128,6 +173,11 @@ Page({
       };
       this.setData({
         task: decoratedTask,
+        correctionTask: {
+          id: task.id,
+          orderedQuantity: task.orderedQuantity,
+          purchaseOrderState: task.purchaseOrderState,
+        },
         fields,
         fieldSummary,
         selectedFieldIndex,
@@ -164,6 +214,10 @@ Page({
         timelineError: error.message || "操作时间线读取失败",
       });
     }
+  },
+
+  correctionSaved(event) {
+    this.loadTask(event.detail.fieldKey);
   },
 
   retryTimeline() {

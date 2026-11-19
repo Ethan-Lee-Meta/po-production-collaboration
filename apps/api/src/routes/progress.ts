@@ -3,6 +3,8 @@ import {
   canHandleTaskRole,
   hasGlobalProgressScope,
   progressEditAccess,
+  submitProgressCorrectionSchema,
+  reviewProgressCorrectionSchema,
   purchaseOrderStateSchema,
   SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
   specialProcessDecisionRequestSchema,
@@ -17,6 +19,11 @@ import {
   ProgressPermissionError,
   type IdentityRepository,
   type ProgressRepository,
+  type ProgressCorrectionRepository,
+  canRequestProgressCorrection,
+  CorrectionValidationError,
+  CorrectionReviewConflict,
+  ExistingReportCorrectionRequired,
   ProgressTaskLockedError,
   ProgressTaskNotFoundError,
   ProgressVersionConflictError,
@@ -41,6 +48,7 @@ interface ProgressRoutesOptions {
   guards: AuthGuards;
   identityRepository: IdentityRepository;
   progressRepository: ProgressRepository;
+  corrections: ProgressCorrectionRepository;
   taskPaginationRepository: WorkflowTaskPaginationRepository;
   workflowRepository: WorkflowRepository;
 }
@@ -135,6 +143,18 @@ function forbidden(): ApplicationError {
 }
 
 function mapProgressError(error: unknown): never {
+  if (error instanceof ExistingReportCorrectionRequired)
+    throw invalidRequest(
+      "此项已有记录，请在新版小程序中选择“更正”并填写原因。",
+    );
+  if (error instanceof CorrectionValidationError)
+    throw invalidRequest(error.message);
+  if (error instanceof CorrectionReviewConflict)
+    throw new ApplicationError({
+      code: "CONFLICT",
+      message: error.message,
+      statusCode: 409,
+    });
   if (
     error instanceof WorkflowPurchaseOrderNotFoundError ||
     error instanceof ProgressTaskNotFoundError ||
@@ -318,8 +338,23 @@ export async function progressRoutes(
         purchaseOrderState: task.purchaseOrderState,
         taskState: task.state,
       });
+      const canCorrect = canRequestProgressCorrection(
+        actor.canWrite && canHandleTaskRole(actor.roleKeys, task.roleKey),
+        task.purchaseOrderState,
+        task.stageKey,
+        task.state,
+      );
+      const [quantityEntries, corrections] = await Promise.all([
+        canCorrect && task.fields.some((f) => f.type === "number")
+          ? options.corrections.entries(task.id)
+          : [],
+        options.corrections.list(task.purchaseOrderId, task.id),
+      ]);
       return {
         ...task,
+        canCorrect,
+        quantityEntries,
+        corrections,
         canEdit: access.canEdit,
         editBlockReason: access.blockReason,
       };
@@ -339,6 +374,8 @@ export async function progressRoutes(
       }
       return {
         ...progress,
+        corrections: await options.corrections.list(params.id),
+        canReviewCorrections: actor.isAdmin && actor.canWrite,
         tasks: progress.tasks.map((task) => {
           const access = progressEditAccess({
             roleKeys: actor.roleKeys,
@@ -349,6 +386,12 @@ export async function progressRoutes(
           });
           return {
             ...task,
+            canCorrect: canRequestProgressCorrection(
+              actor.canWrite && canHandleTaskRole(actor.roleKeys, task.roleKey),
+              progress.purchaseOrder.state,
+              task.stageKey,
+              task.state,
+            ),
             canEdit: access.canEdit,
             editBlockReason: access.blockReason,
           };
@@ -386,6 +429,43 @@ export async function progressRoutes(
         items: page.items,
         total: page.total,
       };
+    },
+  );
+
+  app.post<{ Params: unknown; Body: unknown }>(
+    "/workflow-tasks/:id/fields/:fieldKey/corrections",
+    { preHandler: writeGuards },
+    async (request) => {
+      const { id, fieldKey } = parse(fieldParamsSchema, request.params);
+      const input = parse(submitProgressCorrectionSchema, request.body);
+      try {
+        return await options.corrections.submit(
+          id,
+          fieldKey,
+          input,
+          progressActor(request),
+        );
+      } catch (error) {
+        return mapProgressError(error);
+      }
+    },
+  );
+
+  app.post<{ Params: unknown; Body: unknown }>(
+    "/progress-corrections/:id/review",
+    { preHandler: adminGuards },
+    async (request) => {
+      const { id } = parse(idParamsSchema, request.params);
+      const input = parse(reviewProgressCorrectionSchema, request.body);
+      try {
+        return await options.corrections.review(
+          id,
+          input,
+          progressActor(request),
+        );
+      } catch (error) {
+        return mapProgressError(error);
+      }
     },
   );
 

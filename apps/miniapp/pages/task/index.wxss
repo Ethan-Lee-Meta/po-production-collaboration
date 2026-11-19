@@ -579,6 +579,8 @@
   font-size: 24rpx;
 }
 
+.correction-log { display: grid; gap: 8rpx; margin-top: 16rpx; font-size: 24rpx; }
+
 .manual-modal button.confirm {
   color: white;
   background: #173a40;

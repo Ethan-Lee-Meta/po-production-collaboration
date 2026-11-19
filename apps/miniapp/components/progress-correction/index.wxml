@@ -1,0 +1,32 @@
+<view class="correction">
+  <button wx:if="{{!open}}" class="open" bindtap="openEditor">{{task.purchaseOrderState === 'cancelled' ? '补充说明' : (field.inputType === 'date' ? '更正日期' : (field.type === 'number' ? '更正已报数量' : '更正已报进度'))}}</button>
+  <view wx:else>
+    <text class="heading">{{kind === 'note' ? '订单补充说明' : '更正 ' + field.label}}</text>
+    <block wx:if="{{kind === 'quantity'}}">
+      <text class="label">选择原始报数</text>
+      <button wx:for="{{field.reportEntries}}" wx:key="id" class="entry {{entry.id === item.id ? 'chosen' : ''}}" data-index="{{index}}" bindtap="pickEntry">{{item.timeLabel}} · {{item.actor}} · {{item.effectiveAmount}} 件（原报 {{item.originalAmount}}）</button>
+      <block wx:if="{{entry}}">
+        <text class="label">这笔实际数量（件）</text>
+        <input type="number" value="{{value}}" bindinput="inputValue" />
+        <text class="summary" wx:if="{{projected !== null}}">累计 {{field.status.numericValue || 0}} → {{projected}} 件</text>
+        <button class="minor" bindtap="zeroEntry">撤销这笔报数</button>
+      </block>
+    </block>
+    <block wx:if="{{kind === 'value'}}">
+      <text class="summary">原值：{{field.displayValue}}</text>
+      <task-date wx:if="{{field.inputType === 'date'}}" value="{{value}}" disabled="{{busy}}" bind:change="inputValue" />
+      <view wx:elif="{{field.type === 'boolean'}}" class="buttons">
+        <button class="{{value === true ? 'chosen' : ''}}" data-value="true" bindtap="setBoolean">完成</button>
+        <button class="{{value === false ? 'chosen' : ''}}" data-value="false" bindtap="setBoolean">未完成</button>
+      </view>
+      <input wx:else value="{{value}}" bindinput="inputValue" placeholder="填写正确的内容" />
+    </block>
+    <button wx:if="{{kind === 'value' || (kind === 'quantity' && field.status.manuallyCompleted)}}" class="minor" bindtap="retract">{{field.type === 'number' ? '撤回手动完成' : '撤回这项填报'}}</button>
+    <text wx:if="{{kind === 'retract'}}" class="summary">将撤回本项填报，并核对后续岗位的记录。</text>
+    <text class="label">{{kind === 'note' ? '说明' : '更正原因'}}（必填）</text>
+    <view class="buttons"><button wx:for="{{options}}" wx:key="*this" class="minor" data-reason="{{item}}" bindtap="chooseReason">{{item}}</button></view>
+    <textarea maxlength="1000" value="{{reason}}" bindinput="fillReason" placeholder="填写原因或说明" />
+    <text wx:if="{{error}}" class="error">{{error}}</text>
+    <view class="buttons"><button disabled="{{busy}}" bindtap="closeEditor">取消</button><button class="save" loading="{{busy}}" disabled="{{busy}}" bindtap="submit">{{kind === 'note' ? '保存说明' : '提交更正'}}</button></view>
+  </view>
+</view>

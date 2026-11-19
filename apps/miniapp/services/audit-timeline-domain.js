@@ -10,6 +10,12 @@ const actionLabels = {
   "status.manually_completed": "手工完成状态",
   "status.quantity_added": "增加完成数量",
   "status.value_updated": "更新节点状态",
+  "status.progress_corrected": "更正已报进度",
+  "status.correction_note": "补充进度说明",
+  "progress_correction.requested": "提交进度更正核对",
+  "progress_correction.approved": "同意进度更正",
+  "progress_correction.rejected": "退回进度更正",
+  "purchase_order.reopened": "更正后重新打开订单",
   "workflow.activated": "激活生产流程",
   "workflow.special_process_decided": "决定特殊工序",
 };
@@ -47,7 +53,9 @@ function sourceLabel(sourceClient) {
 function quantityDetail(item) {
   const parts = [];
   if (item.quantityDelta !== null && item.quantityDelta !== undefined) {
-    parts.push(`本次 +${item.quantityDelta}`);
+    parts.push(
+      `本次 ${item.quantityDelta >= 0 ? "+" : ""}${item.quantityDelta}`,
+    );
   }
   if (
     item.cumulativeQuantity !== null &&

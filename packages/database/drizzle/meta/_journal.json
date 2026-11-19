@@ -162,6 +162,13 @@
       "when": 1788613905344,
       "tag": "0022_admin_wechat_usability",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795054524608,
+      "tag": "0023_progress_corrections",
+      "breakpoints": true
     }
   ]
 }

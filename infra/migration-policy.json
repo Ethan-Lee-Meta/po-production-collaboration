@@ -191,6 +191,13 @@
       "classification": "additive",
       "sqlSha256": "aaef4748643afe3cfb25d3bd8b035e7f64b94c279e1a1e0fd90c5942620c4a88",
       "snapshotSha256": "0e1ae1d161f7d4b0194485e31740de953f9d1e76a4a0dccf25d3251c883665a7"
+    },
+    {
+      "index": 23,
+      "tag": "0023_progress_corrections",
+      "classification": "additive",
+      "sqlSha256": "0ffe20e8d977a4745c238810186d655ad8a5dd9c3c24e71d7dfeeb92cf5519de",
+      "snapshotSha256": "04f93e5e52df06b0bf2cff100721f8645b5f4e4c784f8aebe96cfc16196f5e3d"
     }
   ]
 }

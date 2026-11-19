@@ -42,7 +42,7 @@
     <view class="field-heading">
       <view>
         <text>{{task.stageLabel}} · 状态更新</text>
-        <text>{{task.canEdit ? '点击一个状态，在当前卡片内展开更新' : '当前只可查看进度'}}</text>
+        <text>{{task.canEdit ? '点击一个状态，在当前卡片内展开更新' : (task.canCorrect ? '点击已填项目，可查看记录或提交更正' : '当前只可查看进度')}}</text>
       </view>
       <view class="field-summary">
         <text>完成 {{fieldSummary.complete}}</text>
@@ -51,7 +51,7 @@
       </view>
     </view>
 
-    <view wx:if="{{!task.canEdit}}" class="readonly-hint">
+    <view wx:if="{{!task.canEdit && !task.canCorrect}}" class="readonly-hint">
       {{task.readOnlyReason}}
     </view>
 
@@ -76,7 +76,7 @@
           </view>
           <view class="field-state">
             <text>{{!task.canEdit && item.status.state === 'ready' ? '待填写' : item.statusLabel}}</text>
-            <text wx:if="{{item.type !== 'image'}}">{{selectedFieldIndex === index ? '收起' : (task.canEdit ? '更新' : '查看')}}</text>
+            <text wx:if="{{item.type !== 'image'}}">{{selectedFieldIndex === index ? '收起' : (item.canCorrect ? (task.purchaseOrderState === 'cancelled' ? '补充说明' : '更正') : (task.canEdit ? '更新' : '查看'))}}</text>
             <text wx:else>图片</text>
           </view>
         </view>
@@ -202,10 +202,10 @@
           </block>
         </view>
 
-        <view wx:elif="{{selectedFieldIndex === index && !task.canEdit}}" class="inline-editor">
+        <view wx:elif="{{selectedFieldIndex === index && !task.canEdit && !item.canCorrect}}" class="inline-editor">
           <text>{{task.readOnlyReason}}</text>
         </view>
-        <view wx:elif="{{selectedFieldIndex === index}}" class="inline-editor">
+        <view wx:elif="{{selectedFieldIndex === index && task.canEdit && !item.correctionOnly}}" class="inline-editor">
           <view class="editor-heading">
             <view>
               <text>更新 {{item.label}}</text>
@@ -285,6 +285,17 @@
             data-index="{{index}}"
             bindtap="beginManualComplete"
           >实际数量不足，按当前累计数量完成</button>
+        </view>
+        <progress-correction wx:if="{{selectedFieldIndex === index && item.canCorrect}}" field="{{item}}" task="{{correctionTask}}" bind:saved="correctionSaved" />
+        <view wx:if="{{selectedFieldIndex === index && item.correctionRecords.length}}" class="inline-editor">
+          <text class="field-title">更正记录</text>
+          <view wx:for="{{item.correctionRecords}}" wx:key="id" class="correction-log">
+            <text>{{item.statusText}} · {{item.requester}} · {{item.time}}</text>
+            <text wx:if="{{item.valueChange}}">{{item.valueChange}}</text>
+            <text>{{item.reason}}</text>
+            <text wx:if="{{item.reviewReason}}">{{item.reviewReason}}</text>
+            <text wx:if="{{item.decisionNote}}">{{item.reviewer}} · {{item.decisionNote}}</text>
+          </view>
         </view>
       </view>
     </view>

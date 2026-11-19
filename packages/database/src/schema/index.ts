@@ -11,4 +11,5 @@ export * from "./purchase-orders.js";
 export * from "./style-images.js";
 export * from "./translations.js";
 export * from "./workflow.js";
+export * from "./progress-corrections.js";
 export * from "./wechat-miniapp-identities.js";

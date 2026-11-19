@@ -210,6 +210,8 @@ export interface WorkflowTaskDetail extends WorkflowTask {
 }
 
 export interface PurchaseOrderProgress {
+  corrections?: import("@po-flow/contracts").ProgressCorrectionView[];
+  canReviewCorrections?: boolean;
   purchaseOrder: {
     id: string;
     customerId: string;

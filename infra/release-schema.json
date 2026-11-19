@@ -1,19 +1,8 @@
 {
   "version": 1,
-  "releaseId": "admin-wechat-usability",
-  "currentSchema": "0022_admin_wechat_usability",
-  "minimumDatabaseSchema": "0019_overrated_the_renegades",
-  "maximumDatabaseSchema": "0022_admin_wechat_usability",
-  "compatiblePreviousReleases": [
-    {
-      "releaseId": "miniapp-invitations",
-      "minimumDatabaseSchema": "0019_overrated_the_renegades",
-      "maximumDatabaseSchema": "0022_admin_wechat_usability",
-      "approval": {
-        "approvedAt": "2026-09-05T00:00:00.000Z",
-        "reviewer": "admin-wechat-usability-review",
-        "reason": "The previous miniapp-invitations release ignores nullable nickname and archive columns and remains read-compatible after additive migration 0022."
-      }
-    }
-  ]
+  "releaseId": "role-progress-corrections",
+  "currentSchema": "0023_progress_corrections",
+  "minimumDatabaseSchema": "0022_admin_wechat_usability",
+  "maximumDatabaseSchema": "0023_progress_corrections",
+  "compatiblePreviousReleases": []
 }

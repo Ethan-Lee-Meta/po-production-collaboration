@@ -17,6 +17,7 @@ import {
   OverviewRepository,
   PostgresAdvisoryLock,
   ProgressRepository,
+  ProgressCorrectionRepository,
   PurchaseOrderInsightsRepository,
   PurchaseOrderListPaginationRepository,
   PurchaseOrderRepository,
@@ -332,6 +333,9 @@ export async function buildApp(
       guards: authGuards,
       identityRepository,
       progressRepository: new ProgressRepository(options.databaseConnection.db),
+      corrections: new ProgressCorrectionRepository(
+        options.databaseConnection.db,
+      ),
       taskPaginationRepository: workflowTaskPaginationRepository,
       workflowRepository: new WorkflowRepository(options.databaseConnection.db),
     });

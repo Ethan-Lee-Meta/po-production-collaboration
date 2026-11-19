@@ -65,6 +65,12 @@ const actionLabels: Record<string, string> = {
   "status.quantity_added": "增加完成数量",
   "status.order_quantity_revised": "同步订单修订数量",
   "status.value_updated": "更新节点状态",
+  "status.progress_corrected": "更正已报进度",
+  "status.correction_note": "补充进度说明",
+  "progress_correction.requested": "提交进度更正核对",
+  "progress_correction.approved": "同意进度更正",
+  "progress_correction.rejected": "退回进度更正",
+  "purchase_order.reopened": "更正后重新打开订单",
   "workflow.activated": "激活生产流程",
   "workflow.special_process_decided": "决定特殊工序",
 };
@@ -143,7 +149,10 @@ function actorLabel(name: string | null, sourceClient: string): string {
 
 function historyDetail(event: PurchaseOrderHistoryInsight): string {
   const parts = [event.reason];
-  if (event.quantityDelta !== null) parts.push(`本次 +${event.quantityDelta}`);
+  if (event.quantityDelta !== null)
+    parts.push(
+      `本次 ${event.quantityDelta >= 0 ? "+" : ""}${event.quantityDelta}`,
+    );
   if (event.cumulativeQuantity !== null) {
     parts.push(`累计 ${event.cumulativeQuantity}`);
   }

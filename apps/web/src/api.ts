@@ -285,6 +285,15 @@ export const api = {
   tasks: (query: string) =>
     requestAllPages<WorkflowTask>(`/workflow-tasks${query}`),
   task: (id: string) => request<WorkflowTaskDetail>(`/workflow-tasks/${id}`),
+  reviewProgressCorrection: (
+    id: string,
+    decision: "approve" | "reject",
+    note: string,
+  ) =>
+    request<{ id: string; status: string }>(
+      `/progress-corrections/${id}/review`,
+      json("POST", { decision, note }),
+    ),
   purchaseOrderProgress: (id: string) =>
     request<PurchaseOrderProgress>(`/purchase-orders/${id}/progress`),
   purchaseOrderTimeline: (id: string) =>

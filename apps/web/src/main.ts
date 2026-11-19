@@ -29,6 +29,7 @@ import {
   progressScopeForRoles,
   progressScopeNotice,
 } from "./progress-access.js";
+import { attachProgressCorrections } from "./progress-corrections.js";
 import { resolveSessionRoute } from "./router.js";
 import {
   closeSession,
@@ -1013,6 +1014,12 @@ async function showProgressDetail(poId: string): Promise<void> {
       0,
     );
     drawer.innerHTML = `<header class="drawer-head progress-drawer-head">${poImagePlaceholder("medium")}<div><p>${escapeHtml(first.customerCode)} · ${escapeHtml(first.customerName)}</p><h2>${escapeHtml(first.batchNumber)} · ${escapeHtml(first.poNumber)}</h2><span>${escapeHtml(first.customerStyle)} · ${formatQuantity(first.orderedQuantity)} 件 · ${formatDate(first.exFactoryDate)} 出货</span></div><button data-action="close-overlay" aria-label="关闭">×</button></header><div class="progress-summary"><div><small>生产节点</small><strong>${details.length}</strong></div><div><small>状态字段</small><strong>${fieldCount}</strong></div><div><small>已完成节点</small><strong>${details.filter((task) => ["complete", "closed", "skipped"].includes(task.state)).length}</strong></div></div><div class="stage-sections">${details.map((task) => `<section class="stage-section"><header><span>${String(task.sequence).padStart(2, "0")}</span><div><h3>${escapeHtml(task.stageLabel)}</h3><p>${escapeHtml(task.roleLabel ?? task.roleKey)} · ${progressStateLabel[task.state]}</p><i class="task-access ${task.canEdit ? "can-edit" : "read-only"}">${escapeHtml(task.canEdit ? "可更新：当前账号可处理此节点" : (progressEditReasonLabel[task.editBlockReason ?? ""] ?? "只读：仅查看流程上下文"))}</i></div><strong>${formatQuantity(task.releasedQuantity)} / ${formatQuantity(task.orderedQuantity)}</strong></header><div class="field-ledger">${task.fields.map((field) => `<div class="${field.applicable === false ? "field-inactive" : ""}"><span>${escapeHtml(field.column)}</span><b>${escapeHtml(field.label)}</b><strong>${field.applicable === false ? "本批号不适用" : fieldValue(field)}</strong><small>${field.applicable === false ? "保留原表列" : formatDateTime(field.status?.updatedAt)}</small></div>`).join("")}</div></section>`).join("")}</div>`;
+    attachProgressCorrections(drawer, progress, async () => {
+      if (!drawer.isConnected) return;
+      closeModal();
+      await renderProgress();
+      await showProgressDetail(poId);
+    });
     drawer
       .querySelector("[data-action=close-overlay]")
       ?.addEventListener("click", closeModal);

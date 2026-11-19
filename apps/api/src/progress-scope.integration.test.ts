@@ -305,6 +305,326 @@ describeWithDatabase("global progress read scope", () => {
     ).toBe(true);
   });
 
+  function call(
+    user: string,
+    method: "GET" | "POST" | "PATCH",
+    path: string,
+    payload?: Record<string, unknown>,
+  ) {
+    const session = requiredAuth(user);
+    return app.inject({
+      method,
+      url: "/api/v1" + path,
+      headers: {
+        cookie: session.cookie,
+        "x-csrf-token": session.csrf,
+        "x-client-kind": user === "admin" ? "web" : "miniapp",
+      },
+      ...(payload ? { payload } : {}),
+    });
+  }
+
+  async function stageFor(poId: string, stageKey: string) {
+    const response = await call(
+      "multi",
+      "GET",
+      "/purchase-orders/" + poId + "/progress",
+    );
+    expect(response.statusCode).toBe(200);
+    const stage = response
+      .json()
+      .tasks.find((t: { stageKey: string }) => t.stageKey === stageKey);
+    if (!stage) throw new Error("Missing fixture stage " + stageKey);
+    return stage;
+  }
+
+  async function getField(taskId: string, key: string) {
+    const detail = await call("multi", "GET", "/workflow-tasks/" + taskId);
+    expect(detail.statusCode).toBe(200);
+    const field = detail
+      .json()
+      .fields.find((f: { key: string }) => f.key === key);
+    if (!field?.status) throw new Error("Missing fixture field " + key);
+    return field.status;
+  }
+
+  const fieldPath = (id: string, key: string) =>
+    "/workflow-tasks/" + id + "/fields/" + key;
+  async function report(
+    id: string,
+    key: string,
+    input: Record<string, unknown>,
+    user = "multi",
+  ) {
+    const field = await getField(id, key);
+    const r = await call(user, "PATCH", fieldPath(id, key), {
+      ...input,
+      expectedVersion: field.version,
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    return r.json();
+  }
+
+  it("corrects a completed role task date once, preserves time, records actors and relocks an untouched downstream stage", async () => {
+    const po = await createAndActivate(182);
+    const { id } = await stageFor(po.id, "production_order");
+    const key = "production_order_opened_at";
+    await report(
+      id,
+      key,
+      { kind: "value", value: "2026-09-08 10:30" },
+      "sales",
+    );
+    const path = fieldPath(id, key) + "/corrections";
+    const current = await getField(id, key);
+    const body = {
+      key: crypto.randomUUID(),
+      expectedVersion: current.version,
+      reason: "日期误选",
+      change: { kind: "value", value: "2026-09-09" },
+    };
+    for (const user of ["operator", "viewer"])
+      expect((await call(user, "POST", path, body)).statusCode).toBe(403);
+    expect(
+      (
+        await call("multi", "POST", path, {
+          ...body,
+          change: { kind: "value", value: "2026-02-30" },
+        })
+      ).statusCode,
+    ).toBe(400);
+    const [first, repeat] = await Promise.all([
+      call("multi", "POST", path, body),
+      call("multi", "POST", path, body),
+    ]);
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json()).toEqual(repeat.json());
+    expect(first.json().status).toBe("applied");
+    expect(await getField(id, key)).toMatchObject({
+      value: "2026-09-09 10:30",
+      version: current.version + 1,
+    });
+    expect(
+      (await call("multi", "POST", path, { ...body, key: crypto.randomUUID() }))
+        .statusCode,
+    ).toBe(409);
+    expect(await stageFor(po.id, "yarn_arrival")).toMatchObject({
+      state: "ready",
+    });
+    const undo = await call("sales", "POST", path, {
+      ...body,
+      key: crypto.randomUUID(),
+      expectedVersion: current.version + 1,
+      change: { kind: "retract" },
+    });
+    expect(undo.json().status).toBe("applied");
+    expect(await stageFor(po.id, "yarn_arrival")).toMatchObject({
+      state: "locked",
+    });
+    expect(await getField(id, key)).toMatchObject({
+      value: null,
+      state: "ready",
+    });
+    const detail = (await call("multi", "GET", "/workflow-tasks/" + id)).json();
+    expect(detail.corrections).toHaveLength(2);
+    expect(detail.corrections).toContainEqual(
+      expect.objectContaining({
+        requester: "多岗位测试",
+        beforeValue: "2026-09-08 10:30",
+        afterValue: "2026-09-09 10:30",
+      }),
+    );
+  });
+
+  it("revises one quantity entry, preserves coworker additions and protects real downstream figures during review", async () => {
+    const po = await createAndActivate(182);
+    const opened = await stageFor(po.id, "production_order");
+    const yarn = await stageFor(po.id, "yarn_arrival");
+    await report(opened.id, "production_order_opened_at", {
+      kind: "value",
+      value: "2026-09-09",
+    });
+    await report(yarn.id, "yarn_arrived_at", {
+      kind: "value",
+      value: "2026-09-10",
+    });
+    const front = await stageFor(po.id, "front_finishing");
+    const active = front.fields.filter(
+      (f: { applicable?: boolean }) => f.applicable !== false,
+    );
+    const knitting = active.find((f: { key: string }) =>
+      f.key.endsWith("knitting_quantity"),
+    ).key;
+    const linking = active.find((f: { key: string }) =>
+      f.key.endsWith("linking_quantity"),
+    ).key;
+    for (const f of active.filter((f: { key: string }) =>
+      f.key.endsWith("_at"),
+    ))
+      await report(front.id, f.key, { kind: "value", value: "2026-09-10" });
+    const quantity = (addition: number) => ({
+      kind: "quantity",
+      addition,
+      overproductionConfirmed: false,
+    });
+    const original = await report(
+      front.id,
+      knitting,
+      quantity(100),
+      "operator",
+    );
+    const coworker = await report(front.id, knitting, quantity(20));
+    await report(front.id, linking, quantity(120), "operator");
+    const mid = await stageFor(po.id, "back_preparation");
+    const wash = await report(mid.id, "washing_quantity", quantity(95));
+    async function adjust(
+      id: string,
+      field: string,
+      eventId: string,
+      amount: number,
+    ) {
+      const { version } = await getField(id, field);
+      return call("multi", "POST", fieldPath(id, field) + "/corrections", {
+        key: crypto.randomUUID(),
+        expectedVersion: version,
+        reason: "复核原始报数",
+        change: { kind: "quantity", eventId, amount },
+      });
+    }
+    expect(
+      (await adjust(front.id, knitting, original.eventId, 90)).json().status,
+    ).toBe("applied");
+    expect((await getField(front.id, knitting)).numericValue).toBe(110);
+    const entries = (
+      await call("multi", "GET", "/workflow-tasks/" + front.id)
+    ).json().quantityEntries;
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        id: original.eventId,
+        originalAmount: 100,
+        effectiveAmount: 90,
+        actor: "生产人员",
+      }),
+    );
+    expect(entries).toContainEqual(
+      expect.objectContaining({
+        id: coworker.eventId,
+        originalAmount: 20,
+        effectiveAmount: 20,
+        actor: "多岗位测试",
+      }),
+    );
+    const pending = (
+      await adjust(front.id, knitting, original.eventId, 70)
+    ).json();
+    expect(pending).toMatchObject({
+      status: "pending",
+      reviewReason: expect.stringContaining("95"),
+    });
+    expect((await getField(front.id, knitting)).numericValue).toBe(110);
+    expect(
+      (await adjust(front.id, knitting, original.eventId, 70)).json().id,
+    ).toBe(pending.id);
+    const review = "/progress-corrections/" + pending.id + "/review";
+    const decision = { decision: "approve", note: "双方核对记录" };
+    expect((await call("multi", "POST", review, decision)).statusCode).toBe(
+      403,
+    );
+    expect((await call("admin", "POST", review, decision)).statusCode).toBe(
+      409,
+    );
+    expect((await getField(mid.id, "washing_quantity")).numericValue).toBe(95);
+    expect(
+      (await adjust(mid.id, "washing_quantity", wash.eventId, 85)).json()
+        .status,
+    ).toBe("applied");
+    expect(
+      (await call("admin", "POST", review, decision)).json(),
+    ).toMatchObject({ status: "applied" });
+    expect((await getField(front.id, knitting)).numericValue).toBe(90);
+    expect((await getField(mid.id, "washing_quantity")).numericValue).toBe(85);
+    const summary = (
+      await call("admin", "GET", "/purchase-orders/" + po.id + "/progress")
+    ).json();
+    expect(summary.canReviewCorrections).toBe(true);
+    expect(summary.corrections).toContainEqual(
+      expect.objectContaining({
+        id: pending.id,
+        reviewer: "管理员",
+        decisionNote: decision.note,
+        reviewedAt: expect.any(String),
+      }),
+    );
+    const last = (await adjust(front.id, knitting, coworker.eventId, 0)).json();
+    expect(last.status).toBe("pending");
+    expect(
+      (
+        await call(
+          "admin",
+          "POST",
+          "/progress-corrections/" + last.id + "/review",
+          { decision: "reject", note: "下游已实际洗水" },
+        )
+      ).json().status,
+    ).toBe("rejected");
+    expect((await getField(front.id, knitting)).numericValue).toBe(90);
+  });
+
+  it("requires approval on a finished order and only accepts explanations on cancelled orders", async () => {
+    const po = await createAndActivate(182);
+    const { id } = await stageFor(po.id, "production_order");
+    const key = "production_order_opened_at";
+    await report(id, key, { kind: "value", value: "2026-09-08" });
+    const { version } = await getField(id, key);
+    const path = fieldPath(id, key) + "/corrections";
+    const input = {
+      key: crypto.randomUUID(),
+      expectedVersion: version,
+      reason: "核对出单日",
+      change: { kind: "value", value: "2026-09-09" },
+    };
+    await connection.db
+      .update(schema.purchaseOrders)
+      .set({ state: "completed" })
+      .where(eq(schema.purchaseOrders.id, po.id));
+    const pending = (await call("sales", "POST", path, input)).json();
+    expect(pending.status).toBe("pending");
+    expect((await getField(id, key)).value).toBe("2026-09-08");
+    expect(
+      (
+        await call(
+          "admin",
+          "POST",
+          "/progress-corrections/" + pending.id + "/review",
+          { decision: "approve", note: "已核对" },
+        )
+      ).json().status,
+    ).toBe("applied");
+    expect((await getField(id, key)).value).toBe("2026-09-09");
+    await connection.db
+      .update(schema.purchaseOrders)
+      .set({ state: "cancelled" })
+      .where(eq(schema.purchaseOrders.id, po.id));
+    expect(
+      (
+        await call("sales", "POST", path, {
+          ...input,
+          key: crypto.randomUUID(),
+          expectedVersion: version + 1,
+          change: { kind: "retract" },
+        })
+      ).statusCode,
+    ).toBe(400);
+    const note = await call("sales", "POST", path, {
+      ...input,
+      key: crypto.randomUUID(),
+      expectedVersion: version + 1,
+      change: { kind: "note" },
+    });
+    expect(note.json().status).toBe("applied");
+    expect((await getField(id, key)).value).toBe("2026-09-09");
+  });
+
   it("uses the same global or role task scope in the overview metrics", async () => {
     await createAndActivate();
 

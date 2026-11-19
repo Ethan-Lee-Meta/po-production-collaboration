@@ -60,7 +60,7 @@ describeWithDatabase("environment commands", () => {
       });
       expect(initialized).toMatchObject({
         environment: "local-test",
-        schema: "0022_admin_wechat_usability",
+        schema: "0023_progress_corrections",
         status: "initialized",
       });
       await expect(
