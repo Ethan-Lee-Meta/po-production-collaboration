@@ -311,13 +311,15 @@ describeWithDatabase("style image API", () => {
       url: `/api/v1/purchase-orders/${purchaseOrderId}/style-images`,
       headers: { cookie: operatorAuth.cookie },
     });
-    expect(operatorHistory.statusCode).toBe(403);
+    expect(operatorHistory.statusCode).toBe(200);
+    expect(operatorHistory.json().currentImageId).toBe(secondImageId);
     const operatorContent = await app.inject({
       method: "GET",
       url: `/api/v1/style-images/${firstImageId}/content`,
       headers: { cookie: operatorAuth.cookie },
     });
-    expect(operatorContent.statusCode).toBe(403);
+    expect(operatorContent.statusCode).toBe(200);
+    expect(operatorContent.rawPayload).toEqual(png("first"));
 
     const audits = await connection.db
       .select()

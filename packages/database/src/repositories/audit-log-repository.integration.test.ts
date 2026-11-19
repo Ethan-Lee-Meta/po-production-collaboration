@@ -126,9 +126,15 @@ describeWithDatabase("AuditLogRepository", () => {
   }
 
   function actor(key: string, sourceClient: string) {
+    const roleKey = V3_RESPONSIBILITIES.find(
+      (entry) => entry.key === key,
+    )?.roleKey;
+    if (!roleKey) throw new Error(`Missing audit test role for ${key}`);
     return {
       id: personId(key),
-      isAdmin: false,
+      roleKeys: [roleKey],
+      canWrite: true,
+      isAdmin: roleKey === "administrator",
       requestId: `audit-test-${key}`,
       sourceClient,
     };

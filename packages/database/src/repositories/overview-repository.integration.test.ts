@@ -184,25 +184,41 @@ describeWithDatabase("OverviewRepository", () => {
       .where(eq(purchaseOrderStageTasks.purchaseOrderId, boundary.id));
     await connection.db
       .update(purchaseOrderStageTasks)
-      .set({ assigneeUserId: workerA, state: "ready" })
+      .set({
+        assigneeUserId: workerB,
+        roleKey: "front_finishing",
+        state: "ready",
+      })
       .where(eq(purchaseOrderStageTasks.id, tasks[0]?.id ?? ""));
     await connection.db
       .update(purchaseOrderStageTasks)
-      .set({ assigneeUserId: workerA, state: "locked" })
+      .set({
+        assigneeUserId: workerB,
+        roleKey: "front_finishing",
+        state: "locked",
+      })
       .where(eq(purchaseOrderStageTasks.id, tasks[1]?.id ?? ""));
     await connection.db
       .update(purchaseOrderStageTasks)
-      .set({ assigneeUserId: workerB, state: "partial" })
+      .set({
+        assigneeUserId: workerA,
+        roleKey: "back_finishing",
+        state: "partial",
+      })
       .where(eq(purchaseOrderStageTasks.id, tasks[2]?.id ?? ""));
     await connection.db
       .update(purchaseOrderStageTasks)
-      .set({ assigneeUserId: workerB, state: "locked" })
+      .set({
+        assigneeUserId: workerA,
+        roleKey: "back_finishing",
+        state: "locked",
+      })
       .where(eq(purchaseOrderStageTasks.id, tasks[3]?.id ?? ""));
 
     const adminSummary = await overviewRepository.summary({
       asOfDate: "2026-08-06",
       includeAllTasks: true,
-      userId: people.get("jeven") ?? "",
+      roleKeys: ["administrator"],
     });
     expect(adminSummary.asOfDate).toBe("2026-08-06");
     expect(adminSummary.metrics).toEqual({
@@ -230,7 +246,7 @@ describeWithDatabase("OverviewRepository", () => {
     const workerSummary = await overviewRepository.summary({
       asOfDate: "2026-08-06",
       includeAllTasks: false,
-      userId: workerA,
+      roleKeys: ["front_finishing"],
     });
     expect(workerSummary.metrics.readyTasks).toBe(1);
     expect(workerSummary.metrics.waitingTasks).toBe(1);

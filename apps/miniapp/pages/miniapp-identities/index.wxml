@@ -59,10 +59,7 @@
             <text class="invitation-role">{{invitation.roleLabel}}</text>
             <text class="invitation-created">创建于 {{invitation.createdLabel}}</text>
           </view>
-          <view wx:if="{{invitation.active}}" class="invitation-row-actions">
-            <button class="regenerate" data-id="{{invitation.id}}" bindtap="regenerateInvitation" loading="{{regeneratingInvitationId === invitation.id}}" disabled="{{regeneratingInvitationId !== '' || revokingInvitationId !== ''}}">重新生成链接</button>
-            <button class="revoke" data-id="{{invitation.id}}" bindtap="revokeInvitation" loading="{{revokingInvitationId === invitation.id}}" disabled="{{regeneratingInvitationId !== '' || revokingInvitationId !== ''}}">撤销</button>
-          </view>
+          <button wx:if="{{invitation.active}}" class="revoke" data-id="{{invitation.id}}" bindtap="revokeInvitation" loading="{{revokingInvitationId === invitation.id}}" disabled="{{revokingInvitationId !== ''}}">撤销</button>
         </view>
       </view>
     </view>
@@ -80,7 +77,6 @@
           <text class="identity-current">{{identity.userDisplayName || "尚未指定使用者"}}</text>
         </view>
         <view class="identity-time"><text>首次 {{identity.firstSeenLabel}}</text><text>最近 {{identity.lastSeenLabel}}</text></view>
-        <view class="identity-nickname"><text>微信昵称</text><text>{{identity.wechatNickname || "未填写"}}</text></view>
         <text class="field-label">称呼</text>
         <input class="name-input" maxlength="120" placeholder="填写称呼" value="{{identity.displayNameDraft}}" data-id="{{identity.id}}" bindinput="onNameInput" />
         <text class="field-label">权限（可多选）</text>
@@ -93,7 +89,6 @@
         <view class="actions">
           <button class="save" data-id="{{identity.id}}" bindtap="save" loading="{{savingId === identity.id}}">保存授权</button>
           <button class="unassign" wx:if="{{identity.userId}}" data-id="{{identity.id}}" bindtap="unassign" disabled="{{savingId !== ''}}">取消授权</button>
-          <button class="archive" wx:else data-id="{{identity.id}}" bindtap="archiveIdentity" loading="{{archivingId === identity.id}}" disabled="{{archivingId !== '' || savingId !== ''}}">从列表移除</button>
         </view>
       </view>
     </view>

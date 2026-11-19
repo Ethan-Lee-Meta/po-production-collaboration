@@ -205,8 +205,8 @@ export async function documentRoutes(
         ? await options.taskPaginationRepository.listAllPurchaseOrderIds(
             filters,
           )
-        : await options.taskPaginationRepository.listPurchaseOrderIdsForUser(
-            user.id,
+        : await options.taskPaginationRepository.listPurchaseOrderIdsForRoles(
+            user.roles,
             filters,
           );
       if (purchaseOrderIds.length === 0) {

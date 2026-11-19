@@ -43,6 +43,6 @@ assert.equal(taskScopeForRoles([]), "mine");
 assert.equal(taskScopeLabelForRoles(["administrator"]), "全部 PO 与全部节点");
 assert.equal(taskScopeLabelForRoles(["sales"]), "全部 PO 与全部节点");
 assert.equal(taskScopeLabelForRoles(["viewer"]), "全部 PO 与全部节点");
-assert.equal(taskScopeLabelForRoles(["front_finishing"]), "仅本人已分配节点");
+assert.equal(taskScopeLabelForRoles(["front_finishing"]), "我的岗位负责的节点");
 
 console.log("小程序节点筛选与账号范围校验通过。");

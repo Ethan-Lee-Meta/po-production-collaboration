@@ -157,6 +157,7 @@ export interface WorkflowTask {
   stageLabel: string;
   sequence: number;
   roleKey: string;
+  roleLabel?: string | null;
   responsibilityKey: string | null;
   assignmentVariant: string;
   assigneeUserId: string | null;

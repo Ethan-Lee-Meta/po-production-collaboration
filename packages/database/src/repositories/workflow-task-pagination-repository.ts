@@ -20,9 +20,10 @@ import {
 
 import type { Database } from "../client.js";
 import { customers } from "../schema/customers.js";
-import { users } from "../schema/identity.js";
+import { roles, users } from "../schema/identity.js";
 import { purchaseOrders } from "../schema/purchase-orders.js";
 import { purchaseOrderStageTasks, statusValues } from "../schema/workflow.js";
+import { taskRoleScope, taskScopeForSelectedUser } from "./task-role-scope.js";
 import type { WorkflowTaskFilters } from "./workflow-repository.js";
 
 export interface WorkflowTaskPageCursor {
@@ -50,6 +51,7 @@ const taskSelection = {
   stageLabel: purchaseOrderStageTasks.stageLabel,
   sequence: purchaseOrderStageTasks.sequence,
   roleKey: purchaseOrderStageTasks.roleKey,
+  roleLabel: roles.name,
   responsibilityKey: purchaseOrderStageTasks.responsibilityKey,
   assignmentVariant: purchaseOrderStageTasks.assignmentVariant,
   assigneeUserId: purchaseOrderStageTasks.assigneeUserId,
@@ -97,7 +99,11 @@ function factoryKeywordCondition(pattern: string): SQL {
   )`;
 }
 
-function filterConditions(filters: WorkflowTaskFilters, scope?: SQL): SQL[] {
+function filterConditions(
+  database: Database,
+  filters: WorkflowTaskFilters,
+  scope?: SQL,
+): SQL[] {
   const conditions: SQL[] = [];
   if (scope) conditions.push(scope);
 
@@ -113,9 +119,7 @@ function filterConditions(filters: WorkflowTaskFilters, scope?: SQL): SQL[] {
     conditions.push(eq(purchaseOrderStageTasks.stageKey, filters.stageKey));
   }
   if (filters.assigneeUserId) {
-    conditions.push(
-      eq(purchaseOrderStageTasks.assigneeUserId, filters.assigneeUserId),
-    );
+    conditions.push(taskScopeForSelectedUser(database, filters.assigneeUserId));
   }
   if (filters.exFactoryDateFrom) {
     conditions.push(
@@ -166,25 +170,22 @@ function cursorCondition(cursor: WorkflowTaskPageCursor): SQL | undefined {
 export class WorkflowTaskPaginationRepository {
   constructor(private readonly database: Database) {}
 
-  async listTasksForUser(userId: string, filters: WorkflowTaskPageFilters) {
-    return this.listTasks(
-      filters,
-      eq(purchaseOrderStageTasks.assigneeUserId, userId),
-    );
+  async listTasksForRoles(
+    roleKeys: readonly string[],
+    filters: WorkflowTaskPageFilters,
+  ) {
+    return this.listTasks(filters, taskRoleScope(roleKeys));
   }
 
   async listAllTasks(filters: WorkflowTaskPageFilters) {
     return this.listTasks(filters);
   }
 
-  async listPurchaseOrderIdsForUser(
-    userId: string,
+  async listPurchaseOrderIdsForRoles(
+    roleKeys: readonly string[],
     filters: WorkflowTaskFilters,
   ): Promise<string[]> {
-    return this.listPurchaseOrderIds(
-      filters,
-      eq(purchaseOrderStageTasks.assigneeUserId, userId),
-    );
+    return this.listPurchaseOrderIds(filters, taskRoleScope(roleKeys));
   }
 
   async listAllPurchaseOrderIds(
@@ -197,7 +198,7 @@ export class WorkflowTaskPaginationRepository {
     filters: WorkflowTaskFilters,
     scope?: SQL,
   ): Promise<string[]> {
-    const conditions = filterConditions(filters, scope);
+    const conditions = filterConditions(this.database, filters, scope);
     const rows = await this.database
       .selectDistinct({
         id: purchaseOrders.id,
@@ -215,7 +216,7 @@ export class WorkflowTaskPaginationRepository {
   }
 
   private async listTasks(filters: WorkflowTaskPageFilters, scope?: SQL) {
-    const baseConditions = filterConditions(filters, scope);
+    const baseConditions = filterConditions(this.database, filters, scope);
     const pageConditions = [...baseConditions];
     if (filters.cursor) {
       const condition = cursorCondition(filters.cursor);
@@ -232,6 +233,7 @@ export class WorkflowTaskPaginationRepository {
         )
         .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
         .leftJoin(users, eq(purchaseOrderStageTasks.assigneeUserId, users.id))
+        .leftJoin(roles, eq(purchaseOrderStageTasks.roleKey, roles.key))
         .where(pageConditions.length > 0 ? and(...pageConditions) : undefined)
         .orderBy(
           asc(purchaseOrders.exFactoryDate),

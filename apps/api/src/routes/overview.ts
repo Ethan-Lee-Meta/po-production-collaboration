@@ -20,7 +20,7 @@ function overviewActor(request: FastifyRequest) {
     });
   }
   return {
-    id: user.id,
+    roleKeys: user.roles,
     canViewAll: hasGlobalProgressScope(user.roles),
   };
 }
@@ -42,7 +42,7 @@ export async function overviewRoutes(
       const actor = overviewActor(request);
       return options.repository.summary({
         includeAllTasks: actor.canViewAll,
-        userId: actor.id,
+        roleKeys: actor.roleKeys,
       });
     },
   );

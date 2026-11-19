@@ -376,12 +376,14 @@ describeWithDatabase("WorkflowRepository", () => {
         expect.objectContaining({
           stageKey: "production_order",
           state: "ready",
-          assigneeUserId: people.get("liu_liang"),
+          roleKey: "sales",
+          assigneeUserId: null,
         }),
         expect.objectContaining({
           stageKey: "front_finishing",
           assignmentVariant: "odd",
-          assigneeUserId: people.get("peng_jiawei"),
+          roleKey: "front_finishing",
+          assigneeUserId: null,
         }),
       ]),
     );
@@ -428,14 +430,8 @@ describeWithDatabase("WorkflowRepository", () => {
       throw new Error("Expected front-finishing tasks");
     }
 
-    const oddDetail = await repository.findTaskById(
-      oddTask.id,
-      people.get("peng_jiawei") ?? "",
-    );
-    const evenDetail = await repository.findTaskById(
-      evenTask.id,
-      people.get("ke_xiaojun") ?? "",
-    );
+    const oddDetail = await repository.findTaskById(oddTask.id);
+    const evenDetail = await repository.findTaskById(evenTask.id);
     expect(oddDetail?.fields.map((field) => field.column)).toEqual([
       "L",
       "M",
@@ -453,12 +449,14 @@ describeWithDatabase("WorkflowRepository", () => {
       "BE",
     ]);
 
-    const pengWaiting = await repository.listTasksForUser(
-      people.get("peng_jiawei") ?? "",
+    const frontWaiting = await repository.listTasksForRoles(
+      ["front_finishing"],
       { bucket: "waiting", limit: 100 },
     );
-    expect(pengWaiting).toHaveLength(2);
-    expect(pengWaiting.every((task) => task.poNumber === "PO-ODD")).toBe(true);
+    expect(frontWaiting).toHaveLength(4);
+    expect(new Set(frontWaiting.map((task) => task.poNumber))).toEqual(
+      new Set(["PO-ODD", "PO-EVEN"]),
+    );
   });
 
   it("repairs legacy snapshots without changing recorded quantities", async () => {

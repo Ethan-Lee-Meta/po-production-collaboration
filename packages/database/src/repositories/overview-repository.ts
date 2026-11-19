@@ -5,8 +5,10 @@ import { customers } from "../schema/customers.js";
 import { purchaseOrders } from "../schema/purchase-orders.js";
 import { purchaseOrderStageTasks } from "../schema/workflow.js";
 
+import { taskRoleScope } from "./task-role-scope.js";
+
 export interface OverviewSummaryOptions {
-  userId: string;
+  roleKeys: readonly string[];
   includeAllTasks: boolean;
   asOfDate?: string | undefined;
   upcomingLimit?: number | undefined;
@@ -44,7 +46,7 @@ export class OverviewRepository {
     const businessDate = businessDateExpression(options.asOfDate);
     const taskScope = options.includeAllTasks
       ? undefined
-      : eq(purchaseOrderStageTasks.assigneeUserId, options.userId);
+      : taskRoleScope(options.roleKeys);
     const upcomingLimit = Math.min(Math.max(options.upcomingLimit ?? 7, 1), 20);
 
     const [purchaseOrderMetrics, taskMetrics, customerDistribution, upcoming] =

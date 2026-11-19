@@ -17,10 +17,9 @@ describe("progress access policy", () => {
 
   it("explains every edit boundary in priority order", () => {
     const base = {
-      actorId: "actor",
-      assigneeUserId: "actor",
+      roleKeys: ["front_finishing", "sales"],
+      taskRoleKey: "sales",
       canWrite: true,
-      isAdmin: false,
       purchaseOrderState: "active" as const,
       taskState: "ready" as const,
     };
@@ -39,7 +38,10 @@ describe("progress access policy", () => {
       blockReason: "purchase_order_inactive",
     });
     expect(
-      progressEditAccess({ ...base, assigneeUserId: "another-user" }),
+      progressEditAccess({
+        ...base,
+        roleKeys: ["production", "miniapp_administrator"],
+      }),
     ).toEqual({
       canEdit: false,
       blockReason: "task_not_assigned",
@@ -53,10 +55,9 @@ describe("progress access policy", () => {
   it("allows administrators to edit any active ready task", () => {
     expect(
       progressEditAccess({
-        actorId: "admin",
-        assigneeUserId: null,
+        roleKeys: ["administrator"],
+        taskRoleKey: "sales",
         canWrite: true,
-        isAdmin: true,
         purchaseOrderState: "active",
         taskState: "partial",
       }),

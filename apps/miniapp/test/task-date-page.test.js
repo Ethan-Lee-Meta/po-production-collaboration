@@ -19,15 +19,17 @@ const template = fs.readFileSync(
 
 function changePicker(page, index, mode, value) {
   const picker = template.match(
-    new RegExp(`<picker\\b[^>]*mode="${mode}"[^>]*>`),
+    mode === "date"
+      ? /<task-date\b[^>]*\/>/
+      : /<picker\b[^>]*mode="time"[^>]*>/,
   );
   assert.ok(picker, `Missing native ${mode} picker`);
-  assert.ok(picker[0].includes(`pickerDefaults.${mode}`));
+  if (mode === "time") assert.ok(picker[0].includes("pickerDefaults.time"));
   assert.ok(picker[0].includes('data-index="{{index}}"'));
   assert.ok(
     picker[0].includes('disabled="{{!task.canEdit || item.updating}}"'),
   );
-  const [, handler] = picker[0].match(/bindchange="(\w+)"/);
+  const [, handler] = picker[0].match(/bind:?change="(\w+)"/);
   const [, part] = picker[0].match(/data-part="(\w+)"/);
   page[handler]({
     currentTarget: { dataset: { index, part } },
@@ -138,7 +140,7 @@ test("legacy date columns retain free text and also accept a calendar selection"
   assert.equal(page.data.fields[2].draft, "待确认");
   assert.equal(page.data.fields[2].draftDate, "");
   changePicker(page, 2, "date", "2026-11-20");
-  assert.equal(page.data.fields[2].draft, "2026-11-20");
+  assert.equal(page.data.fields[2].draft, "2026-11-20 待确认");
   page.bindDraft({
     currentTarget: { dataset: { index: 2 } },
     detail: { value: "客户待定" },
@@ -150,7 +152,7 @@ test("legacy date columns retain free text and also accept a calendar selection"
 
 test("a read-only task explains the restriction and ignores picker updates", async (t) => {
   const { page, patch } = await taskPage(t, { canEdit: false });
-  assert.match(page.data.task.readOnlyReason, /未分配/);
+  assert.match(page.data.task.readOnlyReason, /岗位/);
   changePicker(page, 0, "date", "2026-11-20");
   await page.saveField(0);
   assert.equal(page.data.fields[0].draft, "");

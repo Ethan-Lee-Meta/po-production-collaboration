@@ -1,4 +1,7 @@
-import { SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY } from "@po-flow/contracts";
+import {
+  progressEditAccess,
+  SPECIAL_PROCESS_DECISION_RESPONSIBILITY_KEY,
+} from "@po-flow/contracts";
 import type {
   SpecialProcessDecisionRequest,
   V3FieldDefinition,
@@ -35,6 +38,8 @@ type StageTask = typeof purchaseOrderStageTasks.$inferSelect;
 type StatusValue = typeof statusValues.$inferSelect;
 
 interface ProgressActor extends WorkflowActor {
+  roleKeys: readonly string[];
+  canWrite: boolean;
   isAdmin: boolean;
 }
 
@@ -314,16 +319,20 @@ export class ProgressRepository {
       if (!task) {
         throw new ProgressTaskNotFoundError();
       }
-      if (
-        !actor.isAdmin &&
-        (!task.assigneeUserId || task.assigneeUserId !== actor.id)
-      ) {
-        throw new ProgressPermissionError();
-      }
-      if (
-        purchaseOrder.state !== "active" ||
-        (task.state !== "ready" && task.state !== "partial")
-      ) {
+      const access = progressEditAccess({
+        roleKeys: actor.roleKeys,
+        taskRoleKey: task.roleKey,
+        canWrite: actor.canWrite,
+        purchaseOrderState: purchaseOrder.state,
+        taskState: task.state,
+      });
+      if (!access.canEdit) {
+        if (
+          access.blockReason === "read_only_account" ||
+          access.blockReason === "task_not_assigned"
+        ) {
+          throw new ProgressPermissionError();
+        }
         throw new ProgressTaskLockedError();
       }
 

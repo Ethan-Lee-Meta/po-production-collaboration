@@ -61,7 +61,7 @@
             <text class="stage-index">{{item.sequence}}</text>
             <view>
               <text>{{item.stageLabel}}</text>
-              <text>{{item.assigneeName || '未分配'}} · {{item.stateLabel}}</text>
+              <text>{{item.roleLabel || item.roleKey}} · {{item.stateLabel}}</text>
             </view>
             <view>
               <text>{{item.releasedQuantity}} / {{item.orderedQuantity}}</text>

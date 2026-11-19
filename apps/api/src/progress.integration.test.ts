@@ -199,7 +199,8 @@ describeWithDatabase("progress API", () => {
         customerCode: "WALLIS",
         customerName: "Wallis",
         stageKey: "production_order",
-        assigneeName: "刘良",
+        roleLabel: "营业 / 售前",
+        assigneeName: null,
       }),
     ]);
 
@@ -250,7 +251,8 @@ describeWithDatabase("progress API", () => {
     const [productionTask] = mine.json().items;
     expect(productionTask).toMatchObject({
       stageKey: "production_order",
-      assigneeName: "刘良",
+      roleLabel: "营业 / 售前",
+      assigneeName: null,
     });
 
     const allForSales = await app.inject({

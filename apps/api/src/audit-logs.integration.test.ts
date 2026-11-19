@@ -70,7 +70,7 @@ describeWithDatabase("audit log API", () => {
         { displayName: "管理员", passwordHash, username: "admin" },
         { displayName: "刘良", passwordHash, username: "sales" },
         { displayName: "彭加伟", passwordHash, username: "operator" },
-        { displayName: "未分配人员", passwordHash, username: "outsider" },
+        { displayName: "无对应节点岗位", passwordHash, username: "outsider" },
       ])
       .returning({ id: schema.users.id, username: schema.users.username });
     const userIds = new Map(inserted.map((user) => [user.username, user.id]));
@@ -78,7 +78,7 @@ describeWithDatabase("audit log API", () => {
       ["admin", "administrator"],
       ["sales", "sales"],
       ["operator", "front_finishing"],
-      ["outsider", "front_finishing"],
+      ["outsider", "production"],
     ] as const) {
       const userId = userIds.get(username);
       const role = ROLE_MATRIX.find((candidate) => candidate.key === roleKey);
@@ -256,7 +256,7 @@ describeWithDatabase("audit log API", () => {
     expect(invalid.statusCode).toBe(400);
   });
 
-  it("allows assigned and global roles to read a PO timeline", async () => {
+  it("allows a task role and global readers to read a PO timeline", async () => {
     for (const username of ["admin", "sales", "operator"] as const) {
       const response = await app.inject({
         method: "GET",

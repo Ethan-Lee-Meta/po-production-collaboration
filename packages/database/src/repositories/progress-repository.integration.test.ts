@@ -131,7 +131,16 @@ describeWithDatabase("ProgressRepository", () => {
   }
 
   function progressActor(key: string, isAdmin = false) {
-    return { ...baseActor(key), isAdmin };
+    const roleKey = V3_RESPONSIBILITIES.find(
+      (item) => item.key === key,
+    )?.roleKey;
+    if (!roleKey) throw new Error(`Missing test role for ${key}`);
+    return {
+      ...baseActor(key),
+      roleKeys: [isAdmin ? "administrator" : roleKey],
+      canWrite: true,
+      isAdmin,
+    };
   }
 
   async function task(stageKey: string) {

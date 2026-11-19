@@ -10,10 +10,9 @@ export type ProgressEditBlockReason =
   | "task_not_ready";
 
 export interface ProgressEditAccessInput {
-  actorId: string;
-  assigneeUserId: string | null;
+  roleKeys: readonly string[];
+  taskRoleKey: string;
   canWrite: boolean;
-  isAdmin: boolean;
   purchaseOrderState: PurchaseOrderState;
   taskState: ProgressNodeState;
 }
@@ -27,6 +26,13 @@ export function hasGlobalProgressScope(roleKeys: readonly string[]): boolean {
   return roleKeys.some((roleKey) => globalProgressScopeRoles.has(roleKey));
 }
 
+export function canHandleTaskRole(
+  roleKeys: readonly string[],
+  taskRoleKey: string,
+): boolean {
+  return roleKeys.includes("administrator") || roleKeys.includes(taskRoleKey);
+}
+
 export function progressEditAccess(
   input: ProgressEditAccessInput,
 ): ProgressEditAccess {
@@ -36,7 +42,7 @@ export function progressEditAccess(
   if (input.purchaseOrderState !== "active") {
     return { canEdit: false, blockReason: "purchase_order_inactive" };
   }
-  if (!input.isAdmin && input.assigneeUserId !== input.actorId) {
+  if (!canHandleTaskRole(input.roleKeys, input.taskRoleKey)) {
     return { canEdit: false, blockReason: "task_not_assigned" };
   }
   if (input.taskState !== "ready" && input.taskState !== "partial") {

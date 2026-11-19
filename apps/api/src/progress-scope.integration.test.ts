@@ -8,7 +8,7 @@ import {
 } from "@po-flow/database";
 import type { FastifyInstance } from "fastify";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildApp } from "./app.js";
 import { hashPassword } from "./auth/password.js";
@@ -50,13 +50,10 @@ describeWithDatabase("global progress read scope", () => {
   let auth: Map<string, { cookie: string; csrf: string }>;
   let userIds: Map<string, string>;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
     connection = createDatabase(testDatabaseUrl as string, 4);
     await migrateDatabase(connection.db);
     app = await buildApp({ config, databaseConnection: connection });
-  });
-
-  beforeEach(async () => {
     await connection.client.unsafe(
       'TRUNCATE TABLE "users", "roles", "customers", "workflow_templates" CASCADE',
     );
@@ -71,6 +68,7 @@ describeWithDatabase("global progress read scope", () => {
         { username: "admin", displayName: "管理员", passwordHash },
         { username: "sales", displayName: "营业", passwordHash },
         { username: "operator", displayName: "生产人员", passwordHash },
+        { username: "multi", displayName: "多岗位测试", passwordHash },
         { username: "viewer", displayName: "只读人员", passwordHash },
       ])
       .returning({ id: schema.users.id, username: schema.users.username });
@@ -81,6 +79,14 @@ describeWithDatabase("global progress read scope", () => {
       ["sales", "sales"],
       ["operator", "front_finishing"],
       ["viewer", "viewer"],
+      ["multi", "sales"],
+      ["multi", "front_finishing"],
+      ["multi", "back_finishing"],
+      ["multi", "yarn_warehouse"],
+      ["multi", "accessories"],
+      ["multi", "shipping"],
+      ["multi", "production"],
+      ["multi", "miniapp_administrator"],
     ] as const) {
       const userId = userIds.get(username);
       const role = ROLE_MATRIX.find((candidate) => candidate.key === roleKey);
@@ -95,6 +101,7 @@ describeWithDatabase("global progress read scope", () => {
       "admin",
       "sales",
       "operator",
+      "multi",
       "viewer",
     ].entries()) {
       const login = await app.inject({
@@ -108,9 +115,8 @@ describeWithDatabase("global progress read scope", () => {
     }
   });
 
-  afterAll(async () => {
+  afterEach(async () => {
     await app.close();
-    await connection.close();
   });
 
   function requiredAuth(username: string) {
@@ -119,7 +125,7 @@ describeWithDatabase("global progress read scope", () => {
     return value;
   }
 
-  async function createAndActivate() {
+  async function createAndActivate(orderedQuantity = 1_000) {
     const admin = requiredAuth("admin");
     const created = await app.inject({
       method: "POST",
@@ -133,7 +139,7 @@ describeWithDatabase("global progress read scope", () => {
         colorZh: "黑色",
         destinationCountry: "GB",
         freightMethodZh: "海运",
-        orderedQuantity: 1_000,
+        orderedQuantity,
         orderDate: "2026-08-01",
         exFactoryDate: "2026-09-01",
       },
@@ -173,7 +179,7 @@ describeWithDatabase("global progress read scope", () => {
     expect(forbidden.json().code).toBe("FORBIDDEN");
   });
 
-  it("allows global readers to open unassigned task details without granting edit rights", async () => {
+  it("allows a sales account to edit an unassigned sales task and keeps a viewer read-only", async () => {
     await createAndActivate();
     const viewer = requiredAuth("viewer");
     const listed = await app.inject({
@@ -193,7 +199,10 @@ describeWithDatabase("global progress read scope", () => {
         headers: { cookie: requiredAuth(username).cookie },
       });
       expect(detail.statusCode).toBe(200);
-      expect(detail.json()).toMatchObject({ id: task.id, canEdit: false });
+      expect(detail.json()).toMatchObject({
+        id: task.id,
+        canEdit: username === "sales",
+      });
     }
 
     const forbidden = await app.inject({
@@ -260,14 +269,25 @@ describeWithDatabase("global progress read scope", () => {
       headers: { cookie: requiredAuth("sales").cookie },
     });
     expect(salesProgress.statusCode).toBe(200);
-    expect(
-      salesProgress
-        .json()
-        .tasks.every(
-          (task: { canEdit: boolean; editBlockReason: string }) =>
-            !task.canEdit && task.editBlockReason === "task_not_assigned",
-        ),
-    ).toBe(true);
+    expect(salesProgress.json().tasks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          stageKey: "production_order",
+          canEdit: true,
+          editBlockReason: null,
+        }),
+        expect.objectContaining({
+          stageKey: "sales_samples",
+          canEdit: false,
+          editBlockReason: "task_not_ready",
+        }),
+        expect.objectContaining({
+          stageKey: "yarn_arrival",
+          canEdit: false,
+          editBlockReason: "task_not_assigned",
+        }),
+      ]),
+    );
 
     const adminProgress = await app.inject({
       method: "GET",
@@ -285,7 +305,7 @@ describeWithDatabase("global progress read scope", () => {
     ).toBe(true);
   });
 
-  it("uses the same global or personal task scope in the overview metrics", async () => {
+  it("uses the same global or role task scope in the overview metrics", async () => {
     await createAndActivate();
 
     for (const username of ["viewer", "sales"] as const) {
@@ -311,7 +331,111 @@ describeWithDatabase("global progress read scope", () => {
     expect(operatorOverview.json().metrics).toMatchObject({
       activePurchaseOrders: 1,
       readyTasks: 0,
-      waitingTasks: 0,
+      waitingTasks: 2,
     });
   });
+
+  it.each([false, true])(
+    "routes a shared sales task through the miniapp API (legacy assignee %s)",
+    async (legacy) => {
+      const po = await createAndActivate(182);
+      const sales = requiredAuth("sales");
+      const { items } = (
+        await app.inject({
+          method: "GET",
+          url: "/api/v1/workflow-tasks?scope=mine&bucket=all",
+          headers: { cookie: sales.cookie },
+        })
+      ).json();
+      expect(items.map((item: { stageKey: string }) => item.stageKey)).toEqual([
+        "production_order",
+        "sales_samples",
+      ]);
+      const opened = items[0];
+      expect(opened.assigneeUserId).toBeNull();
+      if (legacy) {
+        const oldAssignee = userIds.get("operator");
+        if (!oldAssignee)
+          throw new Error("Missing historical assignee fixture");
+        await connection.db
+          .update(schema.purchaseOrderStageTasks)
+          .set({ assigneeUserId: oldAssignee })
+          .where(eq(schema.purchaseOrderStageTasks.id, opened.id));
+      }
+      async function patch(username: string, id: string, key: string) {
+        const session = requiredAuth(username);
+        return app.inject({
+          method: "PATCH",
+          url: `/api/v1/workflow-tasks/${id}/fields/${key}`,
+          headers: {
+            cookie: session.cookie,
+            "x-csrf-token": session.csrf,
+            "x-client-kind": "miniapp",
+          },
+          payload: {
+            kind: "value",
+            value: "2026-09-09 10:30",
+            expectedVersion: 0,
+          },
+        });
+      }
+      const ready = await app.inject({
+        method: "GET",
+        url: `/api/v1/workflow-tasks/${opened.id}`,
+        headers: { cookie: requiredAuth("multi").cookie },
+      });
+      expect(ready.json()).toMatchObject({
+        canEdit: true,
+        editBlockReason: null,
+      });
+      const key = "production_order_opened_at";
+      expect((await patch("operator", opened.id, key)).statusCode).toBe(403);
+      expect((await patch("viewer", opened.id, key)).statusCode).toBe(403);
+      const summaryUrl = `/api/v1/purchase-orders/${po.id}/progress`;
+      const getSummary = async () =>
+        (
+          await app.inject({
+            method: "GET",
+            url: summaryUrl,
+            headers: { cookie: requiredAuth("multi").cookie },
+          })
+        ).json();
+      const yarn = (await getSummary()).tasks.find(
+        (task: { stageKey: string }) => task.stageKey === "yarn_arrival",
+      );
+      expect(
+        (await patch("multi", yarn.id, "yarn_arrived_at")).statusCode,
+      ).toBe(409);
+      const saved = await patch("multi", opened.id, key);
+      expect(saved.statusCode).toBe(200);
+      expect(saved.json()).toMatchObject({
+        taskState: "complete",
+        releasedQuantity: 182,
+        field: { value: "2026-09-09 10:30", updatedBy: userIds.get("multi") },
+      });
+      expect((await patch("sales", opened.id, key)).statusCode).toBe(409);
+      expect((await getSummary()).tasks).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            stageKey: "yarn_arrival",
+            state: "ready",
+            canEdit: true,
+          }),
+          expect.objectContaining({
+            stageKey: "front_finishing",
+            state: "locked",
+            canEdit: false,
+          }),
+        ]),
+      );
+      const [event] = await connection.db
+        .select()
+        .from(schema.statusEvents)
+        .where(eq(schema.statusEvents.id, saved.json().eventId));
+      expect(event).toMatchObject({
+        actorId: userIds.get("multi"),
+        sourceClient: "miniapp",
+      });
+    },
+  );
 });

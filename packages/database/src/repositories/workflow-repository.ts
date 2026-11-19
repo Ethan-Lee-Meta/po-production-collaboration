@@ -27,7 +27,7 @@ import {
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
 import { customers } from "../schema/customers.js";
-import { users } from "../schema/identity.js";
+import { roles, users } from "../schema/identity.js";
 import { purchaseOrders } from "../schema/purchase-orders.js";
 import {
   purchaseOrderStageTasks,
@@ -39,6 +39,8 @@ import {
   workflowTemplateVersions,
 } from "../schema/workflow.js";
 import { V3_TEMPLATE_CODE } from "../seeds/workflow-v3.js";
+
+import { taskRoleScope, taskScopeForSelectedUser } from "./task-role-scope.js";
 
 export class WorkflowPurchaseOrderNotFoundError extends Error {}
 export class WorkflowAlreadyActivatedError extends Error {}
@@ -152,6 +154,7 @@ const taskSelection = {
   stageLabel: purchaseOrderStageTasks.stageLabel,
   sequence: purchaseOrderStageTasks.sequence,
   roleKey: purchaseOrderStageTasks.roleKey,
+  roleLabel: roles.name,
   responsibilityKey: purchaseOrderStageTasks.responsibilityKey,
   assignmentVariant: purchaseOrderStageTasks.assignmentVariant,
   assigneeUserId: purchaseOrderStageTasks.assigneeUserId,
@@ -357,23 +360,9 @@ export class WorkflowRepository {
         throw new Error("Workflow snapshot insert did not return a record");
       }
 
-      const assignments = await transaction
-        .select()
-        .from(workflowResponsibilityAssignments);
-      const assignmentByKey = new Map(
-        assignments.map((assignment) => [
-          `${assignment.responsibilityKey}:${assignment.variant}`,
-          assignment,
-        ]),
-      );
       const now = new Date();
       const taskRows = V3_STAGES.map((stage) => {
         const responsibility = responsibilityForStage(stage, variant);
-        const assignment = responsibility.key
-          ? assignmentByKey.get(
-              `${responsibility.key}:${responsibility.variant}`,
-            )
-          : undefined;
         const isSetup = stage.key === "po_setup";
         const isFirstTask = stage.key === "production_order";
         return {
@@ -385,7 +374,7 @@ export class WorkflowRepository {
           roleKey: stage.roleKey,
           responsibilityKey: responsibility.key,
           assignmentVariant: responsibility.variant,
-          assigneeUserId: isSetup ? actor.id : (assignment?.userId ?? null),
+          assigneeUserId: isSetup ? actor.id : null,
           state: isSetup
             ? ("complete" as const)
             : isFirstTask
@@ -474,20 +463,20 @@ export class WorkflowRepository {
     });
   }
 
-  async listTasksForUser(userId: string, filters: WorkflowTaskFilters) {
-    return this.listTasks(
-      filters,
-      eq(purchaseOrderStageTasks.assigneeUserId, userId),
-    );
+  async listTasksForRoles(
+    roleKeys: readonly string[],
+    filters: WorkflowTaskFilters,
+  ) {
+    return this.listTasks(filters, taskRoleScope(roleKeys));
   }
 
   async listAllTasks(filters: WorkflowTaskFilters) {
     return this.listTasks(filters);
   }
 
-  async isUserAssignedToPurchaseOrder(
+  async hasTaskForRoles(
     purchaseOrderId: string,
-    userId: string,
+    roleKeys: readonly string[],
   ): Promise<boolean> {
     const [record] = await this.database
       .select({ id: purchaseOrderStageTasks.id })
@@ -495,7 +484,7 @@ export class WorkflowRepository {
       .where(
         and(
           eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId),
-          eq(purchaseOrderStageTasks.assigneeUserId, userId),
+          taskRoleScope(roleKeys),
         ),
       )
       .limit(1);
@@ -512,6 +501,7 @@ export class WorkflowRepository {
       )
       .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
       .leftJoin(users, eq(purchaseOrderStageTasks.assigneeUserId, users.id))
+      .leftJoin(roles, eq(purchaseOrderStageTasks.roleKey, roles.key))
       .where(eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId))
       .orderBy(asc(purchaseOrderStageTasks.sequence));
     const firstTask = tasks[0];
@@ -606,7 +596,7 @@ export class WorkflowRepository {
     }
     if (filters.assigneeUserId) {
       conditions.push(
-        eq(purchaseOrderStageTasks.assigneeUserId, filters.assigneeUserId),
+        taskScopeForSelectedUser(this.database, filters.assigneeUserId),
       );
     }
     if (filters.exFactoryDateFrom) {
@@ -640,6 +630,7 @@ export class WorkflowRepository {
       )
       .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
       .leftJoin(users, eq(purchaseOrderStageTasks.assigneeUserId, users.id))
+      .leftJoin(roles, eq(purchaseOrderStageTasks.roleKey, roles.key))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(
         asc(purchaseOrders.exFactoryDate),
@@ -649,7 +640,7 @@ export class WorkflowRepository {
       .limit(filters.limit);
   }
 
-  async findTaskById(taskId: string, actorId: string, isAdmin = false) {
+  async findTaskById(taskId: string) {
     const [task] = await this.database
       .select(taskSelection)
       .from(purchaseOrderStageTasks)
@@ -659,6 +650,7 @@ export class WorkflowRepository {
       )
       .innerJoin(customers, eq(purchaseOrders.customerId, customers.id))
       .leftJoin(users, eq(purchaseOrderStageTasks.assigneeUserId, users.id))
+      .leftJoin(roles, eq(purchaseOrderStageTasks.roleKey, roles.key))
       .where(eq(purchaseOrderStageTasks.id, taskId))
       .limit(1);
     if (!task) {
@@ -692,10 +684,6 @@ export class WorkflowRepository {
     );
     return {
       ...task,
-      canEdit:
-        (isAdmin || task.assigneeUserId === actorId) &&
-        readyStates.includes(task.state) &&
-        task.purchaseOrderState === "active",
       fields: fieldDefinitions.map((field) => ({
         ...field,
         status: valueByField.get(field.key) ?? null,

@@ -48,6 +48,21 @@ function dateDraftParts(value) {
   return { draftDate: "", draftTime: "", timeSuffix: "" };
 }
 
+function hasDateShortcut(field) {
+  // Some workflow snapshots store time fields such as yarn_arrived_at as text.
+  return (
+    field.type === "datetime" ||
+    (field.type === "text" && /_(?:at|date)$/.test(field.key))
+  );
+}
+
+function replaceDraftDate(draft, date) {
+  const text = String(draft ?? "").trim();
+  if (!text) return date;
+  const prefix = /^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?=$|[ T])/;
+  return prefix.test(text) ? text.replace(prefix, date) : `${date} ${text}`;
+}
+
 function buildQuery(filters) {
   const entries = Object.entries(filters)
     .filter(
@@ -76,6 +91,26 @@ const progressStateLabels = {
   closed: "手动完成",
   skipped: "已跳过",
 };
+
+function readOnlyReason(task) {
+  if (task.canEdit) return "";
+  switch (task.editBlockReason) {
+    case "read_only_account":
+      return "当前账号没有更新进度的权限。";
+    case "purchase_order_inactive":
+      return `订单状态为“${poStateLabels[task.purchaseOrderState] || "非生产中"}”，当前只可查看。`;
+    case "task_not_ready":
+      return task.state === "locked"
+        ? "请等待上游节点放行后再填写。"
+        : `本节点${progressStateLabels[task.state] || "暂不可编辑"}，当前只可查看。`;
+    case "task_not_assigned":
+      return task.roleLabel
+        ? `此节点由“${task.roleLabel}”岗位办理，当前账号没有该岗位权限。`
+        : "当前账号的岗位不能办理此节点。";
+    default:
+      return "当前账号只能查看此节点，请联系管理员核对分工和上游进度。";
+  }
+}
 
 function statusValue(field) {
   if (field.applicable === false) return "本批号不适用";
@@ -133,12 +168,15 @@ function didFieldUpdateCommit(previousField, draft, refreshedField) {
 module.exports = {
   buildQuery,
   dateDraftParts,
+  localPickerValues,
   didFieldUpdateCommit,
   fieldInputType,
-  localPickerValues,
+  hasDateShortcut,
   poStateLabels,
   progressPercent,
   progressStateLabels,
+  readOnlyReason,
+  replaceDraftDate,
   statusValue,
   updatePayload,
 };

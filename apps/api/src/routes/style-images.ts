@@ -52,6 +52,7 @@ function actor(request: FastifyRequest) {
   }
   return {
     id: user.id,
+    roleKeys: user.roles,
     canViewAll: hasGlobalProgressScope(user.roles),
     isAdmin: user.roles.includes("administrator"),
     requestId: request.id,
@@ -176,7 +177,10 @@ async function assertCanReadPurchaseOrder(
   const currentActor = actor(request);
   if (
     !currentActor.canViewAll &&
-    !(await repository.canReadPurchaseOrder(purchaseOrderId, currentActor.id))
+    !(await repository.canReadPurchaseOrder(
+      purchaseOrderId,
+      currentActor.roleKeys,
+    ))
   ) {
     throw new StyleImagePermissionError();
   }

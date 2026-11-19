@@ -1,3 +1,6 @@
 {
-  "navigationBarTitleText": "更新任务"
+  "navigationBarTitleText": "更新任务",
+  "usingComponents": {
+    "task-date": "../../components/task-date/index"
+  }
 }

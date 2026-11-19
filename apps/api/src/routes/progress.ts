@@ -1,5 +1,6 @@
 import {
   activatePurchaseOrderWorkflowRequestSchema,
+  canHandleTaskRole,
   hasGlobalProgressScope,
   progressEditAccess,
   purchaseOrderStateSchema,
@@ -115,6 +116,7 @@ function progressActor(request: FastifyRequest) {
   }
   return {
     id: user.id,
+    roleKeys: user.roles,
     canViewAll: hasGlobalProgressScope(user.roles),
     canWrite: user.permissions.includes("progress.write"),
     isAdmin: user.roles.includes("administrator"),
@@ -127,7 +129,7 @@ function progressActor(request: FastifyRequest) {
 function forbidden(): ApplicationError {
   return new ApplicationError({
     code: "FORBIDDEN",
-    message: "当前账号只能查看和更新分配给自己的任务。",
+    message: "当前账号的岗位或权限不允许此操作。",
     statusCode: 403,
   });
 }
@@ -281,8 +283,8 @@ export async function progressRoutes(
       const page =
         scope === "all"
           ? await options.taskPaginationRepository.listAllTasks(pageFilters)
-          : await options.taskPaginationRepository.listTasksForUser(
-              actor.id,
+          : await options.taskPaginationRepository.listTasksForRoles(
+              actor.roleKeys,
               pageFilters,
             );
       return {
@@ -299,22 +301,20 @@ export async function progressRoutes(
     async (request) => {
       const params = parse(idParamsSchema, request.params);
       const actor = progressActor(request);
-      const task = await options.workflowRepository.findTaskById(
-        params.id,
-        actor.id,
-        actor.isAdmin,
-      );
+      const task = await options.workflowRepository.findTaskById(params.id);
       if (!task) {
         return mapProgressError(new ProgressTaskNotFoundError());
       }
-      if (!actor.canViewAll && task.assigneeUserId !== actor.id) {
+      if (
+        !actor.canViewAll &&
+        !canHandleTaskRole(actor.roleKeys, task.roleKey)
+      ) {
         throw forbidden();
       }
       const access = progressEditAccess({
-        actorId: actor.id,
-        assigneeUserId: task.assigneeUserId,
+        roleKeys: actor.roleKeys,
+        taskRoleKey: task.roleKey,
         canWrite: actor.canWrite,
-        isAdmin: actor.isAdmin,
         purchaseOrderState: task.purchaseOrderState,
         taskState: task.state,
       });
@@ -341,10 +341,9 @@ export async function progressRoutes(
         ...progress,
         tasks: progress.tasks.map((task) => {
           const access = progressEditAccess({
-            actorId: actor.id,
-            assigneeUserId: task.assigneeUserId,
+            roleKeys: actor.roleKeys,
+            taskRoleKey: task.roleKey,
             canWrite: actor.canWrite,
-            isAdmin: actor.isAdmin,
             purchaseOrderState: progress.purchaseOrder.state,
             taskState: task.state,
           });
@@ -369,9 +368,9 @@ export async function progressRoutes(
       const actor = progressActor(request);
       if (
         !actor.canViewAll &&
-        !(await options.workflowRepository.isUserAssignedToPurchaseOrder(
+        !(await options.workflowRepository.hasTaskForRoles(
           params.id,
-          actor.id,
+          actor.roleKeys,
         ))
       ) {
         throw forbidden();

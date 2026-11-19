@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 
+import { taskRoleScope } from "./task-role-scope.js";
 import type { Database } from "../client.js";
 import { auditEvents } from "../schema/audit.js";
 import { users } from "../schema/identity.js";
@@ -282,7 +283,7 @@ export class StyleImageRepository {
 
   async canReadPurchaseOrder(
     purchaseOrderId: string,
-    userId: string,
+    roleKeys: readonly string[],
   ): Promise<boolean> {
     const [purchaseOrder] = await this.database
       .select({ id: purchaseOrders.id })
@@ -297,7 +298,7 @@ export class StyleImageRepository {
       .where(
         and(
           eq(purchaseOrderStageTasks.purchaseOrderId, purchaseOrderId),
-          eq(purchaseOrderStageTasks.assigneeUserId, userId),
+          taskRoleScope(roleKeys),
         ),
       )
       .limit(1);

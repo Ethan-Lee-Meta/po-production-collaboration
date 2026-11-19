@@ -59,26 +59,6 @@ function invitationView(invitation, roles) {
   };
 }
 
-function invitationResultView(result, roles) {
-  const roleKeys = result.invitation?.roleKeys || [];
-  const primaryLink = result.urlLink || result.fallbackUrl;
-  return {
-    ...result,
-    hasCode: Boolean(result.miniProgramCodeDataUrl),
-    hasDistinctFallback: Boolean(
-      result.fallbackUrl && result.fallbackUrl !== primaryLink,
-    ),
-    primaryLink,
-    roleLabel: roleKeys
-      .map((key) => {
-        const role = roles.find((item) => item.key === key);
-        return role ? displayRoleName(role) : key;
-      })
-      .join(" / "),
-    warningText: (result.warnings || []).join("；"),
-  };
-}
-
 function saveBase64Image(dataUri) {
   return new Promise((resolve, reject) => {
     const match = String(dataUri || "").match(
@@ -114,7 +94,6 @@ function saveBase64Image(dataUri) {
 Page({
   data: {
     configured: true,
-    archivingId: "",
     createdInvitation: null,
     creatingInvitation: false,
     identities: [],
@@ -123,7 +102,6 @@ Page({
     invitationRoleOptions: [],
     invitations: [],
     loading: true,
-    regeneratingInvitationId: "",
     revokingInvitationId: "",
     roles: [],
     savingId: "",
@@ -225,8 +203,23 @@ Page({
         displayName,
         roleKeys,
       });
+      const primaryLink = result.urlLink || result.fallbackUrl;
       this.setData({
-        createdInvitation: invitationResultView(result, this.data.roles),
+        createdInvitation: {
+          ...result,
+          hasCode: Boolean(result.miniProgramCodeDataUrl),
+          hasDistinctFallback: Boolean(
+            result.fallbackUrl && result.fallbackUrl !== primaryLink,
+          ),
+          primaryLink,
+          roleLabel: roleKeys
+            .map((key) => {
+              const role = this.data.roles.find((item) => item.key === key);
+              return role ? displayRoleName(role) : key;
+            })
+            .join(" / "),
+          warningText: (result.warnings || []).join("；"),
+        },
         invitationDisplayName: "",
         invitationRoleKeys: [],
         invitationRoleOptions: this.data.invitationRoleOptions.map((role) => ({
@@ -311,37 +304,6 @@ Page({
     });
   },
 
-  regenerateInvitation(event) {
-    const invitationId = event.currentTarget.dataset.id;
-    if (!invitationId || this.data.regeneratingInvitationId) return;
-    wx.showModal({
-      title: "重新生成邀请",
-      content: "重新生成后，之前的邀请链接和二维码会立即失效。",
-      success: async (confirmation) => {
-        if (!confirmation.confirm) return;
-        this.setData({ regeneratingInvitationId: invitationId });
-        try {
-          const result = await api.post(
-            `/admin/miniapp-identities/invitations/${encodeURIComponent(invitationId)}/regenerate`,
-          );
-          this.setData({
-            createdInvitation: invitationResultView(result, this.data.roles),
-          });
-          await this.load();
-          wx.showToast({ title: "新链接已生成" });
-        } catch (error) {
-          wx.showToast({
-            title: error.message || "重新生成失败",
-            icon: "none",
-            duration: 3000,
-          });
-        } finally {
-          this.setData({ regeneratingInvitationId: "" });
-        }
-      },
-    });
-  },
-
   onNameInput(event) {
     const identityId = event.currentTarget.dataset.id;
     const identities = this.data.identities.map((identity) =>
@@ -415,41 +377,12 @@ Page({
       },
     });
   },
-
-  archiveIdentity(event) {
-    const identityId = event.currentTarget.dataset.id;
-    if (!identityId || this.data.archivingId) return;
-    wx.showModal({
-      title: "移除待分配身份",
-      content: "移除后该身份不再显示；这个微信再次打开小程序时会重新出现。",
-      success: async (confirmation) => {
-        if (!confirmation.confirm) return;
-        this.setData({ archivingId: identityId });
-        try {
-          await api.delete(
-            `/admin/miniapp-identities/${encodeURIComponent(identityId)}`,
-          );
-          await this.load();
-          wx.showToast({ title: "已从列表移除" });
-        } catch (error) {
-          wx.showToast({
-            title: error.message || "移除失败",
-            icon: "none",
-            duration: 3000,
-          });
-        } finally {
-          this.setData({ archivingId: "" });
-        }
-      },
-    });
-  },
 });
 
 module.exports = {
   displayRoleName,
   formatTime,
   invitationStatus,
-  invitationResultView,
   invitationView,
   mayManage,
 };

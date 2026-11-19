@@ -412,21 +412,6 @@
   font-size: 28rpx;
 }
 
-.editor-picker {
-  display: block;
-  margin-top: 24rpx;
-  background: #fffdf8;
-}
-
-.date-picker {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 88rpx;
-  padding: 0 20rpx;
-  font-size: 27rpx;
-}
-
 .editor-input-line > text {
   color: #75807d;
   font-size: 21rpx;
@@ -597,4 +582,14 @@
 .manual-modal button.confirm {
   color: white;
   background: #173a40;
+}
+
+.date-picker {
+  background: #fffdf8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 88rpx;
+  padding: 0 20rpx;
+  font-size: 27rpx;
 }

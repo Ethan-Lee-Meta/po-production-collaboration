@@ -134,14 +134,14 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     await createAndActivate("K103", "PO-002", "2026-09-15");
     await createAndActivate("K105", "PO-003", null);
 
-    const assigneeUserId = people.get("peng_jiawei");
-    if (!assigneeUserId) throw new Error("Expected front-finishing assignee");
-
-    const first = await paginationRepository.listTasksForUser(assigneeUserId, {
-      bucket: "waiting",
-      stageKey: "front_finishing",
-      limit: 2,
-    });
+    const first = await paginationRepository.listTasksForRoles(
+      ["front_finishing"],
+      {
+        bucket: "waiting",
+        stageKey: "front_finishing",
+        limit: 2,
+      },
+    );
 
     expect(first.total).toBe(3);
     expect(first.items).toHaveLength(2);
@@ -151,12 +151,15 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     ]);
     expect(first.nextCursor).not.toBeNull();
 
-    const second = await paginationRepository.listTasksForUser(assigneeUserId, {
-      bucket: "waiting",
-      stageKey: "front_finishing",
-      limit: 2,
-      cursor: first.nextCursor ?? undefined,
-    });
+    const second = await paginationRepository.listTasksForRoles(
+      ["front_finishing"],
+      {
+        bucket: "waiting",
+        stageKey: "front_finishing",
+        limit: 2,
+        cursor: first.nextCursor ?? undefined,
+      },
+    );
 
     expect(second.total).toBe(3);
     expect(second.items).toHaveLength(1);
@@ -167,7 +170,7 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     ).toBe(3);
   });
 
-  it("resolves all matching PO ids while preserving the assignee scope", async () => {
+  it("resolves all matching PO ids while preserving the role scope", async () => {
     const odd = await createAndActivate("K101", "PO-ODD", "2026-09-10");
     const even = await createAndActivate("K102", "PO-EVEN", "2026-09-12");
     await createAndActivate("K103", "OTHER-PO", "2026-10-01");
@@ -185,23 +188,18 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
     const allIds = await paginationRepository.listAllPurchaseOrderIds(filters);
     expect(allIds).toEqual([odd.id, even.id]);
 
-    const oddAssignee = people.get("peng_jiawei");
-    const evenAssignee = people.get("ke_xiaojun");
-    if (!oddAssignee || !evenAssignee) {
-      throw new Error("Expected front-finishing assignees");
-    }
     expect(
-      await paginationRepository.listPurchaseOrderIdsForUser(
-        oddAssignee,
+      await paginationRepository.listPurchaseOrderIdsForRoles(
+        ["front_finishing"],
         filters,
       ),
-    ).toEqual([odd.id]);
+    ).toEqual([odd.id, even.id]);
     expect(
-      await paginationRepository.listPurchaseOrderIdsForUser(
-        evenAssignee,
+      await paginationRepository.listPurchaseOrderIdsForRoles(
+        ["shipping"],
         filters,
       ),
-    ).toEqual([even.id]);
+    ).toEqual([]);
   });
 
   it("matches factory names in the shared keyword filter and export selection", async () => {
@@ -245,20 +243,15 @@ describeWithDatabase("WorkflowTaskPaginationRepository", () => {
       [odd.id],
     );
 
-    const oddAssignee = people.get("peng_jiawei");
-    const evenAssignee = people.get("ke_xiaojun");
-    if (!oddAssignee || !evenAssignee) {
-      throw new Error("Expected front-finishing assignees");
-    }
     expect(
-      await paginationRepository.listPurchaseOrderIdsForUser(
-        oddAssignee,
+      await paginationRepository.listPurchaseOrderIdsForRoles(
+        ["front_finishing"],
         filters,
       ),
     ).toEqual([odd.id]);
     expect(
-      await paginationRepository.listPurchaseOrderIdsForUser(
-        evenAssignee,
+      await paginationRepository.listPurchaseOrderIdsForRoles(
+        ["shipping"],
         filters,
       ),
     ).toEqual([]);
