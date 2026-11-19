@@ -583,13 +583,3 @@
   color: white;
   background: #173a40;
 }
-
-.date-picker {
-  background: #fffdf8;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 88rpx;
-  padding: 0 20rpx;
-  font-size: 27rpx;
-}

@@ -1,9 +1,5 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const {
-  hasDateShortcut,
-  replaceDraftDate,
-} = require("../services/task-domain");
 
 let definition;
 global.Component = (options) => {
@@ -76,26 +72,4 @@ test("a read-only field cannot open the calendar or emit a change", () => {
   picker.choose(event({ date: "2026-11-12" }));
   assert.equal(picker.data.expanded, false);
   assert.deepEqual(picker.changes, []);
-});
-
-test("date shortcuts retain existing time, timezone and free-form notes", () => {
-  const day = "2026-11-19";
-  assert.ok(
-    hasDateShortcut({ type: "datetime", key: "accessories_arrived_at" }),
-  );
-  assert.ok(
-    hasDateShortcut({ type: "text", key: "production_order_opened_at" }),
-  );
-  assert.ok(!hasDateShortcut({ type: "text", key: "freight_method" }));
-  assert.ok(!hasDateShortcut({ type: "number", key: "amount" }));
-  assert.equal(
-    replaceDraftDate("2026/7/2 15:03 已确认", day),
-    `${day} 15:03 已确认`,
-  );
-  assert.equal(
-    replaceDraftDate("2025-12-31T22:17:00+08:00", day),
-    `${day}T22:17:00+08:00`,
-  );
-  assert.equal(replaceDraftDate("上午开单", day), `${day} 上午开单`);
-  assert.equal(replaceDraftDate("", day), day);
 });

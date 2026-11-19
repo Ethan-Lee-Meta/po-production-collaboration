@@ -13,13 +13,10 @@ const {
 const {
   fieldInputType,
   dateDraftParts,
-  localPickerValues,
-  hasDateShortcut,
   didFieldUpdateCommit,
   progressPercent,
   progressStateLabels,
   readOnlyReason,
-  replaceDraftDate,
   statusValue,
   updatePayload,
 } = require("../../services/task-domain");
@@ -44,7 +41,6 @@ Page({
     taskId: "",
     task: null,
     fields: [],
-    pickerDefaults: localPickerValues(),
     fieldSummary: { complete: 0, partial: 0, pending: 0 },
     selectedFieldIndex: -1,
     note: "",
@@ -88,6 +84,7 @@ Page({
       const task = await api.get(`/workflow-tasks/${this.data.taskId}`);
       const fields = task.fields.map((field) => {
         const state = field.status?.state || "ready";
+        const inputType = fieldInputType(field);
         return {
           ...field,
           draft:
@@ -96,11 +93,8 @@ Page({
               : field.type === "boolean"
                 ? booleanDraft(field)
                 : (field.status?.value ?? ""),
-          inputType: fieldInputType(field),
-          dateShortcut: hasDateShortcut(field),
-          ...(field.type === "date" || hasDateShortcut(field)
-            ? dateDraftParts(field.status?.value)
-            : {}),
+          inputType,
+          ...(inputType === "date" ? dateDraftParts(field.status?.value) : {}),
           updating: false,
           statusLabel: progressStateLabels[state] || state,
           statusClass: statusClass(state),
@@ -412,44 +406,50 @@ Page({
     if (!field || field.type === "image") return;
     this.setData({
       selectedFieldIndex: this.data.selectedFieldIndex === index ? -1 : index,
-      pickerDefaults: localPickerValues(),
       note: "",
       error: "",
     });
   },
 
   closeEditor() {
-    this.setData({ selectedFieldIndex: -1, note: "", error: "" });
+    const index = this.data.selectedFieldIndex;
+    const field = this.data.fields[index];
+    const changes = { selectedFieldIndex: -1, note: "", error: "" };
+    if (field?.inputType === "date") {
+      const saved = field.status?.value ?? "";
+      changes[`fields[${index}].draft`] = saved;
+      changes[`fields[${index}].draftDate`] = dateDraftParts(saved).draftDate;
+    }
+    this.setData(changes);
   },
 
   bindDraft(event) {
     const index = Number(event.currentTarget.dataset.index);
-    const value = event.detail.value;
-    const updates = { [`fields[${index}].draft`]: value };
-    if (this.data.fields[index]?.inputType === "date") {
-      updates[`fields[${index}].draftDate`] = dateDraftParts(value).draftDate;
-    }
-    this.setData(updates);
+    const field = this.data.fields[index];
+    if (
+      !this.data.task?.canEdit ||
+      !field ||
+      field.updating ||
+      field.inputType === "date"
+    )
+      return;
+    this.setData({ [`fields[${index}].draft`]: event.detail.value });
   },
 
   bindDatePicker(event) {
-    const { index, part } = event.currentTarget.dataset;
+    const { index } = event.currentTarget.dataset;
     const field = this.data.fields[index];
-    if (!this.data.task?.canEdit || !field || field.updating) return;
-    const value = event.detail.value;
-    const date = part === "date" ? value : field.draftDate;
-    const time = part === "time" ? value : field.draftTime;
-    let draft =
-      field.type === "text" && date
-        ? replaceDraftDate(field.draft, date)
-        : date;
-    if (field.inputType === "datetime") {
-      draft = date && time ? `${date}T${time}${field.timeSuffix}` : "";
-    }
+    if (
+      !this.data.task?.canEdit ||
+      field?.inputType !== "date" ||
+      field.updating
+    )
+      return;
+    const date = event.detail.value;
+    if (!date || dateDraftParts(date).draftDate !== date) return;
     this.setData({
       [`fields[${index}].draftDate`]: date,
-      [`fields[${index}].draftTime`]: time,
-      [`fields[${index}].draft`]: draft,
+      [`fields[${index}].draft`]: date + field.recordedTime,
     });
   },
 
@@ -470,6 +470,10 @@ Page({
   async saveField(index, overproductionConfirmed = false) {
     const field = this.data.fields[index];
     if (!field || field.updating || !this.data.task?.canEdit) return;
+    if (field.inputType === "date" && !field.draftDate) {
+      wx.showToast({ title: "请先选择日期", icon: "none" });
+      return;
+    }
     const invalidNumber = field.type === "number" && Number(field.draft) <= 0;
     const invalidBoolean =
       field.type === "boolean" && field.draft !== true && field.draft !== false;

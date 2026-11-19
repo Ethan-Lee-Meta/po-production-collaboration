@@ -233,31 +233,13 @@
             >完成</button>
           </view>
 
-          <block wx:elif="{{item.type === 'date' || item.dateShortcut}}">
-            <task-date
-              value="{{item.draftDate}}"
-              disabled="{{!task.canEdit || item.updating}}"
-              data-index="{{index}}"
-              data-part="date"
-              bind:change="bindDatePicker"
-            />
-            <picker
-              wx:if="{{item.inputType === 'datetime'}}"
-              class="editor-picker"
-              mode="time"
-              value="{{item.draftTime || pickerDefaults.time}}"
-              disabled="{{!task.canEdit || item.updating}}"
-              data-index="{{index}}"
-              data-part="time"
-              bindchange="bindDatePicker"
-            >
-              <view class="date-picker"><text>{{item.draftTime || '选择时间'}}</text><text>⌄</text></view>
-            </picker>
-            <view wx:if="{{item.type === 'text'}}" class="editor-input-line">
-              <input type="text" value="{{item.draft}}" disabled="{{item.updating}}"
-                placeholder="也可手动填写日期、时间或说明" data-index="{{index}}" bindinput="bindDraft" />
-            </view>
-          </block>
+          <task-date
+            wx:elif="{{item.inputType === 'date'}}"
+            value="{{item.draftDate}}"
+            disabled="{{!task.canEdit || item.updating}}"
+            data-index="{{index}}"
+            bind:change="bindDatePicker"
+          />
 
           <view wx:else class="editor-input-line">
             <input
