@@ -4,6 +4,7 @@ const {
   tokenFromValue,
 } = require("../../services/invitation");
 const session = require("../../services/session");
+const { versionLabel } = require("../../services/version");
 
 function wxLoginCode() {
   return new Promise((resolve, reject) => {
@@ -33,6 +34,7 @@ Page({
   },
 
   onLoad(options) {
+    this.setData({ appVersion: versionLabel() });
     const invitationToken = tokenFromLaunchOptions(options);
     if (invitationToken) {
       this.setData({ invitationDraft: invitationToken, invitationToken });

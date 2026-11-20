@@ -10,6 +10,9 @@ function option(name, fallback) {
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const defaultSourceDirectory = path.resolve(scriptDirectory, "..");
 const sourceDirectory = path.resolve(option("source", defaultSourceDirectory));
+const { version: buildVersion } = JSON.parse(
+  await readFile(path.join(sourceDirectory, "package.json"), "utf8"),
+);
 const outputDirectory = path.resolve(
   option("output", path.join(sourceDirectory, ".release")),
 );
@@ -84,7 +87,7 @@ await writeFile(appJsonPath, `${JSON.stringify(appJson, null, 2)}\n`, "utf8");
 
 await writeFile(
   path.join(outputDirectory, "config.local.js"),
-  `module.exports = {\n  API_BASE_URL: ${JSON.stringify(apiBaseUrl)},\n  ROLE_PREVIEW_ENABLED: false,\n};\n`,
+  `module.exports = {\n  API_BASE_URL: ${JSON.stringify(apiBaseUrl)},\n  ROLE_PREVIEW_ENABLED: false,\n  BUILD_VERSION: ${JSON.stringify(buildVersion)},\n};\n`,
   "utf8",
 );
 

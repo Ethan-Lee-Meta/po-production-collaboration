@@ -58,6 +58,9 @@ Component({
         this.close();
         return;
       }
+      if (typeof wx !== "undefined" && wx.hideKeyboard) {
+        wx.hideKeyboard({ fail() {} });
+      }
       const initial = storedDate(this.properties.value) || localToday();
       const [year, month] = initial.split("-").map(Number);
       this.showMonth(year, month);
@@ -87,11 +90,12 @@ Component({
       );
     },
     choose(event) {
-      if (this.properties.disabled) return;
+      if (this.properties.disabled || !this.data.expanded) return;
       const value = event.currentTarget.dataset.date || localToday();
       this.close();
       this.triggerEvent("change", { value });
     },
+    stopBackgroundScroll() {},
     close() {
       this.setData({ expanded: false });
     },

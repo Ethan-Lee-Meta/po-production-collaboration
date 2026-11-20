@@ -324,6 +324,42 @@ describeWithDatabase("global progress read scope", () => {
     });
   }
 
+  it("sends calendar control types to released mini programs without changing the workflow snapshot", async () => {
+    const po = await createAndActivate(100);
+    const path = "/purchase-orders/" + po.id + "/progress";
+    const mini = (await call("multi", "GET", path)).json();
+    const web = (await call("admin", "GET", path)).json();
+    for (const [stage, key, storedType, controlType] of [
+      ["production_order", "production_order_opened_at", "text", "date"],
+      ["yarn_arrival", "yarn_arrived_at", "text", "date"],
+      ["accessories_arrival", "accessories_arrived_at", "datetime", "date"],
+      ["shipping", "booking_date", "date", "date"],
+      ["back_preparation", "washing_quantity", "number", "number"],
+      ["special_back", "special_process_factory", "text", "text"],
+    ] as const) {
+      const byStage = (t: { stageKey: string }) => t.stageKey === stage;
+      const byKey = (f: { key: string }) => f.key === key;
+      const summary = mini.tasks.find(byStage);
+      const source = web.tasks.find(byStage).fields.find(byKey);
+      expect(source.type).toBe(storedType);
+      expect(summary.fields.find(byKey)).toEqual({
+        ...source,
+        type: controlType,
+      });
+      const detail = await call(
+        "multi",
+        "GET",
+        "/workflow-tasks/" + summary.id,
+      );
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json().fields.find(byKey)).toMatchObject({
+        key,
+        type: controlType,
+        status: source.status,
+      });
+    }
+  });
+
   async function stageFor(poId: string, stageKey: string) {
     const response = await call(
       "multi",

@@ -1,5 +1,6 @@
 import {
   activatePurchaseOrderWorkflowRequestSchema,
+  type V3FieldDefinition,
   canHandleTaskRole,
   hasGlobalProgressScope,
   progressEditAccess,
@@ -132,6 +133,19 @@ function progressActor(request: FastifyRequest) {
     sourceClient:
       request.headers["x-client-kind"] === "miniapp" ? "miniapp" : "web",
   };
+}
+
+// Previously released mini programs choose their input control from the response type.
+export function progressFieldsForClient<
+  T extends Pick<V3FieldDefinition, "key" | "type">,
+>(fields: T[], sourceClient: string) {
+  if (sourceClient !== "miniapp") return fields;
+  return fields.map((field) =>
+    field.type === "datetime" ||
+    (field.type === "text" && /_(at|date)$/.test(field.key))
+      ? { ...field, type: "date" as const }
+      : field,
+  );
 }
 
 function forbidden(): ApplicationError {
@@ -352,6 +366,7 @@ export async function progressRoutes(
       ]);
       return {
         ...task,
+        fields: progressFieldsForClient(task.fields, actor.sourceClient),
         canCorrect,
         quantityEntries,
         corrections,
@@ -386,6 +401,7 @@ export async function progressRoutes(
           });
           return {
             ...task,
+            fields: progressFieldsForClient(task.fields, actor.sourceClient),
             canCorrect: canRequestProgressCorrection(
               actor.canWrite && canHandleTaskRole(actor.roleKeys, task.roleKey),
               progress.purchaseOrder.state,

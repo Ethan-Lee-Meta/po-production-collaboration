@@ -1,6 +1,7 @@
 const config = require("../../config");
 const api = require("../../services/api");
 const session = require("../../services/session");
+const { versionLabel } = require("../../services/version");
 const {
   taskScopeLabelForRoles,
 } = require("../../services/task-filter-options");
@@ -35,6 +36,7 @@ Page({
       config.ROLE_PREVIEW_ENABLED && session.getRolePreview(),
     );
     this.setData({
+      appVersion: versionLabel(),
       user: {
         ...user,
         roleLabels: user.roles.map((role) => roleLabels[role] || role),

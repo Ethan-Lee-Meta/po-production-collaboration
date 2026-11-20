@@ -54,5 +54,6 @@
       bindtap="authenticate"
     >{{awaitingAssignment ? "重新检查" : "重新识别"}}</button>
     <text class="login-note">身份需经授权确认；未授权的微信账号不能查看或更新订单与任务数据。</text>
+    <text class="login-note app-version" user-select="true">小程序版本　{{appVersion}}</text>
   </view>
 </view>

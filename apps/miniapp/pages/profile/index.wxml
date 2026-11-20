@@ -3,7 +3,12 @@
   <view class="identity"><text class="avatar">{{initials}}</text><view><text class="name">{{user.displayName}}</text><text class="username">{{user.username}}</text></view></view>
   <view wx:if="{{isRolePreview}}" class="test-identity-note">本机测试身份：后续操作会以此账号写入流程和审计记录。</view>
   <view class="role-card"><text>当前角色</text><text wx:for="{{user.roleLabels}}" wx:key="*this">{{item}}</text></view>
-  <view class="profile-rules"><view><text>任务范围</text><text>{{taskScope}}</text></view><view><text>流程规则</text><text>上游放行后才可更新</text></view><view><text>操作记录</text><text>每次更新永久留痕</text></view></view>
+  <view class="profile-rules">
+    <view><text>小程序版本</text><text class="app-version" user-select="true">{{appVersion}}</text></view>
+    <view><text>任务范围</text><text>{{taskScope}}</text></view>
+    <view><text>流程规则</text><text>上游放行后才可更新</text></view>
+    <view><text>操作记录</text><text>每次更新永久留痕</text></view>
+  </view>
   <button wx:if="{{canManageSpecialProcess}}" class="workflow-settings-entry" bindtap="openWorkflowSettings">特殊工序授权</button>
   <button wx:if="{{canPreviewRoles}}" class="role-preview-entry" bindtap="openRolePreview">选择测试身份</button>
   <button wx:if="{{canManageMiniappIdentities}}" class="miniapp-identity-entry" bindtap="openMiniappIdentities">微信身份授权</button>

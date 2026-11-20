@@ -12,13 +12,9 @@ button {
   font: inherit;
 }
 
-button::after {
-  border: 0;
-}
+button::after { border: 0; }
 
-.date-trigger,
-.calendar-nav,
-.calendar-actions {
+.date-trigger, .calendar-heading, .calendar-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -29,31 +25,63 @@ button::after {
   min-height: 84rpx;
   box-sizing: border-box;
   padding: 0 20rpx;
-  border: 2rpx solid #d8d3c6;
+  border: 2rpx solid #829995;
   background: #fffdf8;
   font-size: 28rpx;
   text-align: left;
 }
 
-.date-action, .weekday {
-  color: #536360;
+.date-action { color: #345d59; font-size: 24rpx; }
+
+.calendar-layer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
 }
 
-.calendar {
-  padding: 12rpx;
-  border: 2rpx solid #d8d3c6;
-  border-top: 0;
+.calendar-shade {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: rgba(13, 35, 39, 0.55);
+}
+
+.calendar-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 92vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8rpx 24rpx 24rpx;
+  padding-bottom: calc(24rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
   background: #fffdf8;
-  font-size: 26rpx;
+  color: #173a40;
+  font-size: 28rpx;
 }
 
-.calendar-nav button, .calendar-actions button {
-  min-width: 64rpx;
+.calendar-heading {
+  border-bottom: 2rpx solid #e4e4da;
+  font-weight: 700;
+}
+
+.calendar-heading button, .calendar-nav button {
+  min-width: 76rpx;
   width: auto;
-  padding: 0 8rpx;
-  line-height: 72rpx;
+  line-height: 80rpx;
 }
 
+.calendar-heading button { font-size: 27rpx; font-weight: 400; }
+.calendar-nav button { font-size: 40rpx; }
 .calendar-nav text { font-weight: 700; }
 
 .calendar-grid {
@@ -62,9 +90,7 @@ button::after {
   text-align: center;
 }
 
-.weekday, .day { line-height: 68rpx; }
-.weekday { font-size: 22rpx; }
-.day { width: 100%; }
+.weekday { color: #536360; font-size: 23rpx; line-height: 58rpx; }
+.day { width: 100%; min-width: 0; line-height: 74rpx; border-radius: 10rpx; }
 .today { font-weight: 700; text-decoration: underline; }
 .selected { background: #173a40; color: #fff; }
-.calendar-actions { border-top: 2rpx solid #e7e2d9; }

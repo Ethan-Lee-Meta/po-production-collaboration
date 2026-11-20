@@ -119,6 +119,10 @@ test("formal release package excludes development-only identity switching", asyn
     );
     assert.match(localConfig, /https:\/\/miniapp\.example\.com\/api\/v1/);
     assert.match(localConfig, /ROLE_PREVIEW_ENABLED:\s*false/);
+    assert.equal(
+      require(path.join(releaseDirectory, "config.local.js")).BUILD_VERSION,
+      require("../package.json").version,
+    );
 
     const privateConfig = JSON.parse(
       await readFile(

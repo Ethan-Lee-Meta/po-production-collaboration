@@ -1,25 +1,31 @@
 <button class="date-trigger" disabled="{{disabled}}" bindtap="toggle" aria-expanded="{{expanded}}">
   <text>{{value || '选择日期'}}</text>
-  <text class="date-action">{{disabled ? '只读' : (expanded ? '收起' : '▾')}}</text>
+  <text class="date-action">{{disabled ? '只读' : '打开日历'}}</text>
 </button>
-<view wx:if="{{expanded && !disabled}}" class="calendar">
-  <view class="calendar-nav">
-    <button data-months="-12" aria-label="上一年" bindtap="move">«</button>
-    <button data-months="-1" aria-label="上个月" bindtap="move">‹</button>
-    <text>{{year}}年{{month}}月</text>
-    <button data-months="1" aria-label="下个月" bindtap="move">›</button>
-    <button data-months="12" aria-label="下一年" bindtap="move">»</button>
+<root-portal wx:if="{{expanded && !disabled}}">
+  <view class="calendar-layer">
+    <view class="calendar-shade" catchtap="close" catchtouchmove="stopBackgroundScroll"></view>
+    <view class="calendar-sheet" aria-role="dialog" aria-label="选择日期">
+      <view class="calendar-heading">
+        <button bindtap="close">取消</button>
+        <text>选择日期</text>
+        <button bindtap="choose">今天</button>
+      </view>
+      <view class="calendar-nav">
+        <button data-months="-12" aria-label="上一年" bindtap="move">«</button>
+        <button data-months="-1" aria-label="上个月" bindtap="move">‹</button>
+        <text>{{year}}年{{month}}月</text>
+        <button data-months="1" aria-label="下个月" bindtap="move">›</button>
+        <button data-months="12" aria-label="下一年" bindtap="move">»</button>
+      </view>
+      <view class="calendar-grid">
+        <text wx:for="{{weekdays}}" wx:key="*this" class="weekday">{{item}}</text>
+        <block wx:for="{{days}}" wx:key="key">
+          <button wx:if="{{item.day}}" class="day {{item.today ? 'today' : ''}} {{item.selected ? 'selected' : ''}}"
+            data-date="{{item.key}}" aria-label="{{item.key}}" bindtap="choose">{{item.day}}</button>
+          <view wx:else></view>
+        </block>
+      </view>
+    </view>
   </view>
-  <view class="calendar-grid">
-    <text wx:for="{{weekdays}}" wx:key="*this" class="weekday">{{item}}</text>
-    <block wx:for="{{days}}" wx:key="key">
-      <button wx:if="{{item.day}}" class="day {{item.today ? 'today' : ''}} {{item.selected ? 'selected' : ''}}"
-        data-date="{{item.key}}" aria-label="{{item.key}}" bindtap="choose">{{item.day}}</button>
-      <view wx:else></view>
-    </block>
-  </view>
-  <view class="calendar-actions">
-    <button bindtap="close">取消选日期</button>
-    <button bindtap="choose">今天</button>
-  </view>
-</view>
+</root-portal>
